@@ -1,0 +1,102 @@
+# Developing Sillage
+
+## Build and test
+
+Run `make build` at the repository root on macOS 13 or later with Xcode Command Line Tools. The build uses Swift, AppKit and WebKit. It compiles for the host architecture, signs the app locally with an ad hoc signature and checks the finished bundle. The build produces `release/Sillage.app`. It never launches the collector.
+
+The engine uses the Python standard library. The app looks for `/opt/homebrew/bin/python3` and falls back to `/usr/bin/python3`. The native messaging helper uses the system interpreter. A regular build uses the bundled [dashboard](../scope/index.html). To change the interface, edit [web](../web/), then run `make deps`, `make pack` and `make build`. Commit the regenerated page with its source.
+
+Install Node.js 20 or later for tests. From a clean checkout, run the following commands to check the core components without enabling monitoring.
+
+```sh
+make test
+make deps
+make check-pack
+./qa/node_modules/.bin/playwright-core install chromium
+make test-companion
+make figures
+```
+
+| Target | What it checks |
+| --- | --- |
+| `make test` | SHA-256 sums for both packet samples and the routing index, synthetic Python tests and the extension worker |
+| `make check-pack` | Rebuilds the dashboard in a temporary directory and compares it byte for byte with the bundled page |
+| `make test-companion` | Renders the options page and popup with controlled responses in both themes |
+| `make figures` | Checks the [displayed measurements](#screenshots) and renders both themes in `figures/` |
+| `make test-import` | Exercises the real parsers with the two bundled traces |
+| `make test-ui` | Generates a temporary data set for the dashboard and tests the workbench and companion. Requires the packet tools |
+| `make test-native` | Runs the real helper and extension in an isolated browser profile. Requires the cached Playwright Chromium 1243 build for Apple silicon and a volume that supports file cloning |
+
+The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS workflow](../.github/workflows/ci.yml) builds the app and checks the core tests and examples on pushes to `main` and pull requests. A manual workflow run adds the parser and dashboard tests. The native browser test runs locally.
+
+## Screenshots
+
+Run `make figures` after installing the test dependencies and Chromium. You can also set `MACSCOPE_CHROMIUM` to the absolute path of a browser executable. The renderer uses isolated browser contexts, a fixed clock and a 2× pixel scale. It never opens a personal browser profile or reads an existing history database.
+
+The [dashboard fixture](../qa/dashboard-fixture.py) sends synthetic samples through the local engine. It replaces names and addresses with fictional apps and documentation addresses before the [renderer](../qa/dashboard-examples.cjs) opens the dashboard. The renderer checks the visible readings against the engine output. The **Live** indicator reflects the simulated session.
+
+The [site fixture](../qa/site-fixture.py) calls the same report query as Site Inspector on an in-memory database. Only the test accepts documentation addresses as public peers. The [popup test](../qa/site-popup.cjs) checks the totals, opens a warning and simulates a response that arrived between samples.
+
+## Reconstructing the alert minute
+
+The [Swift shell](../scope/Sillage.swift) owns the native window, file picker and process pipe. The [collector](../scope/collector.py) compares successive Darwin counters. The [engine](../scope/engine.py) stores those readings, evaluates rules and prunes history. The app reads the same history when the user returns to an alert.
+
+[Review](../scope/triage.py) groups events by app and time. [Evidence](../scope/evidence.py) reconstructs the individual windows from socket sessions and counter changes. The [case report](../scope/casefile.py) combines them with nearby events and network operators. Keep missing polls distinct from measured zeroes. An interval without usable detail can change whether a comparison is justified.
+
+## Estimating traffic by hostname
+
+The [extension worker](../scope/BraveSource/worker.js) reduces browser events to eligible metadata. The [native host](../scope/brave_host) checks the extension origin and relays batches to a private local socket. [Browser matching](../scope/browserlink.py) and [connection checks](../scope/transport.py) use separate records. A certificate error can arrive before a socket has any measurable transfer.
+
+The [ranking query](../scope/traffic.py) groups evidence by source or destination. The [popup query](../scope/popup_site.py) runs on a read-only connection and accepts one public hostname. It returns at most 64 destinations over 300 seconds. The worker verifies the active tab before and after the query. The estimated traffic can include other regular tabs on the same hostname. The supplementary **Seen** rows come from the active tab only.
+
+The manifest contains the public key that fixes the extension ID. Existing installations keep the same local data directory, native host name, application identifier and diagnostic schemas. The helper accepts a previous registration only if its bundle path and description match a known pair and the allowed origin is unchanged. After updating or moving the app, choose **Set up again** in Sillage and reload the unpacked companion in Brave. [Installation and permissions](guide.md#set-up-site-inspector) covers the complete procedure.
+
+## Packet Lab
+
+The app expects `capinfos`, `editcap` and `tshark` in `/Applications/Wireshark.app/Contents/MacOS` and Zeek at `~/.local/opt/zeek-9.0.2/bin/zeek`. Each parser runs under the macOS sandbox. If your installation differs, adjust [the parser paths](../scope/trace.py) and [the availability checks](../scope/engine.py) together before building.
+
+For tests alone you can point the runner at other installations. With both Homebrew formulae installed, run the following from the repository root.
+
+```sh
+export WG_TEST_WIRESHARK="$(brew --prefix wireshark)/bin"
+export WG_TEST_ZEEK="$(brew --prefix zeek)/bin/zeek"
+make test-import test-ui
+```
+
+[Network-demo.pcapng](../scope/Network-demo.pcapng) contains a synthetic DNS exchange and HTTP request. [hello.pcap](../test-tls/hello.pcap) exercises the TLS parser. Keep real traffic out of issues, pull requests and fixtures.
+
+## Bundled assets
+
+- The [MIT license](../LICENSE) covers Sillage. The build includes it in the app.
+- [Instrument Sans](../fonts/instrument-sans-LICENSE.txt) ships under the SIL Open Font License 1.1. The [extension](../scope/BraveSource/OFL.txt) carries its own copy of that notice.
+- [Lucide](../Lucide-LICENSE) supplies the dashboard icons. The page includes the upstream notices from the version in the [lockfile](../qa/package-lock.json).
+- [IPtoASN](https://iptoasn.com/) by Frank Denis supplies the November 1, 2026 routing snapshot under [PDDL 1.0](https://opendatacommons.org/licenses/pddl/1-0/). The [builder](../build_routes.py) converts a local copy of `ip2asn-combined.tsv.gz` into the offline range index. A fresh download may describe different routes. To update the index, run `python3 -IB build_routes.py /path/to/ip2asn-combined.tsv.gz`, review the change and update [the checksum](../scripts/assets.sha256) and snapshot date.
+
+## Companion diagnostics for developers and agents
+
+The installation checker expects the app at `~/Applications/Sillage.app`. A build in `release/` alone will report a missing installation.
+
+`python3 -IB scripts/doctor.py --json` reads fixed installation files and receiver metadata. The report uses schema `macscope.doctor/v1`. Check `status`, `exitCode`, the per-component `checks` and the suggested `actions`.
+
+| Exit code | Interpretation |
+| ---: | --- |
+| 0 | Installed files match and the socket exists. A stale socket can remain after a session. |
+| 1 | Installation or connection incomplete. The app may be stopped. |
+| 2 | An integrity, ownership or read check needs attention. |
+| 64 | Incorrect command usage. |
+
+The local file comparison cannot establish code provenance.
+
+In the companion choose **Diagnostics → Preview JSON**. **Copy status JSON** exports schema `macscope.companion/v1` on demand. No remote API, listener or automatic sharing is required. A consumer should validate the schema and treat an unknown version as unsupported.
+
+| Field | Interpretation |
+| --- | --- |
+| `version`, `sampledAt` | Companion version and UTC snapshot time |
+| `code` | `waiting`, `idle`, `connecting`, `ready`, `missing`, `denied`, `timeout`, `unavailable` or `worker_unavailable` |
+| `counters.responses`, `eligible` | Regular-window responses seen and those eligible for public matching |
+| `counters.checks`, `sent` | Supplemental records sent and total records dispatched including those checks |
+| `counters.acks`, `delivered` | Acknowledged batches and records in them. Neither confirms retention or an IP match. |
+| `counters.pending`, `dropped` | Queued or in-flight records and skipped or unconfirmed records. Never retry an uncertain batch. |
+| `times.startedAt`, `lastAck`, `checkedAt`, `retryAfter` | UTC ISO timestamps or null. A changed start time begins a fresh counter series. |
+
+Unavailable fields can be null. `ready` indicates a recent local handshake or delivery and does not certify the network. The popup can perform a fresh handshake using **Check link**. A successful manual check adds no records to the history. Browser permissions determine which HTTP and HTTPS requests the extension can observe. The worker keeps aggregate status only in memory.
