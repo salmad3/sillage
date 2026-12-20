@@ -1,0 +1,49 @@
+# macOS builds and local toolchains
+.DS_Store
+._*
+*.app/
+native-test/
+release/
+build/
+dist/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Generated test results and dependency caches
+__pycache__/
+*.py[cod]
+.venv/
+.coverage*
+.pytest_cache/
+.ruff_cache/
+node_modules/
+qa/fixture.json
+qa/*.png
+qa/*.jsonl
+playwright-report/
+test-results/
+*.zip
+*.log
+
+# Never stage local activity, exports or certificates by default
+*.sqlite*
+*.db
+*.db-*
+*.sock
+*.har
+*.csv
+*.tsv
+*.pcap*
+*.cap
+*.key
+*.pem
+*.p12
+*.pfx
+.env
+.env.*
+!scope/Network-demo.pcapng
+!test-tls/hello.pcap
+
+# Offline Git backups
+*.bundle

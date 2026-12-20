@@ -1,0 +1,16 @@
+* text=auto eol=lf
+*.sh text eol=lf
+scope/brave_host text eol=lf
+*.bin binary
+*.pcap binary
+*.pcapng binary
+*.ttf binary
+*.icns binary
+*.png binary
+scope/index.html linguist-generated=true
+scope/routes.bin linguist-generated=true
+qa/package-lock.json linguist-generated=true
+
+# Retain line endings and final blank lines supplied with the fonts.
+scope/BraveSource/OFL.txt whitespace=-blank-at-eof
+fonts/instrument-sans-LICENSE.txt whitespace=-blank-at-eof
