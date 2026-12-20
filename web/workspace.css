@@ -1,0 +1,988 @@
+/* Shared workbench surfaces. The orange ink is reserved for selection and data. */
+:root {
+  --bg: #fff;
+  --fg: #171b22;
+  --dim: #5e6672;
+  --hint: #636d7b;
+  --ink2: #46505e;
+  --line: #e4e7ec;
+  --stroke: #d3d7de;
+  --gutter: clamp(20px, 1.85vw, 39px);
+  --panel: var(--bg);
+  --accent: #ab461d;
+  --ae: #fbf0e8;
+  --chrome: #f7f8fa;
+  --grid: #e6eaf0;
+  --tint: #eef1f5;
+  --wash: #f4f6f8;
+  --track: #e4e8ed;
+  --live: #26805e;
+  --popover: 0 1px 4px #1620310b, 0 14px 42px #18233520;
+  --local: #437592;
+  --signal: #db6937;
+}
+:root[data-ink='dark'] {
+  --bg: #0e1218;
+  --fg: #eff3fa;
+  --ink2: #c4cbd6;
+  --dim: #aab5c2;
+  --hint: #97a4b5;
+  --line: #262e39;
+  --stroke: #384351;
+  --accent: #ffa472;
+  --ae: #30221b;
+  --wash: #181f29;
+  --faint: #1c2530;
+  --chrome: #131920;
+  --grid: #202833;
+  --tint: #202935;
+  --track: #303948;
+  --live: #5bcca2;
+  --local: #78b6d6;
+  --signal: #f7965d;
+  --popover: 0 1px 3px #0003, 0 17px 42px #0006;
+}
+body,
+button,
+input,
+select,
+.mono {
+  font-variant-numeric: tabular-nums;
+}
+input,
+button,
+select,
+summary {
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+.command,
+.filters .segments button,
+.rvItem,
+.peerRow {
+  cursor: default;
+}
+button:disabled {
+  cursor: default;
+}
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition:
+      background-color 0.11s ease,
+      color 0.11s ease,
+      border-color 0.11s ease;
+  }
+}
+button:focus-visible,
+[tabindex]:focus-visible,
+summary:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+#notices {
+  margin-bottom: 4px;
+  padding: 8px 12px;
+}
+.topnav {
+  height: 53px;
+  gap: clamp(22px, 2.7vw, 58px);
+  border-bottom: 1px solid var(--stroke);
+}
+.topnav .brand {
+  font-size: 19px;
+  gap: 8px;
+  letter-spacing: -0.045em;
+}
+.topnav .brand svg {
+  width: 38px;
+}
+aside nav {
+  gap: clamp(12px, 1.65vw, 32px);
+}
+aside nav button {
+  font-size: 14px;
+  letter-spacing: -0.017em;
+}
+aside nav button.sel {
+  font-weight: 535;
+}
+aside nav button.sel:after {
+  height: 2px;
+  bottom: -1px;
+}
+nav sup {
+  top: -4px;
+  margin-left: 1px;
+}
+.utilities {
+  gap: 7px;
+}
+.utilities button:not(.command),
+.utilities #toggle,
+.utilities #freeze,
+.utilities #preferences button {
+  min-width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+.utilities .command {
+  height: 28px;
+  gap: 5px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--chrome);
+  border: 1px solid var(--line);
+}
+.utilities .command kbd {
+  color: var(--hint);
+  font-size: 11px;
+}
+.utilities button:not(:disabled):hover,
+.utilities #freeze:not(:disabled):hover,
+.utilities #toggle:hover {
+  background: var(--tint);
+  color: var(--fg);
+}
+.utilities #status {
+  padding-left: 17px;
+  margin: 0 3px 0 6px;
+  color: var(--ink2);
+  font-size: 13px;
+}
+#status:not(.paused):before {
+  background: var(--live);
+  height: 7px;
+  width: 7px;
+}
+#status.paused {
+  color: var(--accent);
+}
+#scroll:not(.deskContainer):not(:has(.rv)) {
+  padding-top: 16px;
+}
+#scroll:has(.rv) {
+  padding-top: 14px;
+}
+#controls .filters {
+  padding-bottom: 14px;
+  gap: 12px;
+}
+#controls .filters label.search {
+  max-width: 410px;
+}
+#controls .filters .search + div.segments {
+  margin-inline: 0 auto;
+}
+#controls .filters select,
+#controls .filters > button:not(.highlight),
+#controls .filters input[type='search'] {
+  background: var(--bg);
+  border-color: var(--stroke);
+  height: 32px;
+  border-radius: 6px;
+}
+#controls .filters button:hover:not(:disabled) {
+  background: var(--wash);
+}
+#controls .filters .segments,
+#tape .segments,
+.linkedTabs .segments,
+.analysisTabs .segments {
+  gap: 2px;
+  margin-inline: 0;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--chrome);
+  border: 1px solid var(--line);
+}
+#controls .filters .segments button,
+#tape .segments button,
+.linkedTabs .segments button,
+.analysisTabs .segments button {
+  border: 1px solid transparent;
+  color: var(--ink2);
+  font-size: 13px;
+  padding: 5px 10px;
+  line-height: 16px;
+  border-radius: 5px;
+  min-height: 0;
+}
+#controls .filters .segments button.selected,
+#tape .segments button.selected,
+.linkedTabs .segments button.selected,
+.analysisTabs .segments button.selected {
+  border-color: var(--stroke);
+  color: var(--fg);
+  background: var(--bg);
+  box-shadow: 0 1px 2px #0000000a;
+}
+#tape .segments button {
+  padding: 3px 10px;
+  font-size: 12.5px;
+}
+#controls .filters .segments button:not(.selected):hover,
+#tape .segments button:not(.selected):hover,
+.linkedTabs .segments button:not(.selected):hover,
+.analysisTabs .segments button:not(.selected):hover {
+  background: var(--tint);
+  color: var(--fg);
+}
+#tape .trackTools .row {
+  gap: 11px;
+}
+.trackTools {
+  margin-top: 5px;
+}
+.trackTools > span {
+  font-weight: 535;
+  font-size: 15px;
+  letter-spacing: -0.025em;
+}
+.rvStrip {
+  gap: 12px;
+}
+.rvStrip b,
+.rvLevels b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  padding: 1px 5px;
+  line-height: 16px;
+  min-width: 18px;
+  background: var(--chrome);
+  color: var(--fg);
+  border-radius: 4px;
+  font-weight: 465;
+}
+#tape #chart {
+  grid-template-columns: clamp(113px, 10vw, 162px) minmax(0, 1fr) clamp(127px, 12.4vw, 206px);
+}
+#trackLabels button.peakButton {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  line-height: 1.25;
+  color: var(--fg);
+  font-size: 14px;
+}
+.peakButton span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+#trackLabels button.peakButton .i {
+  opacity: 1;
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+#trackLabels button.peakButton small {
+  font-size: 11.8px;
+  letter-spacing: 0;
+  color: var(--hint);
+}
+#trackLabels button.peakButton:hover span {
+  color: var(--accent);
+}
+#values strong {
+  font-weight: 535;
+  letter-spacing: -0.045em;
+  font-size: clamp(23px, 2vw, 36px);
+}
+#values strong span {
+  font-size: 13px;
+  color: var(--dim);
+  font-weight: 430;
+}
+#sharedPlot svg text,
+.interval svg text {
+  font-size: 11.5px;
+  letter-spacing: 0.005em;
+}
+#tape #stamp {
+  background: var(--bg);
+  box-shadow: var(--popover);
+  color: var(--fg);
+  border: 1px solid var(--stroke);
+  border-radius: 5px;
+  padding: 5px 8px;
+}
+.bench #scroll #timeSash:before {
+  background: var(--stroke);
+}
+.bench #scroll #timeSash:after,
+.bench #scroll #sash:after {
+  content: '';
+  height: 3px;
+  width: 30px;
+  margin-top: -1px;
+  border-radius: 3px;
+  background: var(--stroke);
+  position: absolute;
+  pointer-events: none;
+}
+.bench #scroll #sash:after {
+  height: 30px;
+  width: 3px;
+  top: 50%;
+}
+.bench #scroll #sash,
+.bench #scroll #timeSash {
+  position: relative;
+}
+.bench #scroll #timeSash:after {
+  left: calc(50% - 15px);
+  top: 5px;
+}
+.bench #scroll #sash:after {
+  left: calc(50% - 1.5px);
+}
+.bench #scroll :is(#sash, #timeSash):is(:hover, :focus-visible):after {
+  background: var(--accent);
+}
+.bench #scroll {
+  grid-template-columns: minmax(0, 1fr) 19px minmax(292px, min(var(--sideWidth), calc(100% - 560px)));
+}
+.bench #scroll.wideDesk {
+  grid-template-columns: minmax(0, 1fr) 0 0;
+}
+.bench #inspector {
+  padding-left: 10px;
+}
+.deskTabs {
+  height: 40px;
+}
+.deskTabs > div + div {
+  gap: 4px;
+}
+.deskTabs > div + div button,
+#inspector .deskTabs > button,
+.selectedName button,
+.trackTools .row > button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 5px;
+  justify-content: center;
+  color: var(--dim);
+}
+.deskTabs > div + div button:hover,
+#inspector .deskTabs > button:hover,
+.selectedName button:hover,
+.trackTools .row > button:hover {
+  color: var(--fg);
+  background: var(--tint);
+}
+.deskTabs button.active:after {
+  height: 2px;
+}
+.bench #content thead th {
+  background: var(--chrome);
+  font-size: 12.5px;
+  height: 31px;
+  text-align: left;
+}
+.bench #content thead th.num {
+  text-align: right;
+}
+.bench #content thead th:hover {
+  background: var(--tint);
+}
+.bench #content thead th[aria-sort] {
+  color: var(--fg);
+}
+.bench #content th .i {
+  height: 12px;
+  width: 12px;
+  vertical-align: middle;
+}
+.bench #content td {
+  border-bottom-color: var(--line);
+}
+.bench #content tr.chosen td,
+.bench #content tr.chosen:hover td {
+  background: var(--ae);
+}
+.bench #content tr.acting td {
+  background: var(--tint);
+}
+.bench #content .marked .awho {
+  min-width: 0;
+}
+.bench #content .marked .rvFlag,
+.bench #content .marked .pushpin {
+  flex: none;
+}
+.bench #content .marked .rvFlag {
+  margin-inline: 2px;
+}
+.bench #content .marked .rvFlag .i {
+  width: 13px;
+  height: 13px;
+}
+.bench #content .spark {
+  height: 21px;
+}
+.bench #content tbody tr .mono,
+.peerRow > span:first-child,
+.rvPeer button,
+.rvEvent time {
+  letter-spacing: 0.003em;
+}
+#inspector .selectedName {
+  gap: 6px;
+  padding: 14px 0 10px;
+}
+#inspector .selectedName strong {
+  font-size: 21px;
+}
+.insGlyph {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  margin-right: 3px;
+  flex: none;
+}
+.insGlyph .avatar,
+.insGlyph .i {
+  grid-area: 1/1;
+}
+.insGlyph .i {
+  color: var(--hint);
+  width: 21px;
+  height: 21px;
+}
+.insGlyph .avatar,
+.insGlyph .avatar img {
+  width: 25px;
+  height: 25px;
+}
+.insGlyph:has(img) .i {
+  visibility: hidden;
+}
+#inspector .rvFull {
+  margin: 0 0 8px;
+}
+.appStats {
+  padding: 2px 0 12px;
+}
+.sideStat span {
+  font-size: 15px;
+  font-weight: 535;
+}
+.quickActions {
+  gap: 10px;
+  padding: 0 0 14px;
+}
+.quickActions button,
+.rvLinks button {
+  padding: 5px 8px;
+  line-height: 16px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  color: var(--ink2);
+}
+.quickActions button:hover,
+.rvLinks button:hover {
+  background: var(--wash);
+  color: var(--fg);
+  text-decoration: none;
+}
+.quickActions button:last-child,
+.rvLinks button:first-child {
+  color: var(--accent);
+}
+.linkedTabs {
+  padding: 0;
+  border: 0;
+}
+.linkedTabs .segments {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  width: 100%;
+}
+.linkedTabs .segments button {
+  font-size: 12.5px;
+  padding: 4px;
+}
+.mix {
+  padding: 12px 0 6px;
+}
+.mixSummary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+.mixSummary strong {
+  color: var(--fg);
+  font-size: 13.5px;
+}
+.mixBar,
+.rvScale {
+  display: flex;
+  gap: 2px;
+  height: 4px;
+  overflow: hidden;
+  background: var(--track);
+  border-radius: 1px;
+}
+.mixBar {
+  margin: 7px 0;
+  gap: 0;
+}
+.mixSelect {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mixSelect button {
+  min-height: 0;
+  padding: 2px 3px;
+  gap: 5px;
+  font-size: 12px;
+  border: 0;
+  color: var(--dim);
+}
+.mixSelect button[aria-pressed='true'] {
+  color: var(--fg);
+  font-weight: 535;
+  background: var(--tint);
+}
+.mixSelect i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+.mixSelect .share-all {
+  display: none;
+}
+.share-external {
+  background: var(--signal);
+}
+.share-near {
+  background: var(--local);
+}
+.share-other {
+  background: var(--hint);
+}
+.peerRow {
+  padding-block: 7px;
+}
+.peerRow.titles {
+  color: var(--hint);
+  background: var(--chrome);
+}
+.peerRow.titles small {
+  font-size: 12px;
+}
+.peerRow > span:first-child,
+.peerRow.titles small:first-child {
+  padding-left: 5px;
+}
+.peerRow > span:last-child,
+.peerRow.titles small:last-child {
+  padding-right: 5px;
+}
+.peerNotice {
+  font-size: 13px;
+  color: var(--dim);
+}
+#actionsMenu,
+.column-menu,
+.bookmenu,
+.palette,
+.inset {
+  background: var(--bg);
+  border: 1px solid var(--stroke);
+  border-radius: 9px;
+  box-shadow: var(--popover);
+}
+#actionsMenu {
+  position: fixed;
+  z-index: 200;
+  max-height: calc(100vh - 16px);
+  width: 228px;
+  overflow: auto;
+  padding: 5px;
+}
+#actionsMenu .actionTitle {
+  color: var(--dim);
+  padding: 6px 10px 9px;
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+#actionsMenu button,
+.column-menu button {
+  display: flex;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  justify-content: flex-start;
+  font-size: 13px;
+  border-radius: 5px;
+  color: var(--fg);
+  border: 0;
+}
+#actionsMenu button .i {
+  width: 15px;
+  height: 15px;
+  color: var(--dim);
+}
+#actionsMenu button kbd {
+  margin-left: auto;
+  color: var(--hint);
+  font: inherit;
+}
+#actionsMenu button:is(:hover, :focus-visible) {
+  background: var(--tint);
+  outline: none;
+}
+#actionsMenu hr {
+  height: 1px;
+  background: var(--line);
+  border: 0;
+  margin: 4px;
+}
+#toast {
+  box-shadow: var(--popover);
+  border-color: var(--stroke);
+  background: var(--bg);
+  border-radius: 8px;
+}
+.rvBar {
+  border-top: 1px solid var(--line);
+}
+.rvItem {
+  padding: 14px 18px 14px 14px;
+}
+.rvItem.chosen {
+  background: var(--chrome);
+}
+.rvItem.chosen:has(.info) {
+  box-shadow: inset 2px 0 var(--dim);
+}
+.rvItem strong {
+  font-size: 16px;
+  letter-spacing: -0.023em;
+}
+#rvDetail {
+  padding: clamp(16px, 1.65vw, 30px) clamp(22px, 2.65vw, 50px) 16px;
+}
+.rvHeader {
+  margin-bottom: 13px;
+}
+.rvHeader h1 {
+  letter-spacing: -0.04em;
+}
+.rvHeader button.primary {
+  background: var(--fg);
+  border-color: var(--fg);
+  color: var(--bg);
+  font-weight: 535;
+  border-radius: 6px;
+  padding: 7px 11px;
+}
+.rvHeader button.primary:hover {
+  opacity: 0.87;
+}
+.rvHeader button:disabled {
+  opacity: 0.55;
+}
+#rvDetail h2 {
+  font-size: 18px;
+}
+#rvDetail .rvCheck {
+  border-left: 2px solid var(--stroke);
+  padding-left: 11px;
+}
+#rvDetail .rvCheck strong {
+  color: var(--fg);
+}
+.rvLinks {
+  gap: 8px;
+  margin: 12px 0 17px;
+}
+.rvMetrics {
+  gap: clamp(13px, 2vw, 35px);
+}
+.rvScale {
+  height: 6px;
+  display: grid;
+  align-content: space-between;
+  gap: 2px;
+  border-radius: 0;
+  background: none;
+  margin: 3px 0;
+}
+.rvScale i {
+  height: 2px;
+  background: var(--signal);
+}
+.rvScale i + i {
+  background: var(--hint);
+}
+.rvMetrics strong {
+  font-size: clamp(17px, 1.48vw, 26px);
+}
+#rvEvidence,
+.rvProof {
+  padding: 14px 0;
+}
+.rvProof .rvEvent {
+  margin-top: 10px;
+}
+.rvEvent time {
+  font-size: 12.5px;
+}
+.rvEHead h3,
+.rvProof h3 {
+  font-size: 15px;
+}
+.rvFoot {
+  min-height: 36px;
+}
+#content > .panel:not(.facets),
+.wide .panel,
+.comparisons,
+.interval,
+.breakdown > .panel {
+  border-top-color: var(--stroke);
+}
+.analysisTabs {
+  padding: 0;
+}
+.analysisGrid {
+  gap: clamp(24px, 3vw, 50px);
+}
+.between.coverage {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.between.coverage small {
+  font-size: 12px;
+}
+.analysisTabs .segments {
+  width: auto;
+}
+.analysisTabs .segments button {
+  font-size: 13px;
+}
+#scroll:has(.analysisGrid) #content {
+  gap: 18px;
+}
+@media (max-width: 1140px) {
+  #controls .filters .segments button,
+  .analysisTabs .segments button {
+    padding: 4px 7px;
+    font-size: 12.5px;
+  }
+  .topnav .utilities {
+    gap: 3px;
+  }
+  .topnav {
+    gap: 18px;
+  }
+  .sideStat span {
+    font-size: 14px;
+  }
+  .deskTabs > div + div {
+    gap: 1px;
+  }
+  .deskTabs > div {
+    gap: 11px;
+  }
+  .deskTabs button {
+    font-size: 13px;
+  }
+  #inspector .deskTabs > div {
+    gap: 13px;
+  }
+  #controls .filters {
+    gap: 9px;
+  }
+  .quickActions button {
+    font-size: 12.5px;
+    padding: 4px;
+  }
+  .peerRow {
+    grid-template-columns: minmax(0, 1fr) 40px 78px;
+  }
+  .mixSelect {
+    gap: 4px;
+  }
+  #tape .segments button {
+    padding-inline: 7px;
+  }
+  .rvItem {
+    padding: 12px;
+  }
+  #rvDetail .rvEvent {
+    grid-template-columns: 55px 1fr;
+  }
+  #rvDetail .rvEvent time {
+    font-size: 12px;
+  }
+}
+@media (max-width: 980px) {
+  #inspector .deskTabs > div {
+    gap: 11px;
+  }
+  #tape #chart {
+    grid-template-columns: 110px minmax(0, 1fr) 124px;
+  }
+  .topnav .brand {
+    font-size: 18px;
+  }
+  .topnav .brand svg {
+    width: 31px;
+  }
+  .topnav nav button {
+    font-size: 13px;
+  }
+  .topnav .utilities #status {
+    padding-left: 10px;
+    margin-left: 4px;
+  }
+  .rvStrip {
+    padding-left: 10px;
+    gap: 8px;
+  }
+  .rvStrip b {
+    font-size: 11.5px;
+  }
+  #trackLabels button.peakButton small {
+    font-size: 11px;
+  }
+  #scroll .deskTabs > div + div button {
+    width: 23px;
+  }
+  .bench #scroll #content table {
+    min-width: 565px;
+  }
+  .analysisTabs .segments button {
+    padding-inline: 6px;
+  }
+  #controls .filters label.search {
+    max-width: 300px;
+  }
+}
+@media (max-height: 720px) {
+  .topnav {
+    height: 46px;
+  }
+  .rvHeader h1 {
+    font-size: 24px;
+  }
+  #inspector .selectedName {
+    padding: 8px 0;
+  }
+  #inspector .appStats {
+    padding-bottom: 7px;
+  }
+  #inspector .quickActions {
+    padding-bottom: 8px;
+  }
+  .mix {
+    padding-block: 8px 4px;
+  }
+  .mixBar {
+    margin: 5px 0;
+  }
+  .deskTabs {
+    height: 36px;
+  }
+}
+.bench #scroll:not(.deskContainer):not(:has(.rv)):not(.waiting) {
+  padding-top: 0;
+}
+.bench #scroll #content table {
+  min-width: 0;
+  width: 100%;
+}
+.bench #scroll #content td[hidden],
+.bench #content th[hidden] {
+  display: none;
+}
+.bindingInfo {
+  font-size: 13px;
+  color: var(--ink2);
+  padding: 9px 4px;
+}
+.rvEHead .segments {
+  display: flex;
+  gap: 0;
+  background: var(--chrome);
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  padding: 2px;
+}
+.rvEHead .segments button {
+  padding: 4px 8px;
+  font-size: 12.5px;
+  line-height: 16px;
+  border: 1px solid transparent;
+  min-height: 0;
+}
+.rvEHead .segments button.selected {
+  background: var(--bg);
+  color: var(--fg);
+  border-color: var(--stroke);
+  border-radius: 4px;
+}
+@media (max-width: 1160px) {
+  .rvTrend small {
+    display: none;
+  }
+  .rvTrend {
+    flex: 1;
+  }
+}
+@media (max-width: 1080px) {
+  .bench #scroll #content td.num {
+    padding-left: 3px;
+  }
+  #controls .filters .segments button {
+    padding-inline: 5px;
+  }
+}
+.bench #scroll #controls .filters {
+  padding-bottom: 8px;
+  gap: 6px;
+}
+.bench #scroll #controls .filters label.search {
+  width: auto;
+  min-width: 120px;
+  max-width: 100%;
+  flex: 1;
+}
+.bench #scroll #controls .segments button {
+  padding: 4px 6px;
+}
+
+body:not(.bench) #scroll > .desk,
+.bench #scroll.waiting #deskFoot {
+  display: none;
+}
+#inspector .quickActions .i {
+  flex-shrink: 0;
+}
+#controls .filters:has([data-act='reviewMode']) .search {
+  flex-basis: 0;
+}
+#actionsMenu button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+#actionsMenu button:hover {
+  background: var(--wash);
+}

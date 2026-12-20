@@ -1,0 +1,318 @@
+/* The live surface stays dark in both appearances. Reserve mono for scales,
+   instrument labels and measured data. Body text uses Instrument Sans. */
+:root {
+  --paper: #f5f4ee;
+  --screen: #191c1b;
+  --readout: #f6f5ec;
+  --phosphor: #bac2ba;
+  --hot: #ff5b32;
+  --cal: #49534d;
+  --mono: 'SFMono-Regular', Menlo, monospace;
+  --bg: var(--paper);
+  --fg: #1c201e;
+  --ink2: #3a413d;
+  --dim: #535b55;
+  --hint: #5e655e;
+  --line: #d9dbd1;
+  --stroke: #bfc4b9;
+  --grid: #d7dace;
+  --accent: #ac3516;
+  --ae: #f8e4d7;
+  --local: #326479;
+  --signal: #e45629;
+  --chrome: #eaeae2;
+  --wash: #edeee5;
+  --track: #d7dbd2;
+  --live: #087253;
+  --tint: #e0e3d9;
+  --faint: #ebeee6;
+  --panel: var(--bg);
+  --hover: var(--chrome);
+  --blue: var(--local);
+  --mint: var(--live);
+  --purple: var(--ink2);
+  --amber: #904b07;
+  --r: 2px;
+  --popover: 0 2px 4px #131b1611, 0 12px 36px #141d1824;
+}
+:root[data-ink='dark'] {
+  --screen: #111413;
+  --bg: #262927;
+  --fg: #f6f5ed;
+  --ink2: #d3d9d1;
+  --dim: #b7bcb4;
+  --hint: #afb6ac;
+  --stroke: #545b54;
+  --line: #3d443e;
+  --accent: #ff926d;
+  --ae: #49332a;
+  --local: #9dcbdf;
+  --signal: #ff8961;
+  --wash: #303531;
+  --chrome: #303430;
+  --faint: #303531;
+  --grid: #3c453d;
+  --tint: #3b433b;
+  --track: #49514a;
+  --live: #83c8a3;
+  --amber: #ffb86b;
+  --popover: 0 1px 3px #0004, 0 12px 32px #0007;
+}
+.topnav .brand {
+  font-size: 21px;
+  letter-spacing: -0.055em;
+}
+.topnav .brand svg#mark {
+  width: 35px;
+  height: 24px;
+  flex: none;
+  color: var(--fg);
+}
+.topnav nav button.sel::after,
+.deskTabs button.active::after {
+  background: var(--hot);
+}
+.topnav .utilities button,
+#preferences button,
+#toggle,
+#freeze,
+.topnav .utilities .command,
+#controls .filters :is(button, select, input[type='search']),
+#scroll .deskTabs button,
+#inspector :is(.selectedName, .quickActions, .mix) button,
+#tape button,
+#tape #stamp,
+#controls .filters .segments,
+#tape .segments,
+#inspector .linkedTabs .segments,
+.analysisTabs .segments,
+#scroll .analysisTabs .segments button,
+.bookmenu,
+#toast,
+#drawer,
+#tip,
+#layoutMenu {
+  border-radius: var(--r);
+}
+.topnav .utilities .command {
+  background: transparent;
+  border-color: var(--stroke);
+}
+.topnav .utilities .command:hover {
+  background: var(--wash);
+}
+#status::before {
+  border-radius: 0;
+  width: 7px;
+  height: 7px;
+}
+.bench #scroll #tape {
+  margin-inline: calc(-1 * var(--gutter));
+  padding: 0 var(--gutter) 6px;
+}
+.bench #scroll #tape,
+.analysisGrid .interval {
+  background: var(--screen);
+  --purple: var(--ink2);
+  --bg: var(--screen);
+  --fg: var(--readout);
+  --ink2: #d9dfd7;
+  --dim: var(--phosphor);
+  --hint: var(--phosphor);
+  --grid: #414944;
+  --line: #3d4540;
+  --stroke: #657068;
+  --accent: #ff784e;
+  --attention: #ff998f;
+  --chrome: #242a26;
+  --tint: #313933;
+  --wash: #2d342f;
+  --ae: #402a20;
+  color: var(--fg);
+}
+#tape .trackTools {
+  margin: 4px 0;
+  height: 38px;
+}
+#tape .trackTools > span {
+  font-size: 16px;
+  letter-spacing: -0.03em;
+}
+#tape .trackTools .rvStrip {
+  border-color: var(--cal);
+}
+#tape .rvStrip b {
+  color: var(--readout);
+}
+#tape #chart {
+  grid-template-columns: clamp(124px, 11vw, 176px) minmax(0, 1fr) clamp(126px, 12.3vw, 210px);
+}
+#tape #trackLabels .peakButton {
+  font-size: 15px;
+  gap: 3px;
+  letter-spacing: -0.02em;
+}
+#tape #trackLabels .peakButton .i {
+  color: var(--accent);
+  stroke-width: 2;
+  width: 16px;
+  height: 16px;
+}
+#tape #trackLabels .peakButton small {
+  font: 10.5px/1.5 var(--mono);
+  letter-spacing: -0.015em;
+}
+#tape #values strong {
+  font-size: clamp(28px, 2.72vw, 45px);
+  letter-spacing: -0.06em;
+}
+#tape #values strong span {
+  font: 11px var(--mono);
+  letter-spacing: 0;
+}
+#tape #sharedPlot svg text {
+  font: 10px var(--mono);
+  fill: var(--phosphor);
+}
+#tape #stamp {
+  background: var(--paper);
+  color: var(--screen);
+  font: 11px var(--mono);
+}
+#tape #hair {
+  background: var(--phosphor);
+}
+#controls .filters .segments,
+#tape .segments,
+#inspector .linkedTabs .segments,
+.analysisTabs .segments {
+  background: transparent;
+  padding: 0;
+  gap: 0;
+  border: 1px solid var(--stroke);
+  border-radius: 0;
+}
+#controls .filters .segments button,
+#tape .segments button,
+#inspector .linkedTabs .segments button,
+.analysisTabs .segments button {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+#tape .segments {
+  border-color: #505951;
+}
+#tape .segments button {
+  font: 11px/1.4 var(--mono);
+  padding: 5px 11px;
+  color: var(--phosphor);
+}
+#controls .filters .segments button.selected,
+#tape .segments button.selected,
+#inspector .linkedTabs .segments button.selected,
+.analysisTabs .segments button.selected {
+  background: var(--fg);
+  color: var(--bg);
+  box-shadow: none;
+}
+.bench #scroll #timeSash::before {
+  background: transparent;
+}
+.bench #scroll :is(#sash, #timeSash)::after {
+  border-radius: 0;
+}
+.bench #scroll #timeSash::after {
+  height: 3px;
+  width: 38px;
+  left: calc(50% - 19px);
+}
+.bench #content thead th,
+#inspector .peerRow.titles small {
+  font: 10.5px/1.3 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--dim);
+}
+.bench #content thead th {
+  border-block: 1px solid var(--stroke);
+  height: 30px;
+}
+.bench #content thead th .i {
+  margin-top: -2px;
+}
+.bench #content tr.chosen td:first-child {
+  box-shadow: inset 3px 0 var(--hot);
+}
+.bench #content tr.chosen td:first-child .awho {
+  font-weight: 535;
+}
+#inspector .selectedName strong {
+  letter-spacing: -0.035em;
+}
+#inspector .quickActions button {
+  border: 1px solid var(--stroke);
+  border-radius: 2px;
+  background: transparent;
+}
+#inspector .quickActions button:hover {
+  background: var(--wash);
+}
+#inspector .quickActions button:last-child {
+  color: var(--accent);
+}
+#inspector .mixBar,
+#inspector .mixBar i {
+  border-radius: 0;
+}
+#scroll #deskFoot {
+  border-color: var(--stroke);
+}
+#scroll #deskFoot b {
+  font: 11.5px var(--mono);
+}
+@media (max-width: 1000px) {
+  .topnav .brand {
+    font-size: 18px;
+    gap: 6px;
+  }
+  .topnav .brand svg#mark {
+    width: 31px;
+  }
+  #tape .segments button {
+    padding-inline: 9px;
+  }
+  #tape #trackLabels .peakButton small {
+    font-size: 10px;
+  }
+  #tape #values strong {
+    font-size: 27px;
+  }
+  #tape #chart {
+    grid-template-columns: 115px minmax(0, 1fr) 117px;
+  }
+}
+
+.analysisGrid .interval {
+  padding-inline: clamp(14px, 1.45vw, 24px);
+  border: 0;
+}
+.analysisGrid .interval svg text {
+  font: 10.5px var(--mono);
+  fill: var(--phosphor);
+}
+.analysisGrid .comparison.hint,
+.breakdown th {
+  text-transform: uppercase;
+  font: 10.5px var(--mono);
+  letter-spacing: 0.02em;
+}
+.analysisGrid .comparison.hint {
+  color: var(--dim);
+}
+.analysisGrid .comparison strong {
+  font-weight: 535;
+}
+.analysisGrid .comparison b.blue {
+  color: var(--accent);
+}

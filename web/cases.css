@@ -1,0 +1,635 @@
+/* One investigation surface, inline in the workbench or in a separate sheet. */
+#caseDialog {
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--stroke);
+  border-radius: 2px;
+  box-shadow: 0 16px 55px #05090530;
+  padding: 0;
+  margin: auto;
+  width: min(884px, 94vw);
+  max-height: 92vh;
+  overscroll-behavior: contain;
+}
+#caseDialog::backdrop {
+  background: #080e0c72;
+}
+#caseDialog > section {
+  padding: 0 clamp(17px, 2.3vw, 32px) 18px;
+}
+.cfDialogHead,
+.cfBar,
+.cfCaption,
+.cfSwitch,
+.cfFoot,
+.cfRelated,
+.cfFinding h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cfDialogHead,
+.cfCaption,
+.cfFoot {
+  justify-content: space-between;
+}
+.cfDialogHead {
+  margin-inline: calc(-1 * clamp(17px, 2.3vw, 32px));
+  padding: 17px clamp(17px, 2.3vw, 32px);
+  background: var(--screen);
+  color: var(--readout);
+}
+#caseDialog .cfDialogHead small {
+  color: var(--phosphor);
+  text-transform: uppercase;
+  font: 10.5px/1.4 var(--mono);
+  letter-spacing: 0.07em;
+}
+.cfDialogHead h1 {
+  font-size: 29px;
+  line-height: 1.1;
+  margin-top: 5px;
+  letter-spacing: -0.045em;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+#caseDialog .cfDialogHead button {
+  border: 1px solid var(--cal);
+  border-radius: 2px;
+  color: var(--readout);
+  background: none;
+}
+#caseDialog .cfDialogHead button:hover {
+  background: var(--cal);
+}
+.cf {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.46;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.cf p,
+#rvDetail .cf p {
+  font-size: 14px;
+  color: var(--ink2);
+  line-height: 1.43;
+  margin: 0;
+}
+.cf small,
+#caseDialog small,
+.cfSmall,
+#rvDetail .cf small,
+.cfFoot {
+  font-size: 12.5px;
+  color: var(--dim);
+  font-weight: 430;
+}
+.cf strong,
+.cf b {
+  font-weight: 535;
+  color: var(--fg);
+}
+.cfSwitch {
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin-bottom: 2px;
+}
+.cfSwitch button,
+.cfCaption .segments button {
+  font-size: 12.5px;
+  border: 1px solid var(--stroke);
+  padding: 4px 10px;
+  color: var(--ink2);
+  min-height: 27px;
+  background: var(--bg);
+  border-radius: 0;
+  margin-left: -1px;
+}
+.cfSwitch button:first-child,
+.cfCaption .segments button:first-child {
+  margin-left: 0;
+}
+.cfCaption .segments {
+  padding: 0;
+  gap: 0;
+  border: 0;
+  background: none;
+  border-radius: 0;
+}
+.cf .cfSwitch button:hover,
+.cf .cfCaption .segments button:hover {
+  background: var(--chrome);
+  color: var(--fg);
+}
+.cf .cfSwitch button[aria-pressed='true'],
+.cf .cfCaption .segments button.selected {
+  border-color: var(--fg);
+  color: var(--bg);
+  background: var(--fg);
+  position: relative;
+  z-index: 1;
+}
+.cfBar {
+  border-bottom: 1px solid var(--stroke);
+  margin-bottom: 17px;
+  gap: 0 clamp(12px, 3.4cqw, 29px);
+  flex-wrap: wrap;
+}
+.cfBar button {
+  min-height: 36px;
+  padding: 8px 0;
+  color: var(--dim);
+  font-size: 14px;
+  font-weight: 465;
+  border: 0;
+  background: none;
+  border-radius: 0;
+  position: relative;
+}
+.cfBar button[aria-pressed='true'] {
+  color: var(--fg);
+  font-weight: 535;
+}
+.cfBar button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  background: var(--hot);
+}
+.cfBar button:last-child {
+  margin-left: auto;
+  padding: 6px 2px 6px 8px;
+}
+.cfBar button:hover {
+  color: var(--fg);
+}
+.cfFinding h2,
+#rvDetail .cfFinding h2 {
+  font-size: clamp(19px, 2.7cqw, 24px);
+  font-weight: 535;
+  letter-spacing: -0.032em;
+  line-height: 1.18;
+  margin: 0 0 8px;
+  gap: 8px;
+}
+.cfFinding svg.i {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2;
+}
+.cfFinding.urgent h2,
+#rvDetail .cfFinding.urgent h2 {
+  color: var(--attention);
+}
+.cfFinding.review svg.i {
+  color: var(--accent);
+}
+.cfAdvice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 18px;
+}
+.cfAdvice p + p {
+  border-left: 1px solid var(--stroke);
+  padding-left: 18px;
+}
+.cfRule,
+.cfLine,
+.cfRelated {
+  font-size: 13.5px;
+  color: var(--ink2);
+  line-height: 1.42;
+}
+.cfRule {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 13px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.cfRule time,
+.cfOrigin time {
+  font: 11px/1.4 var(--mono);
+  color: var(--dim);
+}
+.cfCaption {
+  margin: 17px 0 8px;
+  flex-wrap: wrap;
+  row-gap: 5px;
+}
+.cf h3,
+#rvDetail .cf h3 {
+  font-size: 15px;
+  font-weight: 535;
+  letter-spacing: -0.018em;
+  line-height: 1.28;
+}
+.cfCols,
+.cfNet,
+.cfPort,
+.cfProc {
+  display: grid;
+  align-items: center;
+  gap: 9px;
+  text-align: right;
+  font-size: 13.5px;
+  line-height: 1.35;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line);
+  width: 100%;
+  min-width: 0;
+}
+.cfCols > :first-child,
+.cfNet > :first-child,
+.cfPort > :first-child,
+.cfProc > :first-child {
+  text-align: left;
+}
+.cf .cfKey,
+.cfLine > strong,
+.cfRelated > strong {
+  font: 10.5px/1.35 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+  color: var(--dim);
+}
+.cf .cfKey {
+  padding-block: 7px;
+  border-bottom-color: var(--stroke);
+  border-top: 1px solid var(--stroke);
+}
+.cf p + .cfKey {
+  margin-top: 15px;
+}
+/* Fixed window readout. The three bars use one scale, in bytes. */
+.cfMatrix {
+  --rxLight: #8ccabd;
+  --txLight: #ffc383;
+  background: var(--screen);
+  color: var(--readout);
+  border: 1px solid var(--cal);
+}
+.cfMatrix .cfCols {
+  grid-template-columns: 0.94fr 0.68fr 0.58fr 1.17fr 1.04fr 0.65fr 1.65fr;
+  padding: 8px 15px;
+  border-color: var(--cal);
+  font-size: 14px;
+  font-weight: 465;
+  line-height: 1.2;
+  gap: 10px;
+}
+.cfMatrix .cfCols:last-child {
+  border-bottom: none;
+}
+.cfMatrix .cfCols.cfKey {
+  font: 10.5px/1.3 var(--mono);
+  color: var(--phosphor);
+  border-top: none;
+  padding-block: 9px;
+}
+.cfCols.cfKey > span:nth-child(4) {
+  color: var(--rxLight);
+}
+.cfCols.cfKey > span:nth-child(5) {
+  color: var(--txLight);
+}
+.cfCols:not(.cfKey) > span:first-child {
+  font-weight: 465;
+}
+.cfCols:not(.cfKey) > span > span {
+  font: 10.5px/1 var(--mono);
+  color: var(--phosphor);
+  margin-left: 4px;
+  letter-spacing: 0;
+}
+.cfMatrix .cfCols.cfSelected {
+  background: #2a312e;
+  color: var(--readout);
+  font-size: clamp(20px, 3.25cqw, 30px);
+  letter-spacing: -0.04em;
+  line-height: 1;
+  box-shadow: inset 3px 0 var(--hot);
+  padding-block: 11px;
+}
+.cfMatrix .cfSelected > span:first-child {
+  font-size: 14px;
+  font-weight: 535;
+  letter-spacing: 0;
+}
+.cfMatrix .cfSelected > span:nth-child(4) {
+  color: var(--rxLight);
+}
+.cfMatrix .cfSelected > span:nth-child(5) {
+  color: var(--txLight);
+}
+.cfMatrix .cfSelected > span:nth-child(6) {
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+.cfVolume {
+  display: flex;
+  background: var(--cal);
+  height: 6px;
+  margin-left: 10px;
+}
+.cfSelected .cfVolume {
+  height: 10px;
+}
+.cfVolume i {
+  background: var(--rxLight);
+}
+.cfVolume i + i {
+  background: var(--txLight);
+}
+.cfSmall {
+  display: block;
+  margin: 7px 0 12px;
+}
+.cfFacts {
+  border-top: 1px solid var(--stroke);
+}
+.cfRule + .cfFacts {
+  margin-top: 14px;
+}
+.cfLine {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr) auto;
+  gap: 11px;
+  align-items: baseline;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.cfRelated {
+  gap: 6px 11px;
+  flex-wrap: wrap;
+  padding: 11px 0;
+}
+.cfRelated > strong {
+  width: 108px;
+}
+button.caseAction,
+#braveSetup .caseAction {
+  color: var(--accent);
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-height: 0;
+  background: none;
+  border-radius: 0;
+  white-space: normal;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 535;
+  overflow-wrap: anywhere;
+}
+button.caseAction:hover,
+#braveSetup .caseAction:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cfFoot {
+  padding: 10px 0 2px;
+}
+.cfFoot > span {
+  font: 11px/1.4 var(--mono);
+}
+.cfNet {
+  grid-template-columns: minmax(0, 2.65fr) 0.42fr 0.56fr 1fr 1fr;
+}
+button.cfNet {
+  border-radius: 0;
+  text-align: right;
+  background: none;
+  white-space: normal;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+  font-weight: 430;
+  padding: 11px 10px;
+}
+button.cfNet:hover,
+button.cfNet[aria-expanded='true'] {
+  background: var(--chrome);
+}
+button.cfNet[aria-expanded='true'] {
+  box-shadow: inset 3px 0 var(--hot);
+}
+button.cfNet > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-weight: 535;
+}
+button.cfNet > span:first-child small {
+  display: inline-block;
+  font: 11px/1.4 var(--mono);
+  margin-left: 6px;
+}
+.cfExpanded {
+  padding: 2px 15px 2px 32px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--stroke);
+}
+.cfPeer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+}
+.cfPeer > small,
+.cfPeer > div:last-child {
+  grid-column: 1/-1;
+}
+.cfPeer > div > small {
+  margin-left: 5px;
+}
+.cfPeer div:first-child button.caseAction,
+.cfOrigin button.caseAction {
+  font: 12px/1.4 var(--mono);
+}
+.cfPort {
+  grid-template-columns: 2fr 1fr 1fr;
+}
+.cfPort:not(.cfKey) > :first-child {
+  font: 12px/1.4 var(--mono);
+}
+.cfProc {
+  grid-template-columns: minmax(0, 2.25fr) 1fr 1fr 1fr 0.9fr;
+}
+.cfProc small,
+.cfOrigin small {
+  display: block;
+  margin-top: 3px;
+}
+.cfProc b,
+.cfOrigin b {
+  font-weight: 535;
+}
+.cfIdentity,
+.cfNote {
+  display: grid;
+  gap: 6px;
+  background: var(--chrome);
+  border-block: 1px solid var(--line);
+  padding: 12px 14px;
+  font-size: 13.5px;
+}
+.cfOrigin,
+.cfOriginKey {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  grid-template-columns: 74px minmax(0, 1fr) 16px minmax(0, 1fr);
+  gap: 15px;
+  align-items: baseline;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+#rvDetail .cf .cfOrigin time small,
+#caseDialog .cfOrigin time small {
+  white-space: normal;
+  font: 10px/1.3 var(--mono);
+  color: var(--accent);
+}
+.cfOrigin button {
+  display: block;
+  margin-top: 3px;
+}
+.cfOrigin > .i {
+  align-self: center;
+  color: var(--dim);
+}
+.trContext {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.trContext summary {
+  padding: 12px 0;
+  cursor: pointer;
+  font-weight: 535;
+}
+.cfNote {
+  margin-top: 16px;
+}
+.cfSetup {
+  padding: 0 15px 15px;
+  line-height: 1.55;
+  color: var(--ink2);
+}
+.cfSetup ol {
+  padding-left: 20px;
+  margin: 6px 0;
+}
+.cfSetup small {
+  font-size: 13px;
+  color: var(--dim);
+}
+.cf .cfNotice,
+#rvDetail .cf .cfNotice {
+  margin-block: 18px;
+}
+.signal[data-act]:hover h3 {
+  color: var(--accent);
+}
+@container (max-width:685px) {
+  .cfMatrix .cfCols {
+    grid-template-columns: 1fr 0.75fr 0.65fr 1.25fr 1.18fr 0.72fr;
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  .cfScale,
+  .cfVolume {
+    display: none;
+  }
+  .cfAdvice {
+    gap: 5px;
+    grid-template-columns: 1fr;
+  }
+  .cfAdvice p + p {
+    border-left: 0;
+    padding-left: 0;
+  }
+  .cfProc,
+  .cfNet,
+  button.cfNet,
+  .cfPort {
+    padding-inline: 3px;
+    gap: 5px;
+    font-size: 13px;
+  }
+  .cf .cfKey,
+  .cfMatrix .cfCols.cfKey {
+    font-size: 10px;
+    letter-spacing: 0.02em;
+  }
+  .cfLine {
+    grid-template-columns: 90px minmax(0, 1fr) auto;
+    gap: 7px;
+  }
+  .cfExpanded {
+    padding-inline: 10px;
+  }
+  .cfProc small,
+  .cfProc b {
+    font-size: 12px;
+  }
+  .cfBar button {
+    font-size: 13px;
+  }
+  .cfOrigin,
+  .cfOriginKey {
+    gap: 9px;
+    grid-template-columns: 65px minmax(0, 1fr) 16px minmax(0, 1fr);
+  }
+  .cfCaption .segments button {
+    padding-inline: 5px;
+  }
+}
+@container (max-width:485px) {
+  .cfMatrix .cfCols {
+    font-size: 12px;
+    padding-inline: 7px;
+    gap: 5px;
+  }
+  .cfMatrix .cfCols.cfSelected {
+    font-size: 16px;
+    letter-spacing: -0.015em;
+  }
+  .cfMatrix .cfCols.cfSelected > :first-child,
+  .cfMatrix .cfCols.cfSelected > :nth-child(6) {
+    font-size: 13px;
+  }
+  .cfLine {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px;
+  }
+  .cfLine > strong {
+    grid-column: 1/-1;
+  }
+  .cfRule {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+  .cfFoot {
+    flex-wrap: wrap;
+  }
+  .cfProc {
+    grid-template-columns: 1.8fr 1fr 1fr 1fr 0.96fr;
+  }
+  .cfBar {
+    column-gap: 11px;
+  }
+  .cfPeer {
+    grid-template-columns: 1fr;
+  }
+}

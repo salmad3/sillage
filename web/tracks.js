@@ -1,0 +1,201 @@
+function activePoints() {
+  if (!solo) return S.series;
+  const app = S.apps.find((a) => a.app === solo);
+  const times = S.sample?.health?.clock || S.series.slice(-30).map((p) => p.t);
+  return (
+    app?.spark
+      ?.map((v, i) => ({
+        ...v,
+        t: times[i],
+        detailedCoverage: S.sample?.health?.rateValidity?.[i] === false ? 0 : 1,
+      }))
+      .filter((p) => p.t) || []
+  );
+}
+function inspectTrack(k) {
+  const list = activePoints().filter((p) => metricAvailable(p, k, !!solo));
+  if (!list.length) return toast('No recorded activity for this track.');
+  const p = list.reduce((a, b) => (a[k] > b[k] ? a : b));
+  launchExplore({ ...boundsForPoint(p.t, solo ? 3 : Math.max(3, span / 120)), app: solo });
+}
+const trackVal = (k, v) =>
+  v == null ? '—' : k === 'cpu' ? pct(v) : k === 'peers' ? N(v) : byte(v, true, true);
+function mountTape() {
+  const t = el('tape');
+  const ranges = segments(
+    'span',
+    Object.fromEntries(Object.entries(rangeLabels).filter(([k]) => k <= S.retention)),
+    span,
+  );
+  const data = solo
+    ? `<div class="row soloName">${btn('solo', solo, 'x', 'highlight', solo)}<small>Recent samples</small></div>`
+    : `<span>Physical traffic</span>${monitorReview()}`;
+  const tracks = solo ? ['down', 'up'] : layout.tracks;
+  const values = solo ? S.apps.find((a) => a.app === solo) : { ...S.sample, cpu: S.sample.system.cpu };
+  t.innerHTML = `<div class="trackTools">${data}<div class="row">${solo ? '' : ranges}${glyph('arrange', 'sliders-horizontal', 'Configure tracks and layout')}</div></div><div id="chart" tabindex="0" aria-label="Synchronized timeline. Use arrows to read values, Shift to select, Enter to investigate."><div id="trackLabels">${tracks.map((k) => trackLabel(k, activePoints())).join('')}</div><div id="sharedPlot"></div><div id="values">${tracks.map((k) => `<strong>${trackVal(k, ((k === 'up' || k === 'down') && !sourceAvailable(solo ? 'rates' : 'physical')) || (k === 'peers' && !sourceAvailable('network')) ? null : values?.[k])}</strong>`).join('')}</div></div>`;
+}
+function drawTracks() {
+  const host = el('sharedPlot');
+  if (!host || !inDesk() || !S?.sample) return;
+  const pts = activePoints(),
+    keys = solo ? ['down', 'up'] : layout.tracks;
+  const w = host.clientWidth,
+    h = host.clientHeight;
+  if (!pts.length || w < 60) {
+    host.innerHTML = '<div class="blank">Waiting for transfer samples</div>';
+    return;
+  }
+  const t0 = pts[0].t,
+    t1 = pts.at(-1).t,
+    first = Math.min(t0, t1 - 15),
+    step = solo ? 3 : Math.max(3, Math.floor(span / 120));
+  const mesh = projection === 'mesh',
+    offset = mesh ? Math.min(w * 0.052, 60) : 0,
+    x0 = 5,
+    x1 = w - offset - 6,
+    rh = (h - 26) / keys.length;
+  const x = (t) => x0 + cl((t - first) / (t1 - first), 0, 1) * (x1 - x0),
+    at = (xx) => Math.round(first + cl((xx - x0) / (x1 - x0), 0, 1) * (t1 - first));
+  let g = `<svg role="img" aria-label="Synchronized activity history" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`;
+  let scales = [];
+  const axis = h - 25;
+  const count = Math.max(3, Math.min(13, Math.floor((x1 - x0) / (t1 - t0 >= 86400 ? 132 : 108)) + 1));
+  for (let i = 0; i < count; i++) {
+    const xx = x0 + ((x1 - x0) * i) / (count - 1),
+      t = at(xx);
+    const label = timeLabel(t, t1 - t0);
+    if (i < count - 1) {
+      const stride = (x1 - x0) / (count - 1) / 10;
+      for (let j = 1; j < 10; j++)
+        g += `<path d="M${xx + j * stride} ${axis}v${j === 5 ? 5 : 2.5}" stroke="var(--cal)" />`;
+    }
+    if (i > 0 && i < count - 1)
+      g += `<path d="M${xx} 1V${axis - 6}" stroke="var(--grid)" stroke-dasharray="2 5"/>`;
+    g += `<path d="M${xx} ${axis - 2}v5" stroke="var(--stroke)"/><text x="${xx}" y="${h - 5}" text-anchor="${i === 0 ? 'start' : i === count - 1 ? 'end' : 'middle'}">${label}</text>`;
+  }
+  for (const [i, k] of keys.entries()) {
+    const parts = sampleSegments(pts, step, (p) => metricAvailable(p, k, !!solo));
+    const floor = (i + 1) * rh - 4,
+      depth = mesh ? rh * 0.23 : 0,
+      scale = k === 'cpu' ? 100 : Math.max(1, ...pts.map((p) => p[k] || 0));
+    const y = (n) => floor - ((n || 0) / scale) * (rh - depth - 12);
+    scales.push(y);
+    if (rh >= 52) {
+      for (let j = 1; j <= 4; j++) {
+        const yy = y((scale * j) / 4);
+        g += `<path d="M${x0 - 4} ${yy}h${j % 2 ? 3 : 6}" stroke="var(--stroke)"/>`;
+      }
+    }
+    g += `<path d="M${x0} ${floor}H${x1}" stroke="var(--line)"/>`;
+    for (const group of parts) {
+      const xx = group.map((p) => x(p.t)),
+        yy = group.map((p) => y(p[k]));
+      if (mesh) g += wire(xx, yy, offset, depth, Math.max(6, Math.min(15, Math.round(rh / 6))));
+      g += `<path class="edge" d="${curve(xx, yy)}" fill="none" stroke="var(--accent)" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>`;
+      if (group.length === 1 || group.at(-1) === pts.at(-1))
+        g += `<circle cx="${xx.at(-1)}" cy="${yy.at(-1)}" r="2.8" fill="var(--accent)"/>`;
+    }
+  }
+  const alerts = S.signals.filter((n) => (!solo || n.app === solo) && n.t >= first && n.t <= t1);
+  for (const n of alerts)
+    g += `<circle cx="${x(n.t)}" cy="${axis - 5}" r="2.8" stroke="var(--accent)" fill="var(--bg)"/>`;
+  host.innerHTML =
+    g + '</svg><div class="brush" hidden></div><div id="hair" hidden></div><span id="stamp" hidden></span>';
+  const vals = el('values'),
+    orig = vals.innerHTML,
+    hair = el('hair'),
+    stamp = el('stamp'),
+    range = host.querySelector('.brush'),
+    base = el('chart');
+  let anchor = null,
+    ix = pts.length - 1;
+  const position = (e) => cl(e.clientX - host.getBoundingClientRect().left, x0, x1);
+  function inspectAt(n, left = null) {
+    const p = pts[n],
+      xx = x(p.t);
+    ix = n;
+    const hit = alerts.find((a) => Math.abs(x(a.t) - xx) < 6);
+    vals.innerHTML = keys
+      .map((k) => `<strong>${trackVal(k, metricAvailable(p, k, !!solo) ? p[k] : null)}</strong>`)
+      .join('');
+    vals.classList.add('scrub');
+    hair.hidden = false;
+    hair.style.left = xx + 'px';
+    hair.innerHTML = keys
+      .map((k, i) => (metricAvailable(p, k, !!solo) ? `<i style="top:${scales[i](p[k])}px"></i>` : ''))
+      .join('');
+    range.hidden = left == null;
+    if (left != null) {
+      range.style.left = Math.min(left, xx) + 'px';
+      range.style.width = Math.abs(left - xx) + 'px';
+    }
+    stamp.hidden = false;
+    stamp.textContent =
+      left != null
+        ? ts(at(Math.min(left, xx))) + ' – ' + ts(at(Math.max(left, xx)))
+        : ts(p.t, t1 - t0 >= 86400) + (hit ? '   ' + hit.app + ' · ' + hit.title : '');
+    stamp.style.left = cl(xx - stamp.offsetWidth / 2, 0, w - stamp.offsetWidth) + 'px';
+  }
+  function leave() {
+    vals.classList.remove('scrub');
+    vals.innerHTML = orig;
+    stamp.hidden = hair.hidden = range.hidden = true;
+    anchor = null;
+    studioScrub = brushing = false;
+  }
+  function zoom(r) {
+    const l = anchor ?? r;
+    const note = alerts.find((n) => Math.abs(x(n.t) - r) < 5);
+    const selection =
+      Math.abs(l - r) < 5
+        ? boundsForPoint(at(r), step)
+        : { start: at(Math.min(r, l)), end: at(Math.max(r, l)) };
+    leave();
+    if (note && Math.abs(l - r) < 5) detachedCase(note);
+    else launchExplore({ ...selection, app: solo });
+  }
+  host.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    anchor = position(e);
+    brushing = true;
+    host.setPointerCapture(e.pointerId);
+  };
+  host.onpointermove = (e) => {
+    const xx = position(e);
+    const n = pts.reduce((a, b, i) => (Math.abs(x(pts[a].t) - xx) < Math.abs(x(b.t) - xx) ? a : i), 0);
+    if (
+      anchor == null &&
+      Math.abs(x(pts[n].t) - xx) > Math.max(10, (1.15 * step * (x1 - x0)) / (t1 - first))
+    ) {
+      leave();
+      return;
+    }
+    inspectAt(n, anchor);
+  };
+  host.onpointerup = (e) => {
+    if (anchor != null) zoom(position(e));
+  };
+  host.onpointercancel = leave;
+  host.onpointerleave = () => {
+    if (anchor == null && !studioScrub) leave();
+  };
+  base.onblur = leave;
+  base.onkeydown = (e) => {
+    if (e.target !== base || !['ArrowLeft', 'ArrowRight', 'Escape', 'Enter', 'Home', 'End'].includes(e.key))
+      return;
+    e.preventDefault();
+    if (e.key === 'Escape') return leave();
+    if (e.key === 'Enter') return zoom(x(pts[ix].t));
+    studioScrub = true;
+    if (e.shiftKey) anchor ??= x(pts[ix].t);
+    else anchor = null;
+    ix =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? pts.length - 1
+          : cl(ix + (e.key === 'ArrowLeft' ? -1 : 1), 0, pts.length - 1);
+    inspectAt(ix, anchor);
+  };
+}

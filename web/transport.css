@@ -1,0 +1,693 @@
+/* The header remains fixed when switching the four Brave views. */
+#transportDialog {
+  --tr-face: var(--screen, #191c1b);
+  --tr-readout: var(--readout, #f6f5ec);
+  --tr-etch: var(--phosphor, #a8b4ae);
+  --tr-edge: var(--cal, #3d4542);
+  --tr-marker: var(--hot, #ff5b32);
+  --tr-type: var(--mono, SFMono-Regular, Menlo, monospace);
+  --tr-selected: var(--tr-face);
+  --edge: clamp(15px, 1.9vw, 26px);
+  margin: auto;
+  padding: 0;
+  color: var(--fg);
+  background: var(--bg);
+  width: min(1260px, 95vw);
+  max-width: 95vw;
+  height: min(760px, 92vh);
+  max-height: 92vh;
+  border: 1px solid var(--tr-face);
+  border-radius: 3px;
+  box-shadow: var(--popover);
+  overflow: hidden;
+  font-size: 14px;
+}
+:root[data-ink='dark'] #transportDialog {
+  --tr-selected: var(--tr-edge);
+  border-color: var(--stroke);
+}
+#transportDialog::backdrop {
+  background: rgba(12, 16, 14, 0.58);
+  backdrop-filter: blur(3px);
+}
+.trFrame {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.trFrame :is(h1, h2, h3, p, dl, dd, dt) {
+  margin: 0;
+}
+.trFrame :is(button, select, input) {
+  border-radius: 2px;
+}
+.trHead,
+.trTabs,
+.trCommands,
+.trTools,
+.trFilters,
+.trFoot,
+.trFoot > div,
+.trControlFoot {
+  display: flex;
+  align-items: center;
+}
+.trHead {
+  background: var(--tr-face);
+  color: var(--tr-readout);
+  padding-inline: var(--edge);
+  gap: clamp(15px, 2.3vw, 34px);
+}
+.trIdentity {
+  min-width: 0;
+  flex: 1;
+  padding: 11px 0 12px;
+}
+#trTitle {
+  outline: none;
+  font-size: 24px;
+  font-weight: 465;
+  line-height: 1.16;
+  color: var(--tr-readout);
+  letter-spacing: -0.05em;
+}
+#trState,
+.trLegend,
+#trInspector > small,
+#trInspector dt,
+#trFields h2,
+.trTools > small,
+.trRoute h3:before {
+  font-family: var(--tr-type);
+  font-size: 10.5px;
+  letter-spacing: 0.07em;
+  font-weight: 430;
+  line-height: 1.45;
+  text-transform: uppercase;
+}
+#trState {
+  display: block;
+  min-height: 15px;
+  margin-top: 4px;
+  color: var(--tr-etch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.045em;
+}
+.trTabs {
+  align-self: stretch;
+  gap: clamp(18px, 2vw, 31px);
+}
+.trTabs button[aria-pressed] {
+  position: relative;
+  height: 100%;
+  background: transparent;
+  border-radius: 0;
+  border: 0;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 465;
+  color: var(--tr-etch);
+}
+.trTabs button[aria-pressed]:hover,
+.trTabs button[aria-pressed='true'] {
+  color: var(--tr-readout);
+}
+.trTabs button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--tr-marker);
+}
+.trCommands {
+  gap: 6px;
+  border-left: 1px solid var(--tr-edge);
+  padding-left: 18px;
+}
+.trCommands button {
+  font-size: 13px;
+  height: 31px;
+  min-width: 31px;
+  border: 1px solid var(--tr-edge);
+  color: var(--tr-readout);
+  padding: 0 7px;
+  gap: 7px;
+  background: none;
+}
+.trCommands button:first-child {
+  padding-inline: 10px;
+}
+.trCommands button:hover {
+  background: var(--tr-edge);
+}
+.trCommands svg.i {
+  height: 15px;
+  width: 15px;
+}
+.trHead button:focus-visible {
+  outline-color: var(--tr-marker);
+}
+#trBody,
+.trList,
+#trRows,
+#trInspector,
+.trControls,
+.trBrowser,
+.trFrame > div {
+  min-width: 0;
+  min-height: 0;
+}
+#trBody {
+  overflow: auto;
+}
+.trBrowser {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(264px, 30%, 360px);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.trList {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+}
+.trTools {
+  gap: 12px;
+  padding: 15px var(--edge) 10px;
+}
+.trTools label,
+.stTools label {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+}
+.trTools label svg,
+.stTools label svg {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  color: var(--dim);
+  pointer-events: none;
+}
+#trSearch,
+#trSpan,
+#stSearch,
+#stSpan,
+#stStart,
+#stEnd {
+  border: 1px solid var(--stroke);
+  height: 32px;
+  border-radius: 2px;
+  background: var(--bg);
+  color: var(--fg);
+  padding-block: 4px;
+}
+#trSearch,
+#stSearch {
+  width: 100%;
+  min-width: 0;
+  padding-left: 32px;
+}
+.trFilters {
+  gap: clamp(12px, 1.8vw, 28px);
+  margin-inline: var(--edge);
+  overflow-x: auto;
+}
+.trFilters button {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  min-height: 36px;
+  padding: 4px 0 8px;
+  gap: 6px;
+  background: none;
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 465;
+}
+.trFilters button b {
+  font: 11px var(--tr-type);
+  color: var(--dim);
+  letter-spacing: 0;
+}
+.trFilters button[aria-pressed='true'] {
+  color: var(--fg);
+  border-color: var(--tr-marker);
+}
+.trFilters button:hover,
+.trFilters button[aria-pressed='true'] b {
+  color: var(--accent);
+}
+.trColumns {
+  display: grid;
+  grid-template-columns: 71px minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  text-align: left;
+  gap: 15px;
+  width: 100%;
+  padding: 8px var(--edge);
+  border-bottom: 1px solid var(--line);
+}
+.trSources .trColumns {
+  grid-template-columns: 71px minmax(0, 1fr) minmax(0, 1fr) 46px;
+}
+.trSources .trColumns span:last-child {
+  text-align: right;
+}
+.trList > div.trColumns {
+  padding-block: 8px;
+  color: var(--ink2);
+  background: var(--chrome);
+  border-block: 1px solid var(--stroke);
+}
+button.trColumns {
+  border-width: 0 0 1px;
+  border-radius: 0;
+  color: var(--fg);
+  font-weight: 430;
+  line-height: 1.3;
+  font-size: 13.5px;
+  height: 36px;
+}
+.trColumns span {
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.trColumns time,
+.trSources button.trColumns span:last-child,
+.trCaseRow time {
+  font-family: var(--tr-type);
+  font-size: 11.5px;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--dim);
+}
+.trColumns.trMarked span:last-child {
+  color: var(--accent);
+  font-weight: 465;
+}
+#transportDialog :is(button.trColumns, button.stRow)[aria-pressed='true'] {
+  background: var(--tr-selected);
+  box-shadow: inset 3px 0 var(--tr-marker);
+  color: var(--tr-readout);
+  outline-color: var(--tr-marker);
+}
+#transportDialog :is(button.trColumns, button.stRow)[aria-pressed='true'] :is(time, span, em) {
+  color: var(--tr-readout);
+}
+#trRows,
+#trInspector,
+#trFields {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.trFoot,
+.trInfo,
+.trControlFoot {
+  border-top: 1px solid var(--stroke);
+  padding-inline: var(--edge);
+}
+.trFoot {
+  color: var(--ink2);
+  font: 11px var(--tr-type);
+  min-height: 38px;
+  justify-content: space-between;
+  padding-right: 12px;
+  letter-spacing: 0;
+}
+.trFoot button {
+  padding: 5px;
+}
+#trInspector {
+  border-left: 1px solid var(--stroke);
+  background: var(--chrome);
+  padding: 22px var(--edge);
+  overflow-wrap: anywhere;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+#trInspector > small:first-child {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--dim);
+}
+#trInspector > small:not(:first-child) {
+  display: block;
+  font: inherit;
+  color: var(--dim);
+  font-size: 12.5px;
+  text-transform: none;
+  letter-spacing: inherit;
+}
+#trInspector h2 {
+  font-size: 22px;
+  font-weight: 535;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  color: var(--fg);
+  margin-bottom: 10px;
+}
+#trInspector .trRoute h2 {
+  margin: 0;
+}
+.trRoute svg.i {
+  color: var(--dim);
+  margin: 5px 0;
+}
+.trRoute h3 {
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 465;
+  color: var(--fg);
+}
+.trRoute {
+  padding-bottom: 14px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--stroke);
+}
+#trInspector .trStep {
+  margin-top: 14px;
+  padding-left: 11px;
+  border-left: 2px solid var(--tr-marker);
+  color: var(--fg);
+}
+#trInspector dl {
+  margin-block: 18px 14px;
+  border-top: 1px solid var(--stroke);
+}
+#trInspector dl div {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 8px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+}
+#trInspector dt {
+  color: var(--dim);
+  padding-top: 3px;
+}
+#trInspector dd {
+  color: var(--fg);
+}
+#trInspector button {
+  display: flex;
+  margin-top: 14px;
+}
+.trInfo {
+  grid-column: 1/-1;
+  padding-block: 10px;
+  color: var(--dim);
+  font-size: 12.5px;
+}
+.trMessage,
+.trEmpty {
+  color: var(--ink2);
+  padding: clamp(24px, 6vh, 70px) var(--edge);
+}
+.trMessage button,
+.trEmpty p {
+  margin-top: 8px;
+}
+.trEmpty h2 {
+  font-size: 22px;
+  font-weight: 465;
+  letter-spacing: -0.04em;
+}
+.trEmpty p {
+  max-width: 50ch;
+  margin-bottom: 14px;
+  line-height: 1.45;
+}
+.trControls {
+  height: 100%;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+#trFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  column-gap: clamp(28px, 5vw, 64px);
+  row-gap: 18px;
+  padding: 24px var(--edge);
+  border: 0;
+  min-width: 0;
+  margin: 0;
+}
+#trFields h2 {
+  color: var(--ink2);
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--fg);
+}
+.trOption {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 14px 0;
+  gap: 15px;
+  border-bottom: 1px solid var(--line);
+  border-top: 0;
+  font-weight: 535;
+  font-size: 15px;
+  color: var(--fg);
+}
+.trStandby {
+  color: var(--dim);
+}
+.trOption input[type='number'] {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--stroke);
+  border-radius: 2px;
+  width: 78px;
+  padding: 8px 6px;
+  text-align: right;
+  font-family: var(--tr-type);
+  font-size: 13px;
+}
+#trFields .trOption input[role='switch'] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  border: 1px solid var(--stroke);
+  border-radius: 2px;
+  width: 53px;
+  height: 24px;
+  background: var(--bg);
+  cursor: pointer;
+}
+#trFields input[role='switch']::before {
+  content: 'Off';
+  font: 10px var(--tr-type);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  position: absolute;
+  right: 5px;
+  top: 5px;
+}
+#trFields input[role='switch']::after {
+  width: 16px;
+  height: 16px;
+  left: 3px;
+  top: 3px;
+  border-radius: 1px;
+  background: var(--dim);
+}
+#trFields .trOption input[role='switch']:checked {
+  background: var(--tr-selected);
+  border-color: var(--tr-selected);
+}
+#trFields input[role='switch']:checked::after {
+  transform: translateX(29px);
+  background: var(--tr-marker);
+}
+#trFields input[role='switch']:checked::before {
+  content: 'On';
+  color: var(--tr-readout);
+  left: 7px;
+}
+.trOption small,
+#trFields > div > small {
+  display: block;
+  line-height: 1.45;
+  margin-top: 3px;
+  color: var(--dim);
+}
+#trFields > div > small {
+  padding-top: 11px;
+}
+.trLimits {
+  grid-column: 1/-1;
+  max-width: 100ch;
+  line-height: 1.48;
+}
+.trControlFoot {
+  gap: 10px;
+  padding-block: 12px;
+  background: var(--chrome);
+}
+#trSaveState {
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+#trSave:not(:disabled),
+#trInspector button.primary {
+  background: var(--tr-selected);
+  border: 1px solid var(--tr-edge);
+  color: var(--tr-readout);
+}
+#trSave:not(:disabled):hover,
+#trInspector button.primary:hover {
+  background: var(--tr-edge);
+}
+.trCase {
+  border-bottom: 1px solid var(--line);
+  padding: 9px 0;
+  font-size: 13px;
+}
+.trCase summary {
+  color: var(--accent);
+  font-weight: 465;
+}
+.trCase small {
+  display: block;
+  margin-top: 4px;
+}
+.trCase > div {
+  max-height: 250px;
+  overflow: auto;
+  margin-top: 7px;
+}
+.trCaseRow {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.trCaseRow time {
+  font-family: var(--mono);
+}
+@media (max-width: 1100px) {
+  .trCommands button:first-child {
+    font-size: 0;
+    gap: 0;
+    padding-inline: 7px;
+  }
+  .trHead {
+    gap: 17px;
+  }
+  .trTabs {
+    gap: 17px;
+  }
+  .trColumns {
+    gap: 9px;
+  }
+  .trFilters {
+    flex-wrap: wrap;
+    gap: 0 13px;
+  }
+  #trInspector {
+    padding: 18px 16px;
+  }
+}
+@media (max-width: 960px) {
+  .trTabs button[aria-pressed] {
+    font-size: 13px;
+  }
+  .trTabs {
+    gap: 12px;
+  }
+  .trHead {
+    gap: 14px;
+  }
+  .trIdentity {
+    padding-block: 9px;
+  }
+  #trTitle {
+    font-size: 21px;
+  }
+  #trState {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  .trCommands {
+    padding-left: 10px;
+  }
+  .trFilters button {
+    font-size: 12.5px;
+    gap: 4px;
+  }
+  .trColumns {
+    grid-template-columns: 60px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .trSources .trColumns {
+    grid-template-columns: 60px minmax(0, 1fr) minmax(0, 1fr) 40px;
+  }
+  button.trColumns {
+    font-size: 13px;
+  }
+}
+@media (max-width: 815px) {
+  .trHead {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 10px;
+  }
+  .trCommands {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .trTabs {
+    grid-column: 1/-1;
+    gap: 20px;
+  }
+  .trTabs button[aria-pressed] {
+    padding-block: 6px 10px;
+  }
+  .trBrowser {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(230px, 1.3fr) minmax(90px, 1fr) auto;
+  }
+  #trInspector {
+    border-left: none;
+    border-top: 1px solid var(--stroke);
+    padding: 13px var(--edge);
+  }
+  #trFields {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .trTabs,
+  .trControlFoot,
+  .trTools {
+    flex-wrap: wrap;
+    gap: 3px 9px;
+  }
+  #trState {
+    font-size: 10px;
+  }
+  .trTools {
+    padding-top: 8px;
+  }
+  .trTabs button[aria-pressed] {
+    font-size: 12.5px;
+  }
+  .trTools label {
+    min-width: 160px;
+  }
+  .trFoot {
+    min-height: 28px;
+  }
+}
