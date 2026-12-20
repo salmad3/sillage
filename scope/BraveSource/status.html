@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sillage · Site Inspector diagnostics</title>
+    <link rel="icon" href="icon32.png" />
+    <link rel="stylesheet" href="status.css" />
+    <script src="status.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <svg
+        class="brand"
+        viewBox="0 0 44 26"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.7"
+        aria-hidden="true"
+      >
+        <path
+          d="M1 17h2Q6 17 8 12L11 5M5 21Q9 21 11 16L16 4M10 22Q14 22 16 17L21 4M18 22L23 9Q25 4 29 4M23 22L28 10Q30 5 34 5M28 21L31 14Q33 9 36 9H37.5"
+        />
+        <circle cx="40.5" cy="9" r="2.7" fill="var(--hot)" stroke="none" />
+      </svg>
+      <h1>Sillage</h1>
+      <span class="edition full">Site Inspector</span>
+      <button class="compact" type="button" id="showLink" title="Local link and delivery counters" hidden>
+        <i></i><span>Link</span>
+      </button>
+      <button id="expand">
+        Diagnostics<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M3 3h10v10" /></svg>
+      </button>
+      <div class="full version">v<span id="version"></span></div>
+    </header>
+    <main id="site" hidden>
+      <section id="siteState" role="status">
+        <p class="legend">Site Inspector</p>
+        <h2 id="stateTitle">Checking site activity…</h2>
+        <p id="stateMessage">Looking for matches in the last five minutes.</p>
+        <button type="button" id="retrySite" hidden>Try again</button>
+      </section>
+      <section id="siteView" hidden>
+        <div class="siteHead">
+          <h2 id="siteHost" tabindex="-1"></h2>
+          <button id="updateSite" aria-label="Refresh site traffic" title="Refresh site traffic">
+            <svg viewBox="0 0 18 18"><path d="M15 7a6.4 6.4 0 1 0 .2 3M15.5 2v5h-5" /></svg>
+          </button>
+        </div>
+        <div id="overviewSite">
+          <div class="siteScreen">
+            <div class="siteAmount">
+              <div>
+                <div id="amountLabel" class="legend">Est. traffic · 5 min</div>
+                <strong id="amount"></strong>
+              </div>
+              <div class="directions">
+                <div><span>Received</span><b id="siteRx"></b></div>
+                <div><span>Sent</span><b id="siteTx"></b></div>
+              </div>
+            </div>
+            <div
+              id="sitePlot"
+              role="slider"
+              tabindex="0"
+              aria-label="Estimated bytes by ten-second interval. Use arrows to inspect and Escape to return."
+              aria-valuemin="1"
+              aria-valuemax="30"
+              aria-valuenow="30"
+            >
+              <svg id="siteSeries" aria-hidden="true"></svg><span hidden id="siteNoPlot"></span>
+            </div>
+          </div>
+          <div class="siteTabs">
+            <button type="button" id="destTab" aria-pressed="true">
+              Destinations <b id="destCount"></b>
+            </button>
+            <button type="button" id="riskTab" aria-pressed="false">Review <b id="riskCount"></b></button>
+            <button
+              type="button"
+              id="findSite"
+              aria-label="Filter destinations"
+              title="Filter destinations (/)"
+            >
+              <svg viewBox="0 0 18 18">
+                <circle cx="7.5" cy="7.5" r="5.5" />
+                <path d="m12 12 4 4" />
+              </svg>
+            </button>
+          </div>
+          <div id="siteFilter" hidden>
+            <input
+              type="search"
+              id="findField"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="Filter by hostname"
+              aria-label="Filter by hostname"
+            /><button id="stopFind">Done</button>
+          </div>
+          <div id="order" class="ledger">
+            <button data-key="host">Host</button><button data-key="matches">Matches</button
+            ><button data-key="bytes">Est. traffic</button>
+          </div>
+          <div id="siteRows" role="group" aria-label="Destinations" tabindex="-1"></div>
+          <div id="siteFoot">
+            <span id="coverage"></span
+            ><button id="explainSite">
+              How it works <svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" /></svg>
+            </button>
+          </div>
+        </div>
+        <section id="siteDetail" hidden>
+          <div class="detailNav">
+            <button id="returnSite">
+              <svg viewBox="0 0 16 16"><path d="M14 8H2m6-6L2 8l6 6" /></svg>Back</button
+            ><span id="captured" class="legend"></span>
+          </div>
+          <div id="detailBody"></div>
+        </section>
+      </section>
+    </main>
+    <main id="diagnostics" hidden>
+      <section class="status">
+        <div>
+          <h2 id="status" role="status"><i id="dot"></i><span id="label">Reading link…</span></h2>
+          <p id="hint">Checking the extension’s connection to Sillage.</p>
+        </div>
+        <button id="test" type="button" title="Check the local helper without sending site data">Check link</button>
+      </section>
+      <div class="columns">
+        <div class="telemetry">
+          <section class="scope" aria-label="Local deliveries">
+            <div class="scopeHead">
+              <div>
+                <div class="legend" id="axisCaption">Records delivered · 60 s</div>
+                <strong id="minute">—</strong>
+              </div>
+              <div class="plotOptions">
+                <div role="group" aria-label="Plot style">
+                  <button
+                    id="mesh"
+                    type="button"
+                    aria-label="Surface plot"
+                    aria-pressed="true"
+                    title="Measured edge with smoothed contours"
+                  >
+                    <svg viewBox="0 0 24 16" aria-hidden="true">
+                      <path
+                        d="M1 9C6 9 6 1 11 2S16 13 23 6M1 12C6 12 6 4 11 5S16 16 23 9M1 15C6 15 6 7 11 8S16 19 23 12"
+                      />
+                    </svg>
+                  </button>
+                  <button
+                    id="bars"
+                    type="button"
+                    aria-label="Bar plot"
+                    aria-pressed="false"
+                    title="Records in each two-second bin"
+                  >
+                    <svg viewBox="0 0 24 16" aria-hidden="true">
+                      <path stroke-width="2.4" d="M3 14V8m4.5 6V4m4.5 10V1m4.5 13V6M21 14V9" />
+                    </svg>
+                  </button>
+                </div>
+                <span id="scale" class="mono">Per 2 s</span>
+              </div>
+            </div>
+            <div
+              id="plot"
+              tabindex="0"
+              role="slider"
+              aria-label="Delivered records in two-second bins"
+              aria-valuemin="1"
+              aria-valuemax="30"
+              aria-valuenow="30"
+              aria-describedby="usage"
+            >
+              <svg id="series" aria-hidden="true"></svg>
+              <span id="noData" hidden>Waiting for delivery</span>
+            </div>
+            <span id="usage" class="sr"
+              >Use left and right arrows to inspect a measurement. Escape returns to the current minute.</span
+            >
+          </section>
+          <div class="summary">
+            <div title="Acknowledged records since this worker started">
+              <span>Session total</span><b id="delivered">—</b>
+            </div>
+            <div title="Records queued or in flight"><span>Pending</span><b id="pending">—</b></div>
+            <div id="loss" title="Skipped or unconfirmed records, including when the receiver was paused">
+              <span>Unconfirmed</span><b id="dropped">—</b>
+            </div>
+          </div>
+          <p id="foot" role="status">Counts reset when the worker restarts.</p>
+          <details id="privacy">
+            <summary>Privacy &amp; collection</summary>
+            <p>
+              Site Inspector works in regular windows only. It reports times, public addresses and ports,
+              hostnames, request sources and selected connection errors. Reports omit URL paths, cookies and page contents.
+            </p>
+            <p>
+              Site Inspector looks up recent matches for the active hostname on this Mac. It also keeps the tab ID,
+              hostnames, port and time in memory for up to five minutes to show responses between samples.
+              The status JSON excludes site details. Change recording and retention in Sillage.
+              To revoke site access, open Brave’s Extensions page.
+            </p>
+          </details>
+          <details id="reading" class="compact">
+            <summary>How to read the display</summary>
+            <p>
+              Each interval covers two seconds. Move over the plot or use the arrow keys. The bright edge
+              shows reported counts. The fine lines smooth the same values.
+            </p>
+            <p>
+              The session starts when the worker starts. Pending records are waiting for a reply. Unconfirmed
+              records include skips during a pause, a full queue or a missing reply.
+            </p>
+            <p>
+              Delivery means the local helper acknowledged a batch. See
+              <b>Review → Browser activity → Site traffic</b> in Sillage for matches.
+            </p>
+          </details>
+        </div>
+        <div class="full report">
+          <div class="ruleHead">
+            <h2>Delivery ledger</h2>
+            <span class="legend">Worker session</span>
+          </div>
+          <dl class="counts">
+            <div>
+              <dt>Web responses</dt>
+              <dd id="responses">—</dd>
+            </div>
+            <div>
+              <dt>Eligible public responses</dt>
+              <dd id="eligible">—</dd>
+            </div>
+            <div>
+              <dt>Connection checks sent</dt>
+              <dd id="checks">—</dd>
+            </div>
+            <div>
+              <dt>Records sent</dt>
+              <dd id="sent">—</dd>
+            </div>
+            <div>
+              <dt>Batches acknowledged</dt>
+              <dd id="acks">—</dd>
+            </div>
+          </dl>
+          <dl class="times">
+            <div>
+              <dt>Worker started</dt>
+              <dd id="startedAt">—</dd>
+            </div>
+            <div>
+              <dt>Last delivery</dt>
+              <dd id="lastAck">—</dd>
+            </div>
+            <div>
+              <dt>Last manual check</dt>
+              <dd id="checkedAt">—</dd>
+            </div>
+          </dl>
+          <details>
+            <summary>How to verify delivery</summary>
+            <p>
+              The plot shows records acknowledged by the helper in two-second bins. The bright edge shows the
+              counts, and the fine lines smooth the same values. Press Escape to leave inspection.
+            </p>
+            <p>
+              Several records can describe one request. Acknowledgment confirms local delivery. Sillage
+              applies your recording settings and checks for matching sockets in
+              <b>Review → Browser activity → Site traffic</b>.
+            </p>
+            <p>
+              Unconfirmed includes skips while paused, a full queue or missing acknowledgments. If the count
+              keeps rising, resume monitoring and check the link again.
+            </p>
+          </details>
+        </div>
+      </div>
+      <div class="handoff">
+        <div class="full">
+          <h2>Developer &amp; agent diagnostics</h2>
+          <p>
+            Copy the link status, counts and times. The snapshot omits sites, IP addresses and local paths.
+          </p>
+        </div>
+        <span class="compact local"
+          ><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 3.5H16V13H2ZM6 16h6M9 13v3" /></svg>On this
+          Mac</span
+        >
+        <button id="copy" type="button" disabled title="Copy status, counts and times only">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5h9v9H5zM10 5V2H2v8h3" /></svg
+          ><span id="copyLabel">Copy status JSON</span>
+        </button>
+      </div>
+      <details class="full" id="preview">
+        <summary>Preview JSON</summary>
+        <p>Copy uses this snapshot while the preview is open. Close and reopen to refresh it.</p>
+        <pre id="json" tabindex="0"></pre>
+      </details>
+    </main>
+  </body>
+</html>

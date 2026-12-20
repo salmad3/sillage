@@ -1,0 +1,276 @@
+#!/usr/bin/python3 -IBS
+"""Sillage local Brave bridge. A site read uses a separate one-shot port."""
+
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import select
+import socket
+import stat
+import struct
+import sys
+import time
+
+ORIGIN = "chrome-extension://mcfgfbcobllidefogjblgbkkjbemmnen/"
+FIELDS = {"t", "ip", "port", "host", "kind", "source"}
+TRANSPORT_FIELDS = (FIELDS - {"ip"}) | {"signal"}
+SIGNALS = frozenset({
+    "HTTP_RESPONSE",
+    "HTTP_REDIRECT",
+    "ERR_CERT_COMMON_NAME_INVALID",
+    "ERR_CERT_DATE_INVALID",
+    "ERR_CERT_AUTHORITY_INVALID",
+    "ERR_CERT_CONTAINS_ERRORS",
+    "ERR_CERT_NO_REVOCATION_MECHANISM",
+    "ERR_CERT_UNABLE_TO_CHECK_REVOCATION",
+    "ERR_CERT_REVOKED",
+    "ERR_CERT_INVALID",
+    "ERR_CERT_WEAK_SIGNATURE_ALGORITHM",
+    "ERR_CERT_WEAK_KEY",
+    "ERR_CERT_NAME_CONSTRAINT_VIOLATION",
+    "ERR_CERT_VALIDITY_TOO_LONG",
+    "ERR_CERT_KNOWN_INTERCEPTION_BLOCKED",
+    "ERR_SSL_PROTOCOL_ERROR",
+    "ERR_SSL_VERSION_OR_CIPHER_MISMATCH",
+    "ERR_SSL_PINNED_KEY_NOT_IN_CERT_CHAIN",
+})
+SIZE = struct.Struct("=I")
+MAX_DATAGRAM = 2000  # Darwin net.local.dgram.maxdgram defaults to 2048.
+MAX_MESSAGE = 64 * 1024
+MAX_REPLY = 128 * 1024
+READY = SIZE.pack(4) + b"true"
+DOMAIN_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+LOCAL_SUFFIXES = (".local", ".internal", ".localhost", ".lan", ".home",
+                  ".home.arpa", ".localdomain", ".intranet", ".corp")
+
+
+def public_ip(value):
+    if not isinstance(value, str) or len(value) > 45 or "%" in value:
+        return False
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    if ip.version == 6 and (not (int(ip) >> 125 == 1) or ip.sixtofour or ip.teredo):
+        return False
+    return str(ip) == value and ip.is_global and not ip.is_multicast
+
+
+def public_host(value):
+    if not isinstance(value, str) or len(value) > 253:
+        return False
+    if ":" in value or re.fullmatch(r"[0-9.]+", value):
+        return public_ip(value)
+    return ("." in value and not value.endswith(LOCAL_SUFFIXES)
+            and all(DOMAIN_LABEL.fullmatch(x) for x in value.split(".")))
+
+
+def valid(row):
+    if not isinstance(row, dict) or set(row) not in (FIELDS, TRANSPORT_FIELDS):
+        return False
+    if type(row["t"]) is not int or not time.time() - 10 <= row["t"] <= time.time() + 2:
+        return False
+    if type(row["port"]) is not int or not 1 <= row["port"] <= 65535:
+        return False
+    if not public_host(row["host"]):
+        return False
+    source, kind = row["source"], row["kind"]
+    if "signal" in row:
+        if not isinstance(row["signal"], str) or row["signal"] not in SIGNALS:
+            return False
+        if public_ip(row["host"]) or public_ip(source):
+            return False
+    elif not public_ip(row["ip"]):
+        return False
+    if kind == "site":
+        return public_host(source)
+    if kind == "extension":
+        return isinstance(source, str) and re.fullmatch("[a-p]{32}", source) is not None
+    return kind in ("unknown", "navigation") and source == ""
+
+
+def packets(items):
+    # Validate and re-encode. Never pass the raw JSON to Sillage.
+    if not isinstance(items, list) or not 1 <= len(items) <= 64:
+        raise ValueError
+    out = []
+    size = 2
+    for row in items:
+        if not valid(row):
+            continue
+        item = json.dumps(row, separators=(",", ":")).encode("ascii")
+        if out and size + 1 + len(item) > MAX_DATAGRAM:
+            yield b"[" + b",".join(out) + b"]"
+            out, size = [], 2
+        size += len(item) + bool(out)
+        out.append(item)
+    if out:
+        yield b"[" + b",".join(out) + b"]"
+
+
+def read_exact(length, timeout):
+    until = time.monotonic() + timeout
+    data = bytearray()
+    while len(data) < length:
+        remaining = until - time.monotonic()
+        if remaining <= 0 or not select.select([0], [], [], remaining)[0]:
+            raise EOFError
+        chunk = os.read(0, length - len(data))
+        if not chunk:
+            raise EOFError
+        data.extend(chunk)
+        timeout = 3
+        until = min(until, time.monotonic() + timeout)
+    return data
+
+
+def query_host(value):
+    # The popup passes a URL-parser-normalized DNS name, never an IP or URL.
+    return (public_host(value) and not public_ip(value)
+            and not re.fullmatch(r"(?:[0-9]+|0x[0-9a-f]*)", value.rsplit(".", 1)[-1]))
+
+
+def same_receiver(path, folder, endpoint):
+    # Never use a cached handshake as proof that monitoring is still enabled.
+    if not (os.path.samestat(folder, path.parent.lstat())
+            and os.path.samestat(endpoint, path.lstat())):
+        return False
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as check:
+        check.settimeout(0.05)
+        check.connect(str(path))
+    return True
+
+
+def site_reader():
+    # -I excludes both the working directory and the script directory. Load
+    # only the bundled module by absolute path, without changing sys.path.
+    import importlib.util
+
+    file = Path(__file__).resolve(strict=True).with_name("popup_site.py")
+    for entry, expected in ((file.parent, stat.S_ISDIR), (file, stat.S_ISREG)):
+        meta = entry.lstat()
+        if (not expected(meta.st_mode) or meta.st_uid not in (0, os.getuid())
+                or meta.st_mode & 0o022):
+            raise ValueError
+    spec = importlib.util.spec_from_file_location("popup_site", file)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.read_site
+
+
+def site_result(path, folder, endpoint, host):
+    import sqlite3
+
+    if path.parent.resolve(strict=True) != Path.home().resolve(strict=True) / "Library/Application Support/MacScope":
+        return None
+    if not same_receiver(path, folder, endpoint):
+        return None
+    file = path.parent / "history.sqlite"
+    meta = file.lstat()
+    if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.getuid()
+            or meta.st_mode & 0o077 or meta.st_nlink != 1):
+        return None
+    # The live engine uses rollback journals. Never follow redirected sidecars.
+    for suffix in ("-journal", "-wal", "-shm"):
+        try:
+            aux = file.with_name(file.name + suffix).lstat()
+        except FileNotFoundError:
+            continue
+        if (suffix != "-journal" or not stat.S_ISREG(aux.st_mode)
+                or aux.st_uid != os.getuid() or aux.st_nlink != 1 or aux.st_mode & 0o077):
+            return None
+
+    read_site = site_reader()
+    db = sqlite3.connect(file.as_uri() + "?mode=ro&cache=private", uri=True, timeout=.15)
+    try:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA query_only=ON")
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("PRAGMA temp_store=MEMORY")
+        end = time.monotonic() + .75
+        db.set_progress_handler(lambda: time.monotonic() >= end, 5000)
+        db.execute("BEGIN")
+        if not os.path.samestat(meta, file.lstat()):
+            return None
+        pref = db.execute("SELECT val FROM prefs WHERE key='brave'").fetchone()
+        if not pref or pref[0] != 1:
+            return None
+        site = read_site(db, host, int(time.time()))
+        if (type(site) is not dict or site.get("host") != host or site.get("enabled") is not True
+                or not os.path.samestat(meta, file.lstat())
+                or not same_receiver(path, folder, endpoint)):
+            return None
+        return site
+    finally:
+        db.close()
+
+
+def unique_object(fields):
+    result = dict(fields)
+    if len(result) != len(fields):
+        raise ValueError
+    return result
+
+
+def respond_site(data, path, folder, endpoint):
+    # One strict request, one bounded response. Never write browser errors,
+    # file paths, SQL diagnostics, or the original native request to stdout.
+    fallback = b'{"site":null}'
+    raw = fallback
+    try:
+        if data and len(data) <= 1024:
+            request = json.loads(data.decode("ascii"), object_pairs_hook=unique_object)
+            if (type(request) is dict and set(request) == {"action", "host"}
+                    and request["action"] == "site" and query_host(request["host"])):
+                result = site_result(path, folder, endpoint, request["host"])
+                payload = json.dumps({"site": result}, allow_nan=False, separators=(",", ":"))
+                if len(payload) <= MAX_REPLY:
+                    raw = payload.encode("ascii")
+    except Exception:
+        # Absent files, busy DB, invalid input and version skew are private.
+        raw = fallback
+    view = memoryview(SIZE.pack(len(raw)) + raw)
+    while view:
+        n = os.write(1, view)
+        if not n:
+            return
+        view = view[n:]
+
+
+def run():
+    if sys.argv[1:2] != [ORIGIN]:
+        return
+    path = Path.home() / "Library/Application Support/MacScope/brave.sock"
+    folder, endpoint = path.parent.lstat(), path.lstat()
+    if (not stat.S_ISDIR(folder.st_mode) or folder.st_mode & 0o077
+            or not stat.S_ISSOCK(endpoint.st_mode)
+            or folder.st_uid != os.getuid() or endpoint.st_uid != os.getuid()):
+        return
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as relay:
+        # Bind this native session to the existing receiver. A new receiver
+        # requires a fresh handshake, so paused metadata cannot queue to disk.
+        relay.settimeout(0.05)
+        relay.connect(str(path))
+        first = True
+        while True:
+            os.write(1, READY)
+            length, = SIZE.unpack(read_exact(SIZE.size, 75))
+            if not 0 < length <= MAX_MESSAGE:
+                return
+            contents = read_exact(length, 3)
+            if contents.lstrip().startswith(b"{"):
+                respond_site(contents if first else None, path, folder, endpoint)
+                return
+            first = False
+            for packet in packets(json.loads(contents.decode("utf-8"))):
+                relay.send(packet)
+
+
+if __name__ == "__main__":
+    try:
+        run()
+    except (OSError, ValueError, EOFError, RecursionError, OverflowError):
+        # Never print browser payloads or exceptions to the native streams.
+        pass

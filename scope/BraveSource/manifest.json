@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "Sillage \u00b7 Site Inspector",
+  "version": "1.4.2",
+  "description": "See which hosts a site contacts, estimate traffic and review connection warnings in Sillage.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAy12EXv2O2fiE9fl//qU61Ms7wYp7woLV3uoNK3qzpLc75qq1d9psWCSVaOepN4A8rcfImV3ikqEurs2LlAgNOkm7XACwUf2qys8GiTYBtwvfsdVoGqpiUtOhdfgU+zGQunifXVcw14cMHij2V0Un8HPQcSPMmXvWlUjSK4E5g8+nrLIw9vWZGdKY7F43yGy5mjmzkjFlxrSu5bT+Vjlj8wpoedUsfRrquRjKJ5nX/XxotV3G1mJvDFD1yDunk4k00/VFbHau8lPDLg8ZkKgkcqpEehg5JFZLgfTPvT6UigIk4F0L33zwxq30Q+1ehSJhaoZHJGlYjPELHW1s3JqVpQIDAQAB",
+  "incognito": "not_allowed",
+  "permissions": [
+    "webRequest",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "Sillage \u00b7 Inspect current site",
+    "default_popup": "status.html",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "64": "icon64.png",
+      "128": "icon128.png"
+    }
+  },
+  "options_page": "status.html",
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "64": "icon64.png",
+    "128": "icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+  }
+}
