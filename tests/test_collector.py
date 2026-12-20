@@ -1,0 +1,250 @@
+"""Synthetic parser tests. Optional direct Mac smoke test keeps samples in RAM only."""
+
+import json
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
+import collector as c
+
+PS = """
+  47   1    15.2  2560 Sun Dec 20 15:48:42 2026 /Applications/My Browser.app/Contents/MacOS/My Browser
+  54  47   125.4  1000 Sun Dec 20 15:48:45 2026 /Applications/My Browser.app/Contents/Helpers/Renderer.app/Contents/MacOS/Renderer (A)
+  66  47    10.0    32 Sun Dec 20 15:49:25 2026 /usr/local/bin/other-process
+"""
+HEADER = ",interface,state,bytes_in,bytes_out,re-tx,rtt_avg,\n"
+TCP = """Renderer (A).54,,,530,400,20,,
+tcp4 192.0.2.10:12345<->198.51.100.1:443,en0,Established,500,300,20,15.43 ms,
+tcp6 2001:db8::1.12345<->2001:db8::2.443,en0,TimeWait,30,100,0,100 us,
+"""
+UDP = """other-process.66,,,121,232,0,,
+quic6 fe80::123%en0.21784<->fe80::456%en0.443,en0,,100,200,0,9.1 ms,
+udp6 fe80::123%en0.21784<->fe80::456%en0.443,en0,,100,200,,,
+udp4 *:5600<->*:*,en0,,10,10,,,
+udp4 *:5600<->*:*,en0,,11,22,,,
+udp4 *:*<->*:*,lo0,,0,0,,,
+tcp6 *.5600<->*.*,,Listen,,,,,
+"""
+LINKS = """
+Name      Mtu Network     Address               Ipkts Ierrs Ibytes Opkts Oerrs Obytes Coll
+en0      1500 <Link#21>   02:00:00:00:00:00     20   0     8000   40     1    9900   0
+en0      1500 192.0.2     192.0.2.10            20   -     8000   40     -    9900   -
+lo0     16384 <Link#1>                           2   0     1200    2     0    1200   0
+utun0*   1380 <Link#22>                          1   0       90    0     0       0   0
+"""
+
+
+class Parsers(unittest.TestCase):
+    def test_process_grouping(self):
+        ps = c._processes(PS)
+        self.assertEqual(set(ps), {47, 54, 66})
+        self.assertEqual(ps[54]["app"], ps[47]["app"])
+        self.assertEqual(ps[54]["name"], "Renderer (A)")
+        self.assertEqual(ps[47]["app"], "My Browser")
+        self.assertEqual(ps[66]["app"], "other-process")
+        self.assertEqual(ps[54]["rss"], 1024000)
+        self.assertEqual(ps[54]["cpu"], 125.4)
+        self.assertNotIn("/Applications", str(ps))
+        self.assertGreater(ps[54]["started"], 0)
+        with self.assertRaises(ValueError):
+            c._processes("malformed")
+
+    def test_mixed_sockets_and_no_double_counting(self):
+        warnings = []
+        flows = c._flows(HEADER + TCP + UDP, c._processes(PS), warnings)
+        self.assertEqual(warnings, [])
+        self.assertEqual(len(flows), len(set(f["id"] for f in flows)))
+        self.assertEqual(sum(f["rx"] for f in flows), 651)
+        self.assertEqual(sum(f["tx"] for f in flows), 632)
+        t4, t6, quic, bound, unbound, listen = flows
+        self.assertEqual(
+            (t4["proto"], t4["local"], t4["rport"], t4["state"]),
+            ("TCP", "192.0.2.10", 443, "ESTABLISHED"),
+        )
+        self.assertEqual(t4["app"], "My Browser")
+        self.assertEqual(t4["rtt"], 15.43)
+        self.assertEqual(t6["remote"], "2001:db8::2")
+        self.assertEqual(t6["state"], "TIME_WAIT")
+        self.assertEqual(t6["rtt"], 0.1)
+        self.assertEqual(quic["service"], "QUIC")
+        self.assertEqual(quic["proto"], "UDP")
+        self.assertEqual(quic["remote"], "fe80::456%en0")
+        self.assertEqual((bound["remote"], bound["state"], bound["sockets"]), ("*", "BOUND", 2))
+        self.assertEqual(unbound["state"], "UNBOUND")
+        self.assertEqual((listen["lport"], listen["rport"], listen["state"]), (5600, 0, "LISTEN"))
+
+    def test_unknown_process_and_columns(self):
+        lines = (
+            "time,,state,interface,bytes_out,bytes_in,\n"
+            "03:01:01.000,Some, Process.21,,,31,28,\n"
+            "03:01:01.000,tcp6 [::1]:1245<->[::1]:1304,Established,lo0,31,28,\n"
+            "03:01:01.000,malformed.process,,,0,0,\n"
+            "03:01:01.000,tcp4 192.0.2.1:322<->192.0.2.10:333,Established,en0,31,28,\n"
+        )
+        warnings = []
+        (f,) = c._flows(lines, {}, warnings)
+        self.assertEqual(
+            (f["pid"], f["name"], f["remote"], f["rx"]), (21, "Some, Process", "::1", 28)
+        )
+        self.assertTrue(warnings)
+        with self.assertRaises(ValueError):
+            c._flows("bad input", {}, [])
+        with self.assertRaises(ValueError):
+            c._flows(HEADER, {}, [])
+        with self.assertRaises(ValueError):
+            c._endpoint("192.0.2.12:70000", 4)
+
+    def test_process_name_delimiters_cannot_leak_prior_owner(self):
+        raw = HEADER + TCP + UDP.replace("other-process.66", "a<->b.66")
+        parsed = c._flows(raw, c._processes(PS), [])
+        self.assertEqual({f["pid"] for f in parsed[2:]}, {66})
+
+    def test_mapped_ipv4_and_native_peer_share_an_address(self):
+        self.assertEqual(
+            c._endpoint("::ffff:192.0.2.10.443", 6), c._endpoint("192.0.2.10:443", 4)
+        )
+
+    def test_interfaces_exclude_address_rows(self):
+        physical, loop, tun = c._interfaces(LINKS)
+        self.assertEqual((physical["rx"], physical["tx"], physical["txErrors"]), (8000, 9900, 1))
+        self.assertEqual(physical["kind"], "physical")
+        self.assertEqual(loop["kind"], "loopback")
+        self.assertEqual((tun["name"], tun["kind"], tun["up"]), ("utun0", "tunnel", False))
+        with self.assertRaises(ValueError):
+            c._interfaces("no data")
+
+    def test_counter_resets_and_new_rows(self):
+        first = c._flows(HEADER + TCP, c._processes(PS), [])
+        prev = c._deltas(first, {}, "id", False)
+        self.assertEqual(sum(f["drx"] for f in first), 0)
+        second = c._flows(
+            HEADER + TCP.replace("500,300,20", "550,7,26") + UDP, c._processes(PS), []
+        )
+        c._deltas(second, prev, "id", True)
+        f = second[0]
+        self.assertEqual((f["drx"], f["dtx"], f["dretrans"]), (50, 0, 6))
+        self.assertEqual(second[2]["drx"], 100)
+        other = c._flows(HEADER + TCP, c._processes(PS.replace("15:48:45", "15:58:45")), [])
+        self.assertNotEqual(first[0]["id"], other[0]["id"])
+
+    def test_zero_counter_recovery_does_not_replay_prior_bytes(self):
+        previous = {}
+        for n, delta in [(5000, 0), (0, 0), (0, 0), (6000, 0), (6030, 30)]:
+            row = dict(name="en0", rx=n, tx=10)
+            previous = c._deltas([row], previous, "name", False)
+            self.assertEqual(row["drx"], delta)
+
+    def test_missing_owner_reappearing_socket_and_source_independence(self):
+        table = {c._PS: PS, c._NETTOP: HEADER + TCP, c._NETSTAT: LINKS}
+        with (
+            patch.object(c, "_run", lambda cmd: table[cmd]),
+            patch.object(c, "_Mach") as mach,
+            patch.object(c.time, "time", side_effect=range(100, 140, 3)),
+            patch.object(c.time, "monotonic", side_effect=range(0, 40, 3)),
+        ):
+            mach.return_value.ticks.return_value = (1, 2, 3, 4)
+            sampler = c.Collector()
+            start = sampler.sample()
+            self.assertFalse(start["sources"]["physicalRates"])
+            self.assertFalse(start["sources"]["networkRates"])
+            # A single missing process changes both label and start time.
+            table[c._PS] = "\n".join(row for row in PS.splitlines() if "54  47" not in row)
+            fallback = sampler.sample()["flows"][0]
+            self.assertEqual((fallback["started"], fallback["drx"], fallback["dtx"]), (0, 0, 0))
+            table[c._PS] = PS
+            self.assertEqual(sampler.sample()["flows"][0]["drx"], 0)
+            table[c._NETTOP] = HEADER + UDP
+            table[c._NETSTAT] = ""
+            idle = sampler.sample()
+            self.assertFalse(idle["sources"]["physicalRates"])
+            self.assertTrue(idle["sources"]["networkRates"])
+            self.assertEqual(idle["flows"][0]["drx"], 100)
+            table[c._NETSTAT] = LINKS
+            table[c._NETTOP] = HEADER + TCP
+            returned = sampler.sample()
+            self.assertFalse(returned["sources"]["physicalRates"])
+            self.assertEqual(returned["flows"][0]["drx"], 0)
+            table[c._NETTOP] = HEADER + TCP.replace("500,300,20", "550,355,24")
+            next_poll = sampler.sample()
+            self.assertTrue(next_poll["sources"]["physicalRates"])
+            self.assertEqual(next_poll["flows"][0]["drx"], 50)
+            # A partially parsed poll cannot establish a valid delta baseline.
+            table[c._NETTOP] = HEADER + TCP.replace("100,0,100 us", "NaN,0,100 us")
+            partial = sampler.sample()
+            self.assertFalse(partial["sources"]["networkRates"])
+            self.assertEqual(partial["flows"][0]["rx"], 500)
+            self.assertEqual(partial["flows"][0]["drx"], 0)
+            table[c._NETTOP] = HEADER + TCP
+            self.assertFalse(sampler.sample()["sources"]["networkRates"])
+            self.assertTrue(sampler.sample()["sources"]["networkRates"])
+            table[c._NETSTAT] = LINKS.replace("8000", "0")
+            self.assertFalse(sampler.sample()["sources"]["physicalRates"])
+            table[c._NETSTAT] = LINKS
+            self.assertFalse(sampler.sample()["sources"]["physicalRates"])
+            self.assertTrue(sampler.sample()["sources"]["physicalRates"])
+
+    def test_wake_and_missing_sample(self):
+        data = {c._PS: PS, c._NETTOP: HEADER + TCP, c._NETSTAT: LINKS}
+
+        def run(cmd):
+            if not data[cmd]:
+                raise subprocess.TimeoutExpired(cmd, 2)
+            return data[cmd]
+
+        class FakeMach:
+            ram = 1024
+
+            def ticks(self):
+                return 1, 2, 3, 4
+
+            def used_memory(self):
+                return 500
+
+        with (
+            patch.object(c, "_run", run),
+            patch.object(c, "_Mach", FakeMach),
+            patch.object(c.time, "time", side_effect=[101, 104, 107, 150, 153]),
+            patch.object(c.time, "monotonic", side_effect=[1, 4, 7, 50, 53]),
+        ):
+            sampler = c.Collector()
+            s1 = sampler.sample()
+            self.assertFalse(s1["warnings"])
+            data[c._NETTOP] = None
+            s2 = sampler.sample()
+            self.assertTrue(s2["warnings"])
+            self.assertEqual(s2["flows"], [])
+            data[c._NETTOP] = HEADER + TCP.replace("500,300,20", "570,300,20")
+            s3 = sampler.sample()
+            self.assertEqual(s3["flows"][0]["drx"], 0)
+            data[c._NETTOP] = HEADER + TCP.replace("500,300,20", "970,300,20")
+            s4 = sampler.sample()
+            self.assertTrue(s4["warnings"])
+            self.assertTrue(s4["sources"]["gap"])
+            self.assertFalse(s4["sources"]["physicalRates"])
+            self.assertEqual(s4["elapsed"], 0)
+            self.assertEqual(s4["flows"][0]["drx"], 0)
+            data[c._NETTOP] = HEADER + TCP.replace("500,300,20", "990,300,20")
+            s5 = sampler.sample()
+            self.assertFalse(s5["warnings"])
+            self.assertEqual(s5["flows"][0]["drx"], 20)
+
+    @unittest.skipUnless(
+        os.getenv("MAC_COLLECTOR_SMOKE") == "1", "Live local smoke test requires opt-in"
+    )
+    def test_mac(self):
+        sample = c.Collector().sample()
+        self.assertFalse(sample["warnings"])
+        self.assertGreater(len(sample["processes"]), 0)
+        self.assertGreater(len(sample["interfaces"]), 0)
+        self.assertTrue(all(not (r["drx"] or r["dtx"]) for r in sample["flows"]))
+        self.assertTrue(0 <= sample["system"]["cpu"] <= 100)
+        self.assertTrue(0 < sample["system"]["usedRam"] <= sample["system"]["ram"])
+        self.assertTrue(json.dumps(sample, allow_nan=False))
+
+
+if __name__ == "__main__":
+    unittest.main()

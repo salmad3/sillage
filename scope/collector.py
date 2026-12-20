@@ -1,0 +1,466 @@
+"""On-demand macOS socket, process and interface metadata. No packet capture.
+
+The collector never looks names up or writes to disk. Keep one instance per
+uninterrupted monitoring session. Drop it on stop so the next session begins
+with a fresh baseline. Results are detached from the cached counters.
+"""
+
+import csv
+import ctypes
+import hashlib
+import ipaddress
+import math
+import os
+import re
+import subprocess
+import time
+from functools import lru_cache
+
+
+_PS = ("/bin/ps", "-axww", "-o", "pid=,ppid=,pcpu=,rss=,lstart=,comm=")
+_NETTOP = (
+    "/usr/bin/nettop",
+    "-n",
+    "-x",
+    "-c",
+    "-L",
+    "1",
+    "-J",
+    "interface,state,bytes_in,bytes_out,re-tx,rtt_avg",
+)
+_NETSTAT = ("/usr/sbin/netstat", "-ibn")
+_OWNER = re.compile(r"^(.+)\.(-?\d+)$")
+_SOCKET = re.compile(r"^(tcp|udp|quic)([46])\s+(.+?)<->(.+)$", re.I)
+_BUNDLE = re.compile(r"(?:^|/)([^/]+?)\.app/", re.I)
+_SPACES = re.compile(r"[\x00-\x1f\x7f]+")
+_STATES = {
+    "LISTENING": "LISTEN",
+    "CLOSEWAIT": "CLOSE_WAIT",
+    "TIMEWAIT": "TIME_WAIT",
+    "FINWAIT1": "FIN_WAIT_1",
+    "FINWAIT2": "FIN_WAIT_2",
+    "SYNRECEIVED": "SYN_RECEIVED",
+    "SYNRCVD": "SYN_RECEIVED",
+    "SYNSENT": "SYN_SENT",
+    "LASTACK": "LAST_ACK",
+}
+_MONTHS = {
+    name: i + 1 for i, name in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())
+}
+
+
+def _run(cmd):
+    # Numeric addressing and fixed English column names. No shell or arguments
+    # from process names, trace files, environment-provided paths, or the UI.
+    result = subprocess.run(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env={"LC_ALL": "C", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"},
+        check=True,
+        timeout=2.0,
+    )
+    return result.stdout.decode("utf-8", "replace")
+
+
+def _label(value):
+    return _SPACES.sub(" ", value).strip()[:200] or "Unknown"
+
+
+@lru_cache(maxsize=4096)
+def _started(month, day, clock, year):
+    hour, minute, second = map(int, clock.split(":"))
+    return int(time.mktime((int(year), _MONTHS[month], int(day), hour, minute, second, 0, 0, -1)))
+
+
+def _processes(raw):
+    result = {}
+    for line in raw.splitlines():
+        fields = line.split(None, 9)
+        if len(fields) != 10:
+            continue
+        try:
+            pid, ppid, cpu, rss = int(fields[0]), int(fields[1]), float(fields[2]), int(fields[3])
+            start = _started(*fields[5:9])
+        except (ValueError, KeyError, OverflowError):
+            continue
+        executable = fields[9].strip()
+        if ppid == os.getpid() and executable == "/bin/ps":
+            continue
+        name = _label(os.path.basename(executable))
+        # Preserve independent executables (including CLI children of a shell)
+        # while grouping nested helpers by their outermost macOS app bundle.
+        bundle = _BUNDLE.search(executable)
+        app = _label(bundle.group(1)) if bundle else name
+        result[pid] = dict(
+            app=app,
+            name=name,
+            pid=pid,
+            ppid=ppid,
+            started=start,
+            rss=max(0, rss) * 1024,
+            cpu=max(0.0, cpu) if math.isfinite(cpu) else 0.0,
+        )
+    if not result:
+        raise ValueError("No process rows")
+    return result
+
+
+def _endpoint(value, family):
+    value = value.strip()
+    if value in ("", "*", "*:*", "*.*"):
+        return "*", 0
+    if value.startswith("[") and "]:" in value:
+        host, port = value[1:].rsplit("]:", 1)
+    else:
+        # Darwin displays IPv6 ports after a period. Colons within the address
+        # must survive, including the compressed ::1 and scoped forms.
+        separator = "." if family == 6 and "." in value else ":"
+        host, sep, port = value.rpartition(separator)
+        if not sep:
+            raise ValueError("Endpoint lacks a port")
+    if host not in ("", "*"):
+        address = ipaddress.ip_address(host)
+        # Darwin can report the same IPv4 endpoint over an IPv6-mapped
+        # address. Keep the wire family but count a single destination.
+        host = str(getattr(address, "ipv4_mapped", None) or address)
+    port = 0 if port == "*" else int(port)
+    if not 0 <= port <= 65535:
+        raise ValueError("Bad port")
+    return host or "*", port
+
+
+def _rtt_ms(s):
+    parts = s.lower().split()
+    if not parts:
+        return 0.0
+    try:
+        n = float(parts[0])
+    except ValueError:
+        return 0.0
+    factor = {"us": 0.001, "µs": 0.001, "s": 1000}.get(parts[-1], 1.0)
+    return max(0.0, n * factor) if math.isfinite(n) else 0.0
+
+
+def _state(raw, proto, local_port, remote, remote_port):
+    clean = re.sub("[^A-Z0-9]", "", raw.upper())
+    if clean:
+        return _STATES.get(clean, clean)
+    if proto == "TCP":
+        return "UNKNOWN"
+    if remote != "*" and remote_port:
+        return "CONNECTED"
+    return "BOUND" if local_port else "UNBOUND"
+
+
+def _flows(raw, processes, warnings):
+    rows = csv.reader(raw.splitlines(), quoting=csv.QUOTE_NONE)
+    header = [s.strip() for s in next(rows, [])]
+    # The socket or process column is unlabeled. nettop also appends an
+    # empty column to every row. Locate the first empty header, not the last.
+    if not {"", "bytes_in", "bytes_out", "state", "interface"} <= set(header):
+        raise ValueError("Unrecognized nettop output")
+    label = header.index("")
+    index = {name: i for i, name in enumerate(header) if name}
+    owner = None
+    saw_process = False
+    by_key = {}
+    skipped = 0
+    for row in rows:
+        if not row:
+            continue
+        # macOS can print an unquoted comma in an executable name.
+        extra = max(0, len(row) - len(header))
+        text = ",".join(row[label : label + extra + 1]).strip()
+        match = _SOCKET.match(text)
+        if not match:
+            m = _OWNER.match(text)
+            owner = None
+            if m:
+                saw_process = True
+                pid = int(m.group(2))
+                owner = processes.get(pid)
+                if not owner:
+                    name = _label(m.group(1))
+                    owner = dict(app=name, name=name, pid=pid, ppid=0, started=0, cpu=0.0, rss=0)
+            elif "<->" in text:
+                skipped += 1
+            continue
+        if owner is None or extra:
+            skipped += 1
+            continue
+        wire, family, client, peer = match.groups()
+        wire, family = wire.upper(), int(family)
+        proto = "TCP" if wire == "TCP" else "UDP"
+        try:
+            local, lport = _endpoint(client, family)
+            remote, rport = _endpoint(peer, family)
+            iface = row[index["interface"]].strip()
+            state = _state(row[index["state"]], proto, lport, remote, rport)
+            rx = max(0, int(row[index["bytes_in"]] or 0))
+            tx = max(0, int(row[index["bytes_out"]] or 0))
+            retrans = max(0, int(row[index["re-tx"]] or 0)) if "re-tx" in index else 0
+            rtt = _rtt_ms(row[index["rtt_avg"]]) if "rtt_avg" in index else 0.0
+        except (ValueError, IndexError):
+            skipped += 1
+            continue
+        # Process summary counters include the following socket counters.
+        # Only consume the latter. A QUIC row may also have a UDP counterpart.
+        # Wildcard sockets on different interfaces can share a local port.
+        key = (
+            owner["pid"],
+            owner["started"],
+            owner["name"],
+            proto,
+            family,
+            local,
+            lport,
+            remote,
+            rport,
+            iface if remote == "*" else "",
+        )
+        prior = by_key.get(key)
+        if prior:
+            multiple = proto == "UDP" and remote == "*" and wire == "UDP" and not prior["service"]
+            if multiple:
+                prior["sockets"] += 1
+            for field, n in [("rx", rx), ("tx", tx), ("retrans", retrans)]:
+                prior[field] = prior[field] + n if multiple else max(prior[field], n)
+            if wire == "QUIC":
+                prior["service"] = "QUIC"
+            prior["rtt"] = max(prior["rtt"], rtt)
+            continue
+        ident = hashlib.blake2b(repr(key).encode(), digest_size=12).hexdigest()
+        by_key[key] = dict(
+            id=ident,
+            app=owner["app"],
+            name=owner["name"],
+            pid=owner["pid"],
+            started=owner["started"],
+            ppid=owner["ppid"],
+            proto=proto,
+            family=family,
+            service="QUIC" if wire == "QUIC" else "",
+            local=local,
+            lport=lport,
+            remote=remote,
+            rport=rport,
+            interface=iface,
+            state=state,
+            rx=rx,
+            tx=tx,
+            rtt=rtt,
+            retrans=retrans,
+            sockets=1,
+            drx=0,
+            dtx=0,
+        )
+    if skipped:
+        warnings.append(f"{skipped} socket rows could not be attributed or parsed.")
+    if not saw_process or (skipped and not by_key):
+        raise ValueError("No socket rows could be read")
+    return list(by_key.values())
+
+
+def _interfaces(raw):
+    # Link-level rows only. The per-address rows repeat the same totals.
+    links = {}
+    for line in raw.splitlines():
+        fields = line.split()
+        if len(fields) < 10 or not fields[2].startswith("<Link#"):
+            continue
+        name = fields[0].rstrip("*")
+        try:
+            _, rx_errors, rx, _, tx_errors, tx, _ = (int(v) if v != "-" else 0 for v in fields[-7:])
+        except ValueError:
+            continue
+        kind = (
+            "physical"
+            if re.fullmatch(r"en\d+", name)
+            else "loopback"
+            if name.startswith("lo")
+            else "tunnel"
+            if name.startswith(("utun", "tun", "ipsec"))
+            else "other"
+        )
+        links[name] = dict(
+            name=name,
+            kind=kind,
+            up=not fields[0].endswith("*"),
+            rx=rx,
+            tx=tx,
+            drx=0,
+            dtx=0,
+            rxErrors=rx_errors,
+            txErrors=tx_errors,
+        )
+    if not links:
+        raise ValueError("Missing interface rows")
+    return list(links.values())
+
+
+def _transport(f):
+    # The PID can briefly disappear from ps while nettop still lists its
+    # sockets. Do not depend on the changing owner label for this check.
+    return (
+        f["pid"], f["proto"], f["family"], f["local"], f["lport"],
+        f["remote"], f["rport"], f["interface"] if f["remote"] == "*" else "",
+    )
+
+
+def _deltas(rows, previous, id_field, count_new, recent=()):
+    now = {}
+    for row in rows:
+        key = row[id_field]
+        counts = (row["rx"], row["tx"], row.get("retrans", 0))
+        old = previous.get(key)
+        if old is None:
+            # A returning socket or a fallback process name may bring its
+            # entire lifetime counter with it. Start a new baseline instead.
+            fresh = count_new and row.get("started") and not any(
+                _transport(row) in sockets for sockets in recent
+            )
+            old = (0, 0, 0) if fresh else counts
+        retained = []
+        for i, field in enumerate(("drx", "dtx", "dretrans")):
+            before, after = old[i], counts[i]
+            if i < 2 or "retrans" in row:
+                row[field] = 0 if before is None else max(0, after - before)
+            # nettop can briefly emit blank (parsed as 0) counters. If a
+            # nonzero counter disappears, rebaseline on its first return.
+            retained.append(None if after == 0 and before != 0 else after)
+        now[key] = tuple(retained)
+    return now
+
+
+class _Mach:
+    """Public Darwin host_statistics interfaces, using SDK integer word counts."""
+
+    def __init__(self):
+        self.lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        self.host = self.lib.mach_host_self()
+        self.page = os.sysconf("SC_PAGE_SIZE")
+        self.ram = self.page * os.sysconf("SC_PHYS_PAGES")
+
+    def read(self, fn, flavor, nwords):
+        values = (ctypes.c_uint32 * nwords)()
+        count = ctypes.c_uint32(nwords)
+        if fn(self.host, flavor, values, ctypes.byref(count)) or count.value < nwords:
+            raise OSError("Mach host statistics unavailable")
+        return tuple(values)
+
+    def ticks(self):
+        # HOST_CPU_LOAD_INFO contains user, system, idle and nice ticks.
+        return self.read(self.lib.host_statistics, 3, 4)
+
+    def used_memory(self):
+        # HOST_VM_INFO64. Anonymous + wired + physical compressor footprint,
+        # excluding purgeable memory. This is an estimate, not the sum of RSS.
+        vm = self.read(self.lib.host_statistics64, 4, 38)
+        pages = vm[35] + vm[3] + vm[32] - vm[22]
+        return min(self.ram, max(0, pages * self.page))
+
+
+class Collector:
+    def __init__(self):
+        self._mach = _Mach()
+        self._ticks = self._flow_counts = self._link_counts = None
+        self._recent = ()
+        self._when = self._wall = None
+        try:
+            self._ticks = self._mach.ticks()
+        except OSError:
+            pass
+
+    def sample(self):
+        warnings = []
+        errors = (OSError, subprocess.SubprocessError, ValueError, csv.Error)
+        try:
+            processes = _processes(_run(_PS))
+        except errors:
+            processes = {}
+            warnings.append("Process details unavailable. App labels may be truncated.")
+        prior_warnings = len(warnings)
+        try:
+            flows = _flows(_run(_NETTOP), processes, warnings)
+        except errors:
+            flows = None
+            warnings.append("Socket sample unavailable. Per-app network counters are incomplete.")
+        network_ok = flows is not None and len(warnings) == prior_warnings
+        try:
+            links = _interfaces(_run(_NETSTAT))
+        except errors:
+            links = None
+            warnings.append("Interface counters unavailable.")
+        ts, now = time.time(), time.monotonic()
+        elapsed = (now - self._when) if self._when is not None else 0.0
+        # A laptop sleep, a long stall or changing the clock must not turn a
+        # large old cumulative counter into a one-sample traffic spike.
+        gap = self._wall is not None and (
+            ts < self._wall or elapsed > 15 or abs(ts - self._wall - elapsed) > 5
+        )
+        if gap:
+            warnings.append("Sampling resumed after a gap. Rates will resume on the next sample.")
+            self._ticks = self._flow_counts = self._link_counts = None
+            self._recent = ()
+        self._when, self._wall = now, ts
+        network_rates = network_ok and bool(processes) and self._flow_counts is not None
+        if not network_ok or not processes:
+            self._flow_counts = None
+            self._recent = ()
+        else:
+            self._flow_counts = _deltas(
+                flows, self._flow_counts or {}, "id", network_rates, self._recent
+            )
+            self._recent = ({_transport(f) for f in flows},) + self._recent[:1]
+        physical = [i for i in links or () if i["kind"] == "physical"]
+        former = self._link_counts or {}
+        names = {n for n in former if re.fullmatch(r"en\d+", n)}
+        # Do not turn an interface disappearing, resetting, or being
+        # replaced into a healthy-looking aggregate of the remaining links.
+        physical_rates = bool(physical) and names == {i["name"] for i in physical} and all(
+            prior is not None and i[field] >= prior
+            for i in physical
+            for field, prior in zip(("rx", "tx"), former[i["name"]])
+        )
+        if links is None:
+            self._link_counts = None
+        else:
+            self._link_counts = _deltas(links, self._link_counts or {}, "name", False)
+        cores = os.cpu_count() or 1
+        cpu = sum(p["cpu"] for p in processes.values()) / cores
+        try:
+            ticks = self._mach.ticks()
+            if self._ticks is not None:
+                diffs = [(x - y) % (1 << 32) for x, y in zip(ticks, self._ticks)]
+                total = sum(diffs)
+                if total:
+                    cpu = (total - diffs[2]) * 100 / total
+            self._ticks = ticks
+        except OSError:
+            self._ticks = None
+            warnings.append("CPU usage estimated from visible processes.")
+        try:
+            used = self._mach.used_memory()
+        except OSError:
+            used = None
+            warnings.append("Memory usage unavailable.")
+        return dict(
+            ts=ts,
+            elapsed=0.0 if gap else max(0.0, elapsed),
+            processes=list(processes.values()),
+            flows=flows or [],
+            interfaces=links or [],
+            warnings=warnings,
+            sources=dict(
+                network=network_ok, processes=bool(processes), interfaces=links is not None,
+                networkRates=network_rates, physicalRates=physical_rates, gap=gap,
+            ),
+            system=dict(
+                cpu=round(min(100.0, max(0.0, cpu)), 2),
+                cores=cores,
+                ram=self._mach.ram,
+                usedRam=used,
+            ),
+        )

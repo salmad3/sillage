@@ -1,0 +1,107 @@
+"""Offline process-identity checks, limited to this test and its own child."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
+import identity
+from collector import _started
+
+
+def birth(pid):
+    date = subprocess.check_output(["/bin/ps", "-p", str(pid), "-o", "lstart="], env={"LC_ALL": "C"})
+    _, month, day, clock, year = date.decode().split()
+    return _started(month, day, clock, year)
+
+
+class IdentityTests(unittest.TestCase):
+    def test_signed_apple_child(self):
+        proc = subprocess.Popen(["/bin/sleep", "20"], env=identity._ENV)
+        try:
+            started = birth(proc.pid)
+            found = identity.inspect_process(proc.pid, started)
+            self.assertEqual(found["pid"], proc.pid)
+            self.assertEqual(found["started"], started)
+            self.assertEqual(found["path"], "/bin/sleep")
+            self.assertEqual(found["identifier"], "com.apple.sleep")
+            self.assertEqual(found["signature"], "valid")
+            self.assertEqual(found["signing"], "Apple")
+            self.assertTrue(found["architectures"])
+            self.assertFalse(found["bundleID"])
+            content = Path("/bin/sleep").read_bytes()
+            self.assertEqual(found["size"], len(content))
+            self.assertEqual(found["sha256"], hashlib.sha256(content).hexdigest())
+            with self.assertRaisesRegex(ValueError, "exited or changed"):
+                identity.inspect_process(proc.pid, started - 1)
+        finally:
+            proc.terminate()
+            proc.wait()
+        with self.assertRaisesRegex(ValueError, "exited or changed"):
+            identity.inspect_process(proc.pid, started)
+
+    def test_own_python_bundle(self):
+        found = identity.inspect_process(os.getpid(), birth(os.getpid()))
+        self.assertEqual(found["signature"], "valid")
+        self.assertIn(found["signing"], ("Apple", "Ad hoc", "Developer ID", "Other"))
+        self.assertEqual(found["bundleName"], "Python")
+        self.assertTrue(found["version"].startswith(f"{sys.version_info.major}.{sys.version_info.minor}"))
+        self.assertEqual(set(found), set(
+            "pid started executable path bundlePath bundleName bundleID version developer teamID "
+            "identifier hardened signature signing architectures size sha256 warnings".split()
+        ))
+        self.assertEqual(json.loads(json.dumps(found)), found)
+
+    def test_arbitrary_paths_and_invalid_pids(self):
+        with patch.object(identity.subprocess, "run") as runner:
+            for pair in [("/bin/sleep", 1), (0, 1), (1, 0), (True, 1), (1, None),
+                         (1, True), (-1, 1), (1, 1.25), (2**31, 1)]:
+                with self.subTest(pair=pair), self.assertRaises(ValueError):
+                    identity.inspect_process(*pair)
+            runner.assert_not_called()
+
+    def test_timeout_and_pid_change(self):
+        with patch.object(identity, "_verify_start") as verify, patch.object(identity.subprocess, "run") as run:
+            run.side_effect = subprocess.TimeoutExpired("worker", 4.5)
+            with self.assertRaisesRegex(ValueError, "timed out"):
+                identity.inspect_process(123, 123)
+            command = run.call_args.args[0]
+            self.assertIn("(deny network*)", command[2])
+            self.assertIn("(deny file-write*)", command[2])
+            self.assertEqual(json.loads(run.call_args.kwargs["input"]), [123, 123])
+            run.side_effect = None
+            run.return_value.stdout = b'{"signature": "valid"}'
+            verify.side_effect = [None, ValueError(identity._CHANGED)]
+            with self.assertRaisesRegex(ValueError, "exited or changed"):
+                identity.inspect_process(123, 123)
+
+    def test_developer_metadata(self):
+        raw = (b"Identifier=org.example.Client\nFormat=app bundle with Mach-O universal (x86_64 arm64)\n"
+               b"CodeDirectory v=20500 size=427 flags=0x10000(runtime) hashes=10+7\n"
+               b"Authority=Developer ID Application: Example Org (1234567890)\n"
+               b"Authority=Developer ID Certification Authority\nTeamIdentifier=1234567890\n")
+        result = {}
+        with patch.object(identity.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stderr=raw)):
+            identity._metadata(Path("/bin/sleep"), result)
+        self.assertTrue(result["hardened"])
+        self.assertEqual(result["architectures"], ["x86_64", "arm64"])
+        self.assertEqual(result["teamID"], "1234567890")
+        self.assertEqual(result["developer"], "Example Org")
+        self.assertEqual(result["signing"], "Developer ID")
+
+    def test_nonlocal_path_rejected_before_open(self):
+        with patch.object(identity, "_proc", return_value=(Path("/bin/sleep"), (100, 1))), \
+             patch.object(identity, "_local", return_value=False), \
+             patch.object(identity, "_open_regular") as opening:
+            with self.assertRaisesRegex(ValueError, "locally mounted"):
+                identity._inspect(123, 100)
+            opening.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
