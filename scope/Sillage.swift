@@ -1,0 +1,749 @@
+// A self-contained, on-demand macOS host. Only a local JSON pipe connects the
+// dashboard to its engine. No HTTP server, shell command or URL handler.
+import AppKit
+import Foundation
+import WebKit
+import UniformTypeIdentifiers
+import Darwin
+
+private typealias Packet = [String: Any]
+
+private enum Theme: String {
+    case system, light, dark
+
+    static let preference = "MacScope.Appearance"
+
+    var overrideAppearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+// Persist only display choices. Search terms, process names and samples never
+// belong in the app's UserDefaults layout.
+private enum DashboardLayout {
+    static let preference = "MacScope.Layout"
+    static let defaults: Packet = [
+        "tracks": ["down", "up"], "pane": "selection", "split": 34,
+        "height": 248, "project": "mesh", "dense": true
+    ]
+
+    static func validated(_ value: Any?) -> Packet? {
+        guard let layout = value as? Packet, layout.count == defaults.count,
+              let tracks = layout["tracks"] as? [String], (1...4).contains(tracks.count),
+              Set(tracks).count == tracks.count,
+              tracks.allSatisfy({ ["down", "up", "cpu", "peers"].contains($0) }),
+              let pane = layout["pane"] as? String, ["selection", "alerts", "system", "hidden"].contains(pane),
+              let split = layout["split"] as? NSNumber, CFGetTypeID(split) != CFBooleanGetTypeID(),
+              (23.0...52.0).contains(split.doubleValue), split.doubleValue.rounded() == split.doubleValue,
+              let height = layout["height"] as? NSNumber, CFGetTypeID(height) != CFBooleanGetTypeID(),
+              (120.0...620.0).contains(height.doubleValue),
+              let project = layout["project"] as? String, ["mesh", "flat"].contains(project),
+              let dense = layout["dense"] as? NSNumber, CFGetTypeID(dense) == CFBooleanGetTypeID()
+              else { return nil }
+        return ["tracks": tracks, "pane": pane, "split": split.intValue,
+                "height": height.doubleValue, "project": project, "dense": dense.boolValue]
+    }
+
+    static func load() -> Packet {
+        validated(UserDefaults.standard.dictionary(forKey: preference)) ?? defaults
+    }
+}
+
+private enum ReportError: Error { case invalidDestination, writeFailed }
+
+// Stage the bytes privately on the destination volume. If writing fails, a
+// pre-existing report stays intact. Never open a symlink for writing.
+private func savePrivateReport(_ data: Data, to url: URL, format: String) throws {
+    let dir = url.deletingLastPathComponent()
+    guard url.isFileURL, ["tsv", "csv"].contains(format), url.pathExtension.lowercased() == format,
+          let place = try? dir.resourceValues(forKeys: [.volumeIsLocalKey, .isUbiquitousItemKey]),
+          place.volumeIsLocal == true, place.isUbiquitousItem != true else {
+        throw ReportError.invalidDestination
+    }
+    var old = stat()
+    let replace = lstat(url.path, &old) == 0
+    if replace && old.st_mode & S_IFMT != S_IFREG { throw ReportError.invalidDestination }
+    let staging = dir.appendingPathComponent(".Sillage-" + UUID().uuidString)
+    let fd = Darwin.open(staging.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+    guard fd >= 0 else { throw ReportError.writeFailed }
+    defer { _ = Darwin.unlink(staging.path) }
+    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    try handle.write(contentsOf: data)
+    try handle.synchronize()
+    try handle.close()
+    guard renamex_np(staging.path, url.path, replace ? 0 : UInt32(RENAME_EXCL)) == 0 else {
+        throw ReportError.writeFailed
+    }
+}
+
+private func conciseRate(_ bytes: Double) -> String {
+    let unit = ["B", "K", "M", "G", "T"]
+    var n = max(0, bytes), i = 0
+    while n >= 1024 && i < unit.count - 1 {
+        n /= 1024
+        i += 1
+    }
+    return String(format: n < 10 && i > 0 ? "%.1f" : "%.0f", n) + unit[i]
+}
+
+private func consumeLines(_ source: FileHandle, deliver: @escaping (Packet?) -> Void) {
+    var partial = Data()
+    var buffer = [UInt8](repeating: 0, count: 65536)
+    while true {
+        let count = buffer.withUnsafeMutableBytes {
+            Darwin.read(source.fileDescriptor, $0.baseAddress!, $0.count)
+        }
+        if count < 0 && errno == EINTR { continue }
+        if count <= 0 { break }
+        var pos = 0
+        while pos < count {
+            let end = buffer[pos..<count].firstIndex(of: 10) ?? count
+            partial.append(contentsOf: buffer[pos..<end])
+            if partial.count > (32 << 20) {
+                deliver(nil)
+                return
+            }
+            if end < count && !partial.isEmpty {
+                guard let object = try? JSONSerialization.jsonObject(with: partial) as? Packet,
+                      object["id"] is NSNumber, object["ok"] is Bool else {
+                    deliver(nil)
+                    return
+                }
+                deliver(object)
+                partial.removeAll(keepingCapacity: true)
+            }
+            pos = end + 1
+        }
+    }
+    deliver(nil)
+}
+
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
+                                 WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+    private var window: NSWindow!
+    private var web: WKWebView!
+    private let engine = Process()
+    private let input = Pipe()
+    private let output = Pipe()
+    private let writer = DispatchQueue(label: "local.macscope.engine.send")
+    private let reader = DispatchQueue(label: "local.macscope.engine.read")
+    private var closing = false
+    private var failed = false
+    private var selectingFile = false
+    private var loadingLocalPage = true
+    private var theme = Theme(rawValue: UserDefaults.standard.string(forKey: Theme.preference) ?? "") ?? .system
+    private var layout = DashboardLayout.load()
+    private var appearanceObservation: NSKeyValueObservation?
+    private let statusPreference = "MacScope.ShowRates"
+    private var statusItem: NSStatusItem?
+    private var statusTimer: Timer?
+    private var pauseMenu: NSMenuItem?
+    private var statusPause: NSMenuItem?
+    private var live = true
+    private var statusTitle = "Sillage"
+    private var statusDetail = "Sillage is starting"
+    private var lastReading = Date.distantPast
+    private var rateTimestamp: Date?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.disableRelaunchOnLogin()
+        NSApp.appearance = theme.overrideAppearance
+        configureMenus()
+        let bounds = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 930)
+        let size = NSSize(width: min(1340, bounds.width - 20), height: min(875, bounds.height - 48))
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                          styleMask: [.titled, .closable, .resizable, .miniaturizable],
+                          backing: .buffered, defer: false)
+        window.contentMinSize = NSSize(width: 880, height: 600)
+        window.title = "Sillage"
+        // A standard, draggable title bar stays above the WebKit content area.
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.isRestorable = false
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.delegate = self
+        window.center()
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        config.userContentController.add(self, name: "bridge")
+        web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: config)
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.allowsBackForwardNavigationGestures = false
+        window.contentView = web
+        appearanceObservation = window.observe(\.effectiveAppearance, options: [.initial, .new]) { [weak self] window, _ in
+            let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let background = dark
+                ? NSColor(srgbRed: 13.0/255, green: 17.0/255, blue: 23.0/255, alpha: 1)
+                : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+            window.backgroundColor = background
+            self?.web.underPageBackgroundColor = background
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+
+        guard let resources = Bundle.main.resourceURL,
+              var html = try? String(contentsOf: resources.appendingPathComponent("index.html"), encoding: .utf8)
+              else { fail("Sillage could not read its bundled dashboard. Reinstall the application."); return }
+        let csp = """
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+        <meta name="format-detection" content="telephone=no">
+        """
+        if CommandLine.arguments.contains("--review") {
+            html = html.replacingOccurrences(of: "<head>", with: "<head><meta name='macscope-review'>")
+        }
+        let head = html.range(of: #"<head\b[^>]*>"#, options: [.caseInsensitive, .regularExpression])
+        html.insert(contentsOf: csp, at: head?.upperBound ?? html.startIndex)
+        do {
+            try runEngine(resources)
+            setRatesVisible(UserDefaults.standard.bool(forKey: statusPreference))
+            web.loadHTMLString(html, baseURL: nil)
+        } catch {
+            fail("The local analysis engine could not start. Confirm Python 3 is available and reopen Sillage. " + error.localizedDescription)
+        }
+    }
+
+    private func configureMenus() {
+        let bar = NSMenu()
+        func menu(_ name: String) -> NSMenu {
+            let parent = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+            bar.addItem(parent)
+            let m = NSMenu(title: name)
+            parent.submenu = m
+            return m
+        }
+        let app = menu("Sillage")
+        app.addItem(withTitle: "About Sillage", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide Sillage", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h").keyEquivalentModifierMask = [.option, .command]
+        app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit Sillage", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let edit = menu("Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let view = menu("View")
+        view.addItem(withTitle: "Command Palette…", action: #selector(commands(_:)), keyEquivalent: "k").target = self
+        view.addItem(.separator())
+        let pages = ["Monitor", "Applications", "Connections", "Interfaces", "Investigate",
+                     "History", "Review", "Packet Lab", "Settings"]
+        for (index, label) in pages.enumerated() {
+            let item = view.addItem(withTitle: label, action: #selector(go(_:)), keyEquivalent: String(index + 1))
+            item.tag = index + 1
+            item.target = self
+        }
+        view.addItem(.separator())
+        let pause = view.addItem(withTitle: "Pause Monitoring", action: #selector(toggleMonitoring(_:)), keyEquivalent: "p")
+        pause.target = self
+        pause.keyEquivalentModifierMask = [.command, .shift]
+        pauseMenu = pause
+        let freeze = view.addItem(withTitle: "Freeze or Unfreeze View", action: #selector(toggleFreeze(_:)), keyEquivalent: "f")
+        freeze.target = self
+        freeze.keyEquivalentModifierMask = [.command, .shift]
+        let win = menu("Window")
+        win.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        win.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        win.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        win.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f").keyEquivalentModifierMask = [.control, .command]
+        win.addItem(.separator())
+        win.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        NSApp.mainMenu = bar
+        NSApp.windowsMenu = win
+    }
+
+    // Only local menu actions are forwarded. The JS function names are static,
+    // with command arguments passed as values instead of executable source.
+    private func invoke(_ command: String, page: Int = 0) {
+        guard !closing, !failed, !loadingLocalPage, !selectingFile else { return }
+        web.callAsyncJavaScript("""
+            if (command === 'palette') window.__command?.();
+            if (command === 'go') window.__go?.(page);
+            if (command === 'pause') window.__pause?.();
+            if (command === 'freeze') window.__freeze?.();
+            if (command === 'refresh') window.__macRefresh?.();
+            return true;
+            """, arguments: ["command": command, "page": page], in: nil, in: .page,
+            completionHandler: nil)
+    }
+
+    @objc private func commands(_ sender: NSMenuItem) { invoke("palette") }
+    @objc private func go(_ sender: NSMenuItem) { invoke("go", page: sender.tag) }
+    @objc private func toggleFreeze(_ sender: NSMenuItem) { invoke("freeze") }
+    @objc private func toggleMonitoring(_ sender: NSMenuItem) { invoke("pause") }
+    @objc private func showDashboard(_ sender: NSMenuItem) {
+        NSApp.unhide(nil)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func setRatesVisible(_ enabled: Bool) {
+        guard enabled != (statusItem != nil) else { return }
+        if !enabled {
+            statusTimer?.invalidate()
+            statusTimer = nil
+            if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
+            statusItem = nil
+            statusPause = nil
+            return
+        }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let menu = NSMenu(title: "Sillage")
+        menu.addItem(withTitle: "Show Sillage", action: #selector(showDashboard(_:)), keyEquivalent: "").target = self
+        let pause = menu.addItem(withTitle: "Pause Monitoring", action: #selector(toggleMonitoring(_:)), keyEquivalent: "")
+        pause.target = self
+        statusPause = pause
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Sillage", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "").target = NSApp
+        item.menu = menu
+        item.button?.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        statusItem = item
+        renderRates()
+        // Hidden web views stop their own refresh timer. Ask for one standard
+        // snapshot only when the display is enabled and a reading is due.
+        let timer = Timer(timeInterval: 3, target: self, selector: #selector(refreshHidden(_:)), userInfo: nil, repeats: true)
+        timer.tolerance = 0.4
+        statusTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    @objc private func refreshHidden(_ timer: Timer) {
+        guard statusItem != nil, live else { return }
+        // A suspended web view or busy engine must not leave a stale rate
+        // displayed as current, even if the next request never returns.
+        if let stamp = rateTimestamp, !Self.fresh(stamp) {
+            markDelayed()
+            renderRates()
+        }
+        guard Date().timeIntervalSince(lastReading) >= 2.4 else { return }
+        if NSApp.isHidden || window.isMiniaturized || !window.occlusionState.contains(.visible) {
+            invoke("refresh")
+        }
+    }
+
+    private static func fresh(_ stamp: Date) -> Bool {
+        (-1.0...12.0).contains(Date().timeIntervalSince(stamp))
+    }
+
+    private func markDelayed() {
+        rateTimestamp = nil
+        statusTitle = "Delayed"
+        statusDetail = "Sillage is waiting for a fresh reading"
+    }
+
+    private func renderRates() {
+        pauseMenu?.title = live ? "Pause Monitoring" : "Resume Monitoring"
+        statusPause?.title = pauseMenu?.title ?? "Pause Monitoring"
+        statusItem?.button?.title = statusTitle
+        statusItem?.button?.toolTip = statusDetail
+        statusItem?.button?.setAccessibilityLabel(statusDetail)
+    }
+
+    private func observeSnapshot(_ data: Packet) {
+        guard let running = data["live"] as? Bool else { return }
+        live = running
+        lastReading = Date()
+        rateTimestamp = nil
+        if !running {
+            statusTitle = "Ⅱ Paused"
+            statusDetail = "Sillage monitoring is paused"
+        } else if let error = data["error"] as? String, !error.isEmpty {
+            markDelayed()
+        } else if let sample = data["sample"] as? Packet, let ts = sample["ts"] as? NSNumber {
+            let stamp = Date(timeIntervalSince1970: ts.doubleValue)
+            let sources = sample["sources"] as? Packet
+            if !Self.fresh(stamp) {
+                markDelayed()
+            } else if sources?["physicalRates"] as? Bool == true,
+                      let rx = sample["down"] as? NSNumber, let tx = sample["up"] as? NSNumber {
+                rateTimestamp = stamp
+                statusTitle = "↓" + conciseRate(rx.doubleValue) + " ↑" + conciseRate(tx.doubleValue)
+                statusDetail = "Sillage · Download \(rx.int64Value) B/s · Upload \(tx.int64Value) B/s"
+            } else {
+                statusTitle = "↓— ↑—"
+                statusDetail = "Waiting for valid physical interface counters"
+            }
+        } else {
+            statusTitle = "Sillage"
+            statusDetail = "Waiting for a network sample"
+        }
+        renderRates()
+    }
+
+    private func runEngine(_ resources: URL) throws {
+        let python = FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/python3")
+            ? "/opt/homebrew/bin/python3" : "/usr/bin/python3"
+        engine.executableURL = URL(fileURLWithPath: python)
+        engine.arguments = ["-I", "-u", "-B", resources.appendingPathComponent("engine.py").path]
+        engine.currentDirectoryURL = resources
+        var env = ProcessInfo.processInfo.environment.filter { ["HOME","USER","LOGNAME","TMPDIR","LANG","__CF_USER_TEXT_ENCODING"].contains($0.key) }
+        env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:" + NSHomeDirectory() + "/.local/bin"
+        env["LC_ALL"] = "en_US.UTF-8"
+        engine.environment = env
+        engine.standardInput = input
+        engine.standardOutput = output
+        engine.standardError = FileHandle.nullDevice
+        try engine.run()
+        let handle = output.fileHandleForReading
+        reader.async { [weak self] in
+            consumeLines(handle) { [weak self] object in
+                DispatchQueue.main.async { [weak self] in
+                    if let value = object { self?.sendToPage(value) }
+                    else { self?.fail("The local engine stopped or returned an unreadable response. Reopen Sillage to restart monitoring.") }
+                }
+            }
+        }
+    }
+
+    private func sendToEngine(_ message: Packet) {
+        guard !closing && !failed else { return }
+        guard JSONSerialization.isValidJSONObject(message),
+              var line = try? JSONSerialization.data(withJSONObject: message),
+              line.count <= 65536 else {
+            if let id = message["id"] { sendToPage(["id": id, "ok": false, "error": "Invalid or oversized request."]) }
+            return
+        }
+        line.append(10)
+        let bytes = line
+        let handle = input.fileHandleForWriting
+        writer.async { [weak self] in
+            do {
+                try handle.write(contentsOf: bytes)
+            } catch {
+                DispatchQueue.main.async { [weak self] in
+                    self?.fail("The local engine cannot receive requests. Reopen Sillage to restart monitoring.")
+                }
+            }
+        }
+    }
+
+    private func sendToPage(_ response: Packet) {
+        guard !closing && !failed else { return }
+        if response["id"] as? Int == 0, response["code"] as? String == "already_running" {
+            fail("Sillage is already using this history folder. Switch to the open window or quit the other copy before starting a new session.")
+            return
+        }
+        var packet = response
+        if var data = packet["data"] as? Packet, data["live"] is Bool, data["tick"] != nil {
+            observeSnapshot(data)
+            data["menuBar"] = statusItem != nil
+            data["appearance"] = theme.rawValue
+            data["layout"] = layout
+            packet["data"] = data
+        }
+        // Bind untrusted strings as structured arguments, never as source code.
+        web.callAsyncJavaScript("window.receive(packet); return true;", arguments: ["packet": packet],
+                                in: nil, in: .page) { [weak self] result in
+            if case .failure(_) = result {
+                self?.fail("Sillage could not deliver the latest data to the dashboard. Reopen the application.")
+            }
+        }
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard !closing, !failed, message.frameInfo.isMainFrame, message.webView === web,
+              let packet = message.body as? Packet, let id = packet["id"] as? NSNumber,
+              let action = packet["action"] as? String else { return }
+        guard !packet.keys.contains(where: { $0.lowercased().contains("path") }) else {
+            sendToPage(["id": id, "ok": false, "error": "Select files through a native file dialog."])
+            return
+        }
+        if action == "layout" {
+            if let value = packet["layout"] {
+                guard let choice = DashboardLayout.validated(value) else {
+                    sendToPage(["id": id, "ok": false, "error": "The selected dashboard layout is invalid."])
+                    return
+                }
+                layout = choice
+                UserDefaults.standard.set(choice, forKey: DashboardLayout.preference)
+            }
+            sendToPage(["id": id, "ok": true, "data": layout])
+            return
+        }
+        if action == "appearance" {
+            if let value = packet["mode"] {
+                guard let name = value as? String, let choice = Theme(rawValue: name) else {
+                    sendToPage(["id": id, "ok": false, "error": "Choose System, Light or Dark."])
+                    return
+                }
+                theme = choice
+                UserDefaults.standard.set(choice.rawValue, forKey: Theme.preference)
+                NSApp.appearance = choice.overrideAppearance
+            }
+            sendToPage(["id": id, "ok": true, "data": theme.rawValue])
+            return
+        }
+        if action == "menuBar" {
+            if let value = packet["enabled"] {
+                guard let flag = value as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
+                    sendToPage(["id": id, "ok": false, "error": "Choose whether to show the menu bar item."])
+                    return
+                }
+                UserDefaults.standard.set(flag.boolValue, forKey: statusPreference)
+                setRatesVisible(flag.boolValue)
+            }
+            sendToPage(["id": id, "ok": true, "data": statusItem != nil])
+            return
+        }
+        if action == "saveReport" || action == "copy" {
+            let copy = action == "copy"
+            guard let text = packet["text"] as? String, !text.isEmpty, !text.utf8.contains(0),
+                  text.utf8.count <= (copy ? 1 : 8) * 1024 * 1024 else {
+                let detail = copy ? "Provide text up to 1 MiB." : "Provide a CSV or TSV report up to 8 MiB."
+                sendToPage(["id": id, "ok": false, "error": detail])
+                return
+            }
+            if copy {
+                let board = NSPasteboard.general
+                board.prepareForNewContents(with: .currentHostOnly)
+                if board.setString(text, forType: .string) {
+                    sendToPage(["id": id, "ok": true, "data": true])
+                } else {
+                    sendToPage(["id": id, "ok": false, "error": "macOS could not copy this text."])
+                }
+            } else {
+                let inferred = text.prefix(while: { !$0.isNewline }).contains("\t") ? "tsv" : "csv"
+                let format = (packet["format"] as? String)?.lowercased() ?? inferred
+                guard ["csv", "tsv"].contains(format) else {
+                    sendToPage(["id": id, "ok": false, "error": "Unsupported report format."])
+                    return
+                }
+                chooseReportDestination(id, text: text, format: format)
+            }
+            return
+        }
+        if action == "pickTrace" { selectTrace(id); return }
+        if action == "icons" {
+            let values = (packet["pids"] as? [Any] ?? []).prefix(40)
+            var icons: [String: String] = [:]
+            for raw in values {
+                guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                      number.int32Value > 0, Double(number.int32Value) == number.doubleValue else { continue }
+                let pid = number.int32Value
+                let key = String(pid)
+                guard icons[key] == nil, let image = NSRunningApplication(processIdentifier: pid)?.icon else { continue }
+                if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 40,
+                                               bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                               isPlanar: false, colorSpaceName: .deviceRGB,
+                                               bytesPerRow: 0, bitsPerPixel: 0),
+                   let context = NSGraphicsContext(bitmapImageRep: rep) {
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = context
+                    context.imageInterpolation = .high
+                    image.draw(in: NSRect(x: 0, y: 0, width: 40, height: 40),
+                               from: .zero, operation: .copy, fraction: 1)
+                    NSGraphicsContext.restoreGraphicsState()
+                    if let png = rep.representation(using: .png, properties: [:]) {
+                        icons[key] = "data:image/png;base64," + png.base64EncodedString()
+                    }
+                }
+            }
+            sendToPage(["id": id, "ok": true, "data": icons])
+            return
+        }
+        if action == "showBrave" {
+            let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/MacScope/BraveSource", isDirectory: true)
+            let ready = FileManager.default.fileExists(atPath: url.appendingPathComponent("manifest.json").path)
+            if ready {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+            sendToPage(["id": id, "ok": true, "data": ready])
+            return
+        }
+        if action == "braveLink" {
+            guard let value = packet["enabled"] as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID(), !selectingFile else {
+                sendToPage(["id": id, "ok": false, "error": "Finish other dialogs first."])
+                return
+            }
+            let enabling = value.boolValue
+            let alert = NSAlert()
+            alert.messageText = enabling ? "Set up request sources for Brave?" : "Turn off request sources and erase saved matches?"
+            alert.informativeText = enabling
+                ? "Sillage will register a local helper for your account and prepare a browser extension. You must load it in Brave and allow site access. While monitoring, Sillage saves matched request metadata and selected connection warnings for up to your history limit. These can include sensitive hostnames, initiators or extension IDs, IPs, ports, times and HTTPS errors. The companion excludes private windows. Ordinary socket monitoring still covers Brave as a whole. No paths, query strings, page content or cookies are saved."
+                : "This removes the local registration and saved browser matches, connection checks and their alerts. Other alert history stays intact. Remove the companion separately in Brave’s Extensions page."
+            alert.addButton(withTitle: enabling ? "Prepare companion" : "Turn off and erase")
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            selectingFile = true
+            alert.beginSheetModal(for: window) { [weak self] result in
+                guard let self = self else { return }
+                self.selectingFile = false
+                if result == .alertFirstButtonReturn {
+                    self.sendToEngine(["id": id, "action": "braveLink", "enabled": enabling])
+                } else {
+                    self.sendToPage(["id": id, "ok": true, "data": false])
+                }
+            }
+            return
+        }
+        let allowed = ["demoTrace", "snapshot", "history", "clear", "retention", "pause", "resume", "review",
+                       "investigate", "rules", "preferences", "identity", "triage", "ackGroup", "eventDetail", "transportReport", "transportOptions", "siteTraffic"]
+        guard allowed.contains(action) else {
+            sendToPage(["id": id, "ok": false, "error": "Unsupported dashboard request."])
+            return
+        }
+        sendToEngine(packet)
+    }
+
+    private func chooseReportDestination(_ id: NSNumber, text: String, format: String) {
+        guard !selectingFile else {
+            sendToPage(["id": id, "ok": true, "data": false])
+            return
+        }
+        let panel = NSSavePanel()
+        panel.title = "Save Sillage report"
+        panel.nameFieldStringValue = "Sillage-report." + format
+        panel.message = "Reports may include private app names, IP addresses and activity times. Choose a local folder you do not sync or share."
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        panel.allowsOtherFileTypes = false
+        panel.allowedContentTypes = [format == "tsv" ? .tabSeparatedText : .commaSeparatedText]
+        selectingFile = true
+        panel.beginSheetModal(for: window) { [weak self] choice in
+            guard let self = self else { return }
+            self.selectingFile = false
+            guard choice == .OK, let url = panel.url else {
+                self.sendToPage(["id": id, "ok": true, "data": false])
+                return
+            }
+            do {
+                try savePrivateReport(Data(text.utf8), to: url, format: format)
+                self.sendToPage(["id": id, "ok": true, "data": true])
+            } catch ReportError.invalidDestination {
+                self.sendToPage(["id": id, "ok": false, "error": "Choose a local .\(format) file outside iCloud Drive."])
+            } catch {
+                self.sendToPage(["id": id, "ok": false, "error": "The report could not be saved. Choose a writable local folder and try again."])
+            }
+        }
+    }
+
+    private func selectTrace(_ id: NSNumber) {
+        guard !selectingFile else { sendToPage(["id": id, "ok": true, "data": NSNull()]); return }
+        let panel = NSOpenPanel()
+        panel.title = "Select a saved packet trace"
+        panel.prompt = "Analyze"
+        panel.message = "Choose one local .pcap or .pcapng trace for offline analysis."
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.resolvesAliases = false
+        panel.allowsOtherFileTypes = false
+        panel.allowedContentTypes = ["pcap", "pcapng"].compactMap { UTType(filenameExtension: $0) }
+        selectingFile = true
+        panel.beginSheetModal(for: window) { [weak self] choice in
+            guard let self = self else { return }
+            self.selectingFile = false
+            guard choice == .OK, let url = panel.url else {
+                self.sendToPage(["id": id, "ok": true, "data": NSNull()])
+                return
+            }
+            guard url.isFileURL, ["pcap", "pcapng"].contains(url.pathExtension.lowercased()),
+                  let properties = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .volumeIsLocalKey]),
+                  properties.isRegularFile == true, properties.isSymbolicLink != true, properties.volumeIsLocal == true else {
+                self.sendToPage(["id": id, "ok": false, "error": "Select a local .pcap or .pcapng file."])
+                return
+            }
+            self.sendToEngine(["id": id, "action": "pickTrace", "path": url.path])
+        }
+    }
+
+    private func fail(_ reason: String) {
+        guard !closing && !failed else { return }
+        failed = true
+        stopEngine()
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Sillage stopped"
+        alert.informativeText = reason
+        alert.addButton(withTitle: "Quit")
+        alert.runModal()
+        NSApp.terminate(nil)
+    }
+
+    private func stopEngine() {
+        guard engine.isRunning else { return }
+        let file = input.fileHandleForWriting
+        writer.async { try? file.close() }
+        // Give the engine time to see EOF, close SQLite and cancel a pending
+        // trace parser, including removal of its private working copy.
+        for _ in 0..<200 where engine.isRunning { usleep(10000) }
+        if engine.isRunning {
+            engine.terminate()
+            for _ in 0..<40 where engine.isRunning { usleep(10000) }
+        }
+        if engine.isRunning { Darwin.kill(engine.processIdentifier, SIGKILL) }
+    }
+
+    // Removing an NSStatusItem also closes an AppKit window. Only closing the
+    // actual dashboard (our windowWillClose delegate) ends the session.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
+    func applicationWillTerminate(_ notification: Notification) {
+        closing = true
+        appearanceObservation = nil
+        setRatesVisible(false)
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "bridge")
+        stopEngine()
+    }
+    func windowWillClose(_ notification: Notification) {
+        guard !closing, (notification.object as? NSWindow) === window else { return }
+        closing = true
+        DispatchQueue.main.async { NSApp.terminate(nil) }
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let initial = loadingLocalPage && action.targetFrame?.isMainFrame == true &&
+            action.navigationType == .other && action.request.url?.absoluteString == "about:blank"
+        decisionHandler(initial ? .allow : .cancel)
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loadingLocalPage = false
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        fail("The dashboard could not open. " + error.localizedDescription)
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled {
+            fail("The dashboard could not open. " + error.localizedDescription)
+        }
+    }
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
+        fail("The dashboard stopped responding. Reopen Sillage to restart monitoring.")
+    }
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "Sillage"
+        alert.informativeText = String(message.prefix(2000))
+        alert.addButton(withTitle: "OK")
+        alert.beginSheetModal(for: window) { _ in completionHandler() }
+    }
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "Sillage"
+        alert.informativeText = String(message.prefix(2000))
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Continue")
+        alert.beginSheetModal(for: window) { response in completionHandler(response == .alertSecondButtonReturn) }
+    }
+}
+
+signal(SIGPIPE, SIG_IGN)
+let app = NSApplication.shared
+private let delegate = AppDelegate()
+app.setActivationPolicy(.regular)
+app.delegate = delegate
+app.run()
