@@ -1,0 +1,1129 @@
+"""Sillage local engine. Private dashboard pipe and optional local Brave receiver."""
+
+import collections
+import fcntl
+import ipaddress
+import json
+import os
+import sqlite3
+import sys
+import threading
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from functools import lru_cache
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import insights
+import triage
+import browserlink
+import transport
+import traffic
+import casefile
+
+os.umask(0o077)
+BASE = Path.home() / "Library" / "Application Support" / "MacScope"
+PERIOD = 3
+WEEK = 604800
+
+
+def now():
+    return int(time.time())
+
+
+def bound(x, low, high):
+    return max(low, min(int(x), high))
+
+
+class SessionInUse(BlockingIOError):
+    pass
+
+
+@contextmanager
+def exclusive_session(folder):
+    """One live sampler at a time. Never rely on a PID or a stale lock file."""
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise SessionInUse() from error
+        yield
+    finally:
+        os.close(descriptor)
+
+
+@lru_cache(maxsize=12000)
+def classify(addr):
+    if not addr or addr in ("*", "0.0.0.0", "::", "::0"):
+        return "Any"
+    try:
+        a = ipaddress.ip_address(addr.split("%")[0].strip("[]"))
+        if getattr(a, "ipv4_mapped", None):
+            a = a.ipv4_mapped
+        if a.is_loopback:
+            return "Loopback"
+        if a.is_multicast:
+            return "Multicast"
+        if a.is_link_local:
+            return "Link-local"
+        if a.is_unspecified:
+            return "Any"
+        return "Internet" if a.is_global else "Private"
+    except ValueError:
+        return "Unknown"
+
+
+def keyflow(f):
+    return tuple(
+        f.get(k, "")
+        for k in (
+            "app",
+            "name",
+            "pid",
+            "proto",
+            "local",
+            "lport",
+            "remote",
+            "rport",
+            "interface",
+            "family",
+            "id",
+        )
+    )
+
+
+def keyproc(p):
+    return (p["pid"], p.get("started", 0), p["name"])
+
+
+def getapp(name):
+    return dict(
+        app=name,
+        cpu=0,
+        rss=0,
+        processes=0,
+        rx=0,
+        tx=0,
+        down=0,
+        up=0,
+        connections=0,
+        listeners=0,
+        pid=0,
+        pids=[],
+        public=0,
+    )
+
+
+def aggregate(sample):
+    elapsed = max(0.1, float(sample["elapsed"]))
+    apps = {}
+    for p in sample["processes"]:
+        a = apps.setdefault(p["app"], getapp(p["app"]))
+        a["processes"] += 1
+        a["cpu"] += p["cpu"]
+        a["rss"] += p["rss"]
+        a["pids"].append(p["pid"])
+        if not a["pid"] or p["name"] == p["app"]:
+            a["pid"] = p["pid"]
+    for f in sample["flows"]:
+        a = apps.setdefault(f["app"], getapp(f["app"]))
+        if not a["pid"]:
+            a["pid"] = f["pid"]
+        f["scope"] = classify(f["remote"])
+        f["listen"] = f["state"] == "LISTEN"
+        f["peer"] = f["scope"] != "Any" and not f["listen"]
+        f["up"] = round(f["dtx"] / elapsed)
+        f["down"] = round(f["drx"] / elapsed)
+        if f["listen"]:
+            a["listeners"] += 1
+        if f["peer"]:
+            a["connections"] += 1
+        if f["scope"] == "Internet":
+            a["public"] += 1
+        for k in ("rx", "tx", "down", "up"):
+            a[k] += f[k]
+    for a in apps.values():
+        a["cpu"] = round(a["cpu"], 1)
+    for i in sample["interfaces"]:
+        i["down"] = round(i["drx"] / elapsed)
+        i["isUp"] = bool(i.get("isUp", i.get("up", True)))
+        i["up"] = round(i["dtx"] / elapsed)
+    return apps
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS readings(t INTEGER PRIMARY KEY,elapsed REAL,rx INTEGER,tx INTEGER,cpu REAL,ram INTEGER,peers INTEGER);
+CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,first INTEGER,last INTEGER,app TEXT,name TEXT,pid INTEGER,proto TEXT,local TEXT,lport INTEGER,remote TEXT,rport INTEGER,interface TEXT,state TEXT,scope TEXT,rx INTEGER,tx INTEGER,rtt REAL);
+CREATE INDEX IF NOT EXISTS clast ON connections(last);
+CREATE INDEX IF NOT EXISTS cfirst ON connections(first);
+CREATE INDEX IF NOT EXISTS capp ON connections(app,last);
+CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,first INTEGER,last INTEGER,app TEXT,name TEXT,pid INTEGER,ppid INTEGER,cpu REAL,rss INTEGER);
+CREATE INDEX IF NOT EXISTS tlast ON tasks(last);
+CREATE INDEX IF NOT EXISTS tfirst ON tasks(first);
+CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY,t INTEGER,kind TEXT,app TEXT,title TEXT,body TEXT,level TEXT,reviewed INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS ntime ON notes(t);
+CREATE INDEX IF NOT EXISTS nkey ON notes(kind,app,t);
+CREATE TABLE IF NOT EXISTS activity(t INTEGER NOT NULL, app TEXT NOT NULL, rx INTEGER NOT NULL, tx INTEGER NOT NULL, PRIMARY KEY(t,app));
+CREATE INDEX IF NOT EXISTS a_time ON activity(app,t);
+CREATE TABLE IF NOT EXISTS prefs(key TEXT PRIMARY KEY,val INTEGER);
+"""
+
+
+class Engine:
+    def __init__(self, folder, collector=None):
+        self.base = Path(folder)
+        self.base.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(self.base, 0o700)
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(
+            self.base / "history.sqlite", check_same_thread=False, timeout=3
+        )
+        os.chmod(self.base / "history.sqlite", 0o600)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(
+            "PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE; PRAGMA temp_store=MEMORY; PRAGMA synchronous=NORMAL;"
+            + SCHEMA
+            + insights.SCHEMA
+            + browserlink.SCHEMA
+            + transport.SCHEMA
+        )
+        retention = self.val("SELECT val FROM prefs WHERE key='retention'")
+        self.retention = retention if retention in (3600, 86400, WEEK) else WEEK
+        self.thresholds = insights.load_setting(
+            self, "rules", insights.DEFAULTS, insights.validate_rules
+        )
+        self.preferences = insights.load_setting(
+            self, "preferences", insights.EMPTY_PREFS, insights.validate_prefs
+        )
+        self.identity_slots = threading.BoundedSemaphore(2)
+        self.collector = collector
+        self._collector_factory = type(collector) if collector is not None else None
+        self.live = True
+        self.active = threading.Event()
+        self.done = threading.Event()
+        self.tick = 0
+        self.epoch = 0
+        self.start = now()
+        self.error = ""
+        self.reset()
+        self.browser = browserlink.Link(self.base)
+        self.browser.enabled = self.val("SELECT val FROM prefs WHERE key='brave'") == 1
+        self.clean(self.start)
+        self.browser.start()
+
+    def rows(self, q, args=()):
+        return [dict(r) for r in self.db.execute(q, args)]
+
+    def val(self, q, args=()):
+        row = self.db.execute(q, args).fetchone()
+        return row[0] if row else None
+
+    def reset(self):
+        self.coverage_cache = ()
+        self.current = None
+        self.apps = {}
+        self.opened = {}
+        self.tasks = {}
+        self.first = True
+        self.last_write = 0
+        self.last_prune = 0
+        self.high = {}
+        self.baselines = {}
+        self.health = insights.SessionHealth()
+        self.targets = collections.defaultdict(dict)
+        self.listeners = set()
+        self.observed = set()
+        self.previous = None
+        self.network_ready = False
+        self.physical_ready = False
+        self.flushed_tick = -1
+        classify.cache_clear()
+
+    def _expire_memory(self, cutoff):
+        if self.current is not None and self.current["ts"] < cutoff:
+            self.reset()
+            return
+        # A long-running connection may straddle the retention cutoff.
+        # Preserve its latest observation but never keep its old byte totals.
+        # Restart process peaks from the most recent measured values.
+        by_pid = {keyproc(p): p for p in (self.current or {}).get("processes", [])}
+        live_flows = {keyflow(f): f for f in (self.current or {}).get("flows", [])}
+        for records in (self.opened, self.tasks):
+            for k, record in list(records.items()):
+                if record[2] < cutoff:
+                    del records[k]
+                elif record[1] < cutoff:
+                    record[1] = record[2]
+                    if records is self.opened:
+                        record[14] = record[15] = 0
+                        if k in live_flows:
+                            live_flows[k].update(since=record[1], seenRx=0, seenTx=0)
+                    else:
+                        current = by_pid.get(k, {})
+                        record[7] = current.get("cpu", 0)
+                        record[8] = current.get("rss", 0)
+        self.high = {k: max(v, cutoff) for k, v in self.high.items()}
+
+    def clean(self, t):
+        cutoff = t - self.retention
+        self._expire_memory(cutoff)
+        classify.cache_clear()
+        with self.db:
+            for table, col, limit in [
+                ("connections", "last", 200000),
+                ("tasks", "last", 100000),
+                ("activity", "t", 250000),
+                ("readings", "t", 210000),
+                ("notes", "t", 10000),
+            ]:
+                self.db.execute(
+                    "DELETE FROM " + table + " WHERE " + col + " < ?", (cutoff,)
+                )
+                # Closed sessions spanning the cutoff retain only their last
+                # in-window observation. Earlier totals cannot be apportioned.
+                if table == "connections":
+                    self.db.execute(
+                        "UPDATE connections SET first=last,rx=0,tx=0 WHERE first<?",
+                        (cutoff,),
+                    )
+                elif table == "tasks":
+                    self.db.execute(
+                        "UPDATE tasks SET first=last,cpu=0,rss=0 WHERE first<?",
+                        (cutoff,),
+                    )
+                if self.val("SELECT COUNT(*) FROM " + table) > limit:
+                    self.db.execute(
+                        "DELETE FROM "
+                        + table
+                        + " WHERE rowid IN (SELECT rowid FROM "
+                        + table
+                        + " ORDER BY "
+                        + col
+                        + " DESC LIMIT -1 OFFSET ?)",
+                        (limit,),
+                    )
+                    if table == "connections":
+                        # Never claim complete detail after associated endpoint
+                        # identities have been evicted by the session cap.
+                        cutoff_detail = (
+                            self.val("SELECT MIN(last) FROM connections") + 1
+                        )
+                        insights.prune(self, cutoff_detail)
+                    elif table == "readings":
+                        self.coverage_cache = ()
+            insights.prune(self, cutoff)
+            self.browser.prune(self.db, cutoff)
+            transport.cleanup(self,cutoff)
+        self.last_prune = t
+
+    def alert(self, t, kind, app, title, body, level="Review", cool=3600):
+        if not self.thresholds.get(kind, {}).get("enabled", True):
+            return
+        if self.db.execute(
+            "SELECT 1 FROM notes WHERE kind=? AND app=? AND t BETWEEN ? AND ? LIMIT 1",
+            (kind, app, t - cool, t),
+        ).fetchone():
+            return
+        self.db.execute(
+            "INSERT INTO notes(t,kind,app,title,body,level) VALUES(?,?,?,?,?,?)",
+            (t, kind, app, title, body, level),
+        )
+
+    def rules(self, t, apps, flows, network_ok=True, rates_ok=True):
+        limits = self.thresholds
+        burst = limits["burst"]
+        public_up = collections.Counter()
+        exposed = set()
+        connected = set()
+        for f in flows if network_ok else ():
+            name = f["app"]
+            if f["listen"] and classify(f["local"]) != "Loopback" and f["lport"]:
+                k = (name, f["proto"], f["lport"])
+                exposed.add(k)
+                if self.network_ready and k not in self.listeners:
+                    self.alert(
+                        t,
+                        "listen",
+                        name,
+                        "New listening port",
+                        f"{f['proto']} port {f['lport']} opened on {f['local']}. A firewall may still limit access.",
+                        cool=600,
+                    )
+            if f["scope"] == "Internet":
+                public_up[name] += f["up"]
+                # A retained idle socket or TIME_WAIT row is not fresh
+                # contact. Count transfers and transitions into a connected
+                # state, without treating a pending SYN as a completed link.
+                established = f["state"] in ("ESTABLISHED", "CONNECTED")
+                transfer = f["drx"] or f["dtx"]
+                if established or transfer:
+                    connected.add(name)
+                if transfer:
+                    self.targets[name][f["remote"]] = t
+                elif established and self.network_ready and f.get("started", 1):
+                    prior = self.opened.get(keyflow(f))
+                    if prior is None or prior[12] not in ("ESTABLISHED", "CONNECTED"):
+                        self.targets[name][f["remote"]] = t
+        for name in connected - self.observed:
+            if (
+                self.network_ready
+                and not self.db.execute(
+                    """SELECT 1 FROM connections WHERE app=? AND scope='Internet'
+                    AND last BETWEEN ? AND ? AND
+                    (state IN ('ESTABLISHED','CONNECTED') OR rx>0 OR tx>0) LIMIT 1""",
+                    (name, t - self.retention, t),
+                ).fetchone()
+            ):
+                self.alert(
+                    t,
+                    "first",
+                    name,
+                    "New app online",
+                    "First public IP connection observed for this app in retained history.",
+                    "Info",
+                    86400,
+                )
+        # Losing sight of sockets is not evidence that they closed.
+        # Re-establish a clean baseline after a failed poll.
+        self.network_ready = network_ok
+        self.listeners = exposed
+        self.observed = connected
+        if not network_ok:
+            self.targets.clear()
+        for name, dests in list(self.targets.items()):
+            self.targets[name] = {a: s for a, s in dests.items() if s > t - 60}
+            n = len(self.targets[name])
+            if not n:
+                del self.targets[name]
+            elif n >= limits["spread"]["threshold"] and t - self.start >= 60:
+                self.alert(
+                    t,
+                    "spread",
+                    name,
+                    "Many public destinations",
+                    f"{n} distinct public IPs in the last minute. Browsers and sync apps can do this normally.",
+                    cool=1800,
+                )
+        # Compare public-IP uploads with the same app's recent baseline.
+        # Exclude the current burst. Keep only this session in memory.
+        if not network_ok or not rates_ok:
+            self.baselines.clear()
+        self.baselines = {
+            name: samples for name, samples in self.baselines.items() if name in apps
+        }
+        sustained = set()
+        for name, a in apps.items():
+            if network_ok and rates_ok and (name in public_up or name in self.baselines):
+                samples = self.baselines.setdefault(name, collections.deque(maxlen=106))
+                rate = public_up[name]
+                while samples and samples[0][0] < t - 300:
+                    samples.popleft()
+                if rate >= 1024**2 and samples and t - samples[0][0] >= 180:
+                    past = [x for when, x in samples if when < t - 15]
+                    if len(past) >= 45:
+                        baseline = sum(past) / len(past)
+                        if burst["enabled"] and rate >= burst["threshold"] * baseline:
+                            k = ("burst", name)
+                            sustained.add(k)
+                            if t - self.high.setdefault(k, t) >= burst["seconds"]:
+                                self.alert(
+                                    t,
+                                    "burst",
+                                    name,
+                                    "Unusual upload for this app",
+                                    f"Public-IP uploads reached {rate / 1024**2:.1f} MiB/s. Recent average {baseline / 1024:.1f} KiB/s. Elevated for at least {burst['seconds']} seconds.",
+                                    cool=1800,
+                                )
+                samples.append((t, rate))
+            checks = (
+                (
+                    "cpu",
+                    a["cpu"],
+                    "Sustained CPU use",
+                    f"{a['cpu']:.0f}% of one core",
+                    "%",
+                ),
+                (
+                    "ram",
+                    a["rss"] / 1024**3,
+                    "High resident memory",
+                    f"{a['rss'] / 1024**3:.1f} GiB across {a['processes']} processes",
+                    " GiB",
+                ),
+                (
+                    "upload",
+                    a["up"] / 1024**2 if network_ok and rates_ok else 0,
+                    "Sustained outgoing traffic",
+                    f"{a['up'] / 1024**2:.1f} MiB/s",
+                    " MiB/s",
+                ),
+            )
+            for kind, value, title, reading, units in checks:
+                cfg = limits[kind]
+                delay = cfg["seconds"]
+                if cfg["enabled"] and value >= cfg["threshold"]:
+                    detail = f"{reading} now. At least {cfg['threshold']:g}{units} for {delay} seconds."
+                    if kind == "ram":
+                        detail += " Shared pages may overlap."
+                    if kind == "upload":
+                        detail += " Includes local sockets."
+                    k = (kind, name)
+                    sustained.add(k)
+                    if t - self.high.setdefault(k, t) >= delay:
+                        self.alert(t, kind, name, title, detail, cool=1800)
+        self.high = {k: v for k, v in self.high.items() if k in sustained}
+
+    def ingest(self, s):
+        try:
+            self._ingest(s)
+        except Exception:
+            # A failed SQLite transaction rolls back disk changes, not the
+            # in-memory counters and alert timers. Do not let a later flush
+            # reintroduce data from the failed poll.
+            self.reset()
+            self.start = now()
+            raise
+
+    def _ingest(self, s):
+        t = int(s["ts"])
+        sources = s.setdefault("sources", {})
+        if self.previous == t or self.val("SELECT 1 FROM readings WHERE t=?", (t,)):
+            # A rapid relaunch can hit the same whole-second key. Replacing
+            # that tick would silently erase its socket deltas but keep its
+            # app-minute totals. Preserve the completed reading.
+            if self.previous is not None and self.previous > t:
+                self.flush()
+                self.reset()
+                self.start = t
+            return
+        if self.coverage_cache and t < self.coverage_cache[1]:
+            self.coverage_cache = ()
+        gap = sources.get("gap") or s["elapsed"] > 15 or (
+            self.previous is not None and (t - self.previous > 15 or t < self.previous)
+        )
+        if gap:
+            self.flush()
+            self.reset()
+            self.start = t
+            s["elapsed"] = 0.0
+        elif self.previous is not None and t - self.previous > PERIOD + 1:
+            # The rate may still be measurable, but a missed poll cannot
+            # count toward any rule requiring *sustained* observations.
+            self.high.clear()
+        s.setdefault("interfaces", [])
+        s.setdefault("warnings", [])
+        network_ok = sources.get(
+            "network",
+            not any("socket sample unavailable" in w.lower() for w in s["warnings"]),
+        )
+        process_ok = sources.get("processes", True)
+        physical = [i for i in s["interfaces"] if i["kind"] == "physical"]
+        has_physical = bool(physical) and sources.get("interfaces", True)
+        # Live collectors report delta availability independently of current
+        # source presence. A recovered cumulative counter needs two polls.
+        socket_rates = (
+            network_ok and process_ok and s["elapsed"] > 0
+            and sources.get("networkRates", True)
+            and (self.first or self.network_ready)
+        )
+        physical_rates = (
+            has_physical and s["elapsed"] > 0
+            and sources.get("physicalRates", True)
+            and (self.first or self.physical_ready)
+        )
+        if self.first and self.collector is not None:
+            physical_rates = socket_rates = False
+        sources.update(networkRates=socket_rates, physicalRates=physical_rates)
+        self.physical_ready = has_physical
+        if self.first or not socket_rates:
+            for row in s["flows"]:
+                row["drx"] = row["dtx"] = 0
+                if "dretrans" in row:
+                    row["dretrans"] = 0
+        if self.first or not physical_rates:
+            for row in s["interfaces"]:
+                if self.first or row["kind"] == "physical":
+                    row["drx"] = row["dtx"] = 0
+        apps = aggregate(s)
+        rx = sum(i["drx"] for i in physical)
+        tx = sum(i["dtx"] for i in physical)
+        if not physical:
+            s["warnings"].append("No physical en interface counters available.")
+        s["up"] = round(tx / max(0.1, s["elapsed"]))
+        s["down"] = round(rx / max(0.1, s["elapsed"]))
+        s["peers"] = sum(f["peer"] for f in s["flows"])
+        s["listeners"] = sum(f["listen"] for f in s["flows"])
+        s["online"] = sum(bool(a["connections"]) for a in apps.values())
+        self.health.update(s, apps, physical)
+        sysinfo = s["system"]
+        with self.db:
+            self.rules(t, apps, s["flows"], network_ok and process_ok, socket_rates)
+            # Sparse minute totals let a time filter split a long-lived socket.
+            totals = {}
+            for f in s["flows"]:
+                if f["drx"] or f["dtx"]:
+                    v = totals.setdefault(f["app"], [0, 0])
+                    v[0] += f["drx"]
+                    v[1] += f["dtx"]
+            self.db.executemany(
+                "INSERT INTO activity VALUES(?,?,?,?) ON CONFLICT(t,app) DO UPDATE SET rx=rx+excluded.rx,tx=tx+excluded.tx",
+                [(t - t % 60, name, rx0, tx0) for name, (rx0, tx0) in totals.items()],
+            )
+            self.db.execute(
+                "INSERT OR REPLACE INTO readings VALUES(?,?,?,?,?,?,?)",
+                (
+                    t,
+                    max(0.0, s["elapsed"]),
+                    rx,
+                    tx,
+                    sysinfo.get("cpu", 0),
+                    sysinfo.get("usedRam", 0),
+                    s["peers"],
+                ),
+            )
+            sessions = []
+            fresh = {} if network_ok and process_ok else self.opened.copy()
+            write = []
+            flush = t - self.last_write >= 15
+            for f in s["flows"]:
+                k = keyflow(f)
+                old = self.opened.get(k)
+                if not network_ok or not process_ok:
+                    f["since"] = old[1] if old else t
+                    f["seenRx"], f["seenTx"] = old[14:16] if old else (0, 0)
+                    continue
+                if old is None:
+                    old = [
+                        uuid.uuid4().hex[:16],
+                        t,
+                        t,
+                        f["app"],
+                        f["name"],
+                        f["pid"],
+                        f["proto"],
+                        f["local"],
+                        f["lport"],
+                        f["remote"],
+                        f["rport"],
+                        f["interface"],
+                        f["state"],
+                        f["scope"],
+                        0,
+                        0,
+                        0,
+                    ]
+                elif old[1] < t - self.retention:
+                    old[1] = t
+                    old[14] = old[15] = 0
+                old[2] = t
+                old[12] = f["state"]
+                old[14] += f["drx"]
+                old[15] += f["dtx"]
+                old[16] = f.get("rtt", 0)
+                f["since"] = old[1]
+                f["seenRx"], f["seenTx"] = old[14:16]
+                sessions.append(old)
+                fresh[k] = old
+                if flush or old[1] == t:
+                    write.append(old)
+            write.extend(v for k, v in self.opened.items() if k not in fresh)
+            self.write_flows(write)
+            insights.record(self, t, s["flows"], sessions, socket_rates, physical_rates)
+            if self.browser.enabled:
+                try:
+                    self.browser.record(self.db, t, s["flows"], socket_rates, s["elapsed"])
+                    if self.browser.signals:
+                        transport.observe(self,t,self.browser.drain_signals(t))
+                except (OSError, ValueError, sqlite3.Error):
+                    self.browser.error = "A browser sample was skipped."
+            self.opened = fresh
+            tasks = {} if process_ok else self.tasks.copy()
+            writes = []
+            for p in s["processes"]:
+                k = keyproc(p)
+                prev = self.tasks.get(k)
+                if prev is None:
+                    prev = [
+                        uuid.uuid4().hex[:16],
+                        t,
+                        t,
+                        p["app"],
+                        p["name"],
+                        p["pid"],
+                        p["ppid"],
+                        0,
+                        0,
+                    ]
+                elif prev[1] < t - self.retention:
+                    prev[1] = t
+                    prev[7] = prev[8] = 0
+                prev[2] = t
+                prev[7] = max(p["cpu"], prev[7])
+                prev[8] = max(p["rss"], prev[8])
+                tasks[k] = prev
+                if prev[1] == t or (flush and t // 60 != self.last_write // 60):
+                    writes.append(prev)
+            writes.extend(v for k, v in self.tasks.items() if k not in tasks)
+            self.write_tasks(writes)
+            self.tasks = tasks
+            if flush:
+                self.last_write = t
+        self.current = s
+        self.apps = apps
+        self.previous = t
+        self.tick += 1
+        self.first = False
+        if t - self.last_prune >= 60:
+            self.clean(t)
+
+    def write_flows(self, data):
+        self.db.executemany(
+            "INSERT INTO connections VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET first=excluded.first,last=excluded.last,state=excluded.state,rx=excluded.rx,tx=excluded.tx,rtt=excluded.rtt",
+            data,
+        )
+
+    def write_tasks(self, data):
+        self.db.executemany(
+            "INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET first=excluded.first,last=excluded.last,cpu=excluded.cpu,rss=excluded.rss",
+            data,
+        )
+
+    def flush(self):
+        if self.flushed_tick == self.tick:
+            return
+        self._expire_memory(now() - self.retention)
+        with self.db:
+            self.write_flows(self.opened.values())
+            self.write_tasks(self.tasks.values())
+        self.flushed_tick = self.tick
+
+    def _background_cleanup(self):
+        # A failed maintenance write must not terminate the worker. Keep
+        # last_prune unchanged so the next pass retries the retention policy.
+        t = now()
+        if t - self.last_prune >= 60:
+            try:
+                self.clean(t)
+            except (sqlite3.Error, OSError):
+                self.error = "Local history unavailable. Retrying cleanup."
+
+    def loop(self):
+        while not self.done.is_set():
+            began = time.monotonic()
+            # Snapshot the collector and generation atomically. A slow poll
+            # from an old session may finish after pause/clear/resume.
+            with self.lock:
+                if self.done.is_set():
+                    return
+                live = self.live
+                epoch = self.epoch
+                instance = self.collector
+            if live:
+                try:
+                    s = instance.sample()
+                    with self.lock:
+                        if self.live and epoch == self.epoch:
+                            self.ingest(s)
+                            self.error = ""
+                except Exception as e:
+                    with self.lock:
+                        if self.live and epoch == self.epoch:
+                            self.error = (
+                                "Sampling interrupted. "
+                                + type(e).__name__
+                                + " · retrying automatically."
+                            )
+                            self._background_cleanup()
+                finally:
+                    instance = s = None
+            else:
+                with self.lock:
+                    if self.done.is_set():
+                        return
+                    self._background_cleanup()
+            self.active.wait(
+                max(0.3, PERIOD - (time.monotonic() - began)) if live else 15
+            )
+            self.active.clear()
+
+    def trend(self, span, t):
+        step = max(3, span // 120)
+        return self.rows(
+            """
+            WITH buckets AS (
+              SELECT CAST(r.t/? AS INTEGER)*? AS t,
+                SUM(CASE WHEN i.t IS NULL THEN MIN(r.elapsed,15) ELSE 0 END) AS coverage,
+                SUM(CASE WHEN d.t IS NOT NULL THEN MIN(r.elapsed,15) ELSE 0 END) AS detailedCoverage,
+                SUM(CASE WHEN i.t IS NULL THEN r.rx ELSE 0 END) AS rx,
+                SUM(CASE WHEN i.t IS NULL THEN r.tx ELSE 0 END) AS tx,
+                ROUND(AVG(r.cpu),1) AS cpu, ROUND(AVG(r.peers)) AS peers
+              FROM readings r
+              LEFT JOIN interface_gaps i ON i.t=r.t
+              LEFT JOIN detail_ticks d ON d.t=r.t
+              WHERE r.t BETWEEN ? AND ? GROUP BY 1
+            )
+            SELECT *,ROUND(rx/NULLIF(coverage,0)) AS down,
+                     ROUND(tx/NULLIF(coverage,0)) AS up
+            FROM buckets ORDER BY t
+            """,
+            (step, step, t - span, t),
+        )
+
+    def query(self, q):
+        # Make the latest user-requested history match the live view, while
+        # keeping ordinary polling on the lower-write batching schedule.
+        self.flush()
+        span = bound(q.get("span", 3600), 60, self.retention)
+        t = now()
+        mode = q.get("view", "connections")
+        if mode == "totals":
+            where = "t BETWEEN ? AND ?"
+            args = [t - span, t]
+            if q.get("app"):
+                where += " AND app=?"
+                args.append(str(q["app"])[:256])
+            if q.get("search"):
+                where += " AND instr(lower(app),?)>0"
+                args.append(str(q["search"]).lower()[:150])
+            off = bound(q.get("offset", 0), 0, 250000)
+            total = self.val(
+                "SELECT COUNT(DISTINCT app) FROM activity WHERE " + where, args
+            )
+            results = self.rows(
+                "SELECT app, SUM(rx) AS rx,SUM(tx) AS tx,SUM(rx+tx) AS bytes, COUNT(*) AS minutes,MAX(t) AS last FROM activity WHERE "
+                + where
+                + " GROUP BY app ORDER BY bytes DESC,app LIMIT 150 OFFSET ?",
+                args + [off],
+            )
+            return dict(rows=results, total=total, offset=off, span=span)
+        table, cols, sort = {
+            "connections": (
+                "connections",
+                [
+                    "app",
+                    "name",
+                    "pid",
+                    "proto",
+                    "remote",
+                    "rport",
+                    "lport",
+                    "local",
+                    "interface",
+                    "state",
+                    "scope",
+                ],
+                "last DESC,first DESC",
+            ),
+            "processes": ("tasks", ["app", "name", "pid", "ppid"], "first DESC"),
+            "signals": ("notes", ["app", "title", "body", "level"], "t DESC,id DESC"),
+        }.get(
+            mode,
+            (
+                "connections",
+                [
+                    "app",
+                    "name",
+                    "pid",
+                    "proto",
+                    "remote",
+                    "rport",
+                    "local",
+                    "lport",
+                    "state",
+                ],
+                "last DESC",
+            ),
+        )
+        where = ("t" if mode == "signals" else "last") + " BETWEEN ? AND ?"
+        params = [t - span, t]
+        if q.get("app"):
+            where += " AND app=?"
+            params.append(str(q["app"])[:256])
+        if q.get("search"):
+            where += (
+                " AND ("
+                + " OR ".join("instr(lower(CAST(" + c + " AS TEXT)),?)>0" for c in cols)
+                + ")"
+            )
+            params += [str(q["search"]).lower()[:150]] * len(cols)
+        if mode == "signals" and q.get("onlyNew"):
+            where += " AND reviewed=0"
+        off = bound(q.get("offset", 0), 0, 200000)
+        total = self.val("SELECT COUNT(*) FROM " + table + " WHERE " + where, params)
+        results = self.rows(
+            "SELECT * FROM "
+            + table
+            + " WHERE "
+            + where
+            + " ORDER BY "
+            + sort
+            + " LIMIT 150 OFFSET ?",
+            params + [off],
+        )
+        # Guard the short interval between background prune passes.
+        for item in results:
+            if item.get("first", t) < t - self.retention:
+                item["first"] = item["last"]
+                if table == "connections":
+                    item["rx"] = item["tx"] = 0
+                else:
+                    item["cpu"] = item["rss"] = 0
+        return dict(rows=results, total=total, offset=off, span=span)
+
+    def inspect(self, q):
+        pid, started = int(q["pid"]), int(q["started"])
+
+        def present():
+            return (
+                self.live
+                and self.current is not None
+                and now() - self.current["ts"] <= 15
+                and any(
+                    p["pid"] == pid and p.get("started") == started
+                    for p in self.current["processes"]
+                )
+            )
+
+        if not self.identity_slots.acquire(blocking=False):
+            raise ValueError(
+                "Two process inspections are already running. Try again shortly."
+            )
+        try:
+            with self.lock:
+                if not present() or pid <= 0 or started <= 0:
+                    raise ValueError(
+                        "Select a running process from the latest live sample."
+                    )
+                epoch = self.epoch
+            from identity import inspect_process
+
+            result = inspect_process(pid, started)
+            with self.lock:
+                if epoch != self.epoch or not present():
+                    raise ValueError(
+                        "The process or monitoring session changed during inspection."
+                    )
+            return result
+        finally:
+            self.identity_slots.release()
+
+    def handle(self, q):
+        action = q["action"]
+        if action == "identity":
+            return self.inspect(q)
+        if action in ("pickTrace", "demoTrace"):
+            from trace import analyze
+
+            return analyze(
+                q["path"]
+                if action == "pickTrace"
+                else str(Path(__file__).resolve().with_name("Network-demo.pcapng"))
+            )
+        with self.lock:
+            t = now()
+            if t - self.last_prune >= 60 or (
+                self.current is not None and self.current["ts"] < t - self.retention
+            ):
+                self.clean(t)
+            if action == "siteTraffic":
+                return traffic.report(self, t, q)
+            if action == "transportOptions":
+                return transport.configure(self,q)
+            if action == "transportReport":
+                data=transport.report(self,t,q)
+                floor=t-data["span"]
+                data["link"]=self.browser.status()
+                data["sources"]=self.rows(
+                    """SELECT b.t,b.tick,b.ip,b.port,b.host,b.source,b.kind
+                       FROM browser_events b JOIN detail_ticks d ON d.t=b.tick
+                       WHERE b.tick BETWEEN ? AND ? AND b.t BETWEEN ? AND ?
+                       ORDER BY b.tick DESC,b.t DESC LIMIT 100""",
+                    (floor,t,floor,t)
+                ) if self.browser.enabled else []
+                return data
+            if action == "eventDetail":
+                self.flush()
+                return casefile.describe(self, t, q)
+            if action == "braveLink":
+                return self.browser.configure(self, q.get("enabled"))
+            if action == "investigate":
+                return insights.investigate(self, q, t)
+            if action in ("rules", "preferences"):
+                return insights.configure(self, q)
+            if action == "history":
+                return self.query(q)
+            if action == "triage":
+                return triage.queue(self, t, q)
+            if action == "ackGroup":
+                return triage.acknowledge(self, t, q)
+            if action == "review":
+                with self.db:
+                    self.db.execute(
+                        "UPDATE notes SET reviewed=? WHERE id=?",
+                        (int(bool(q.get("value", True))), int(q["note"])),
+                    )
+                return True
+            if action == "pause":
+                self.browser.stop()
+                self.flush()
+                self.epoch += 1
+                self.live = False
+                self.collector = None
+                self.active.set()
+            elif action == "resume" and not self.live:
+                self.epoch += 1
+                self.start = now()
+                if self._collector_factory is not None:
+                    self.collector = self._collector_factory()
+                self.reset()
+                self.error = ""
+                self.live = True
+                self.browser.start()
+                self.active.set()
+            elif action == "clear":
+                self.browser.stop()
+                self.epoch += 1
+                self.live = False
+                self.collector = None
+                self.active.set()
+                self.reset()
+                self.error = ""
+                self.start = now()
+                with self.db:
+                    for table in (
+                        "readings",
+                        "connections",
+                        "tasks",
+                        "notes",
+                        "activity",
+                        "socket_delta",
+                        "detail_ticks",
+                        "interface_gaps",
+                        "browser_events",
+                    ):
+                        self.db.execute("DELETE FROM " + table)
+                    transport.erase(self)
+                    self.db.execute("DELETE FROM settings WHERE key='preferences'")
+                self.preferences = {"pins": [], "saved": []}
+                self.db.execute("VACUUM")
+            elif action == "retention":
+                r = int(q["seconds"])
+                if r not in (3600, 86400, WEEK):
+                    raise ValueError("Unknown retention period")
+                if r > self.retention:
+                    # Lengthening a policy must not resurrect stale rows.
+                    self.clean(now())
+                self.retention = r
+                self.coverage_cache = ()
+                with self.db:
+                    self.db.execute(
+                        "INSERT OR REPLACE INTO prefs VALUES('retention',?)", (r,)
+                    )
+                self.flushed_tick = -1
+                self.flush()
+                self.clean(now())
+            elif action not in ("snapshot", "resume"):
+                raise ValueError("Unsupported request")
+            t = now()
+            span = bound(q.get("span", 300), 60, self.retention)
+            if self.live and self.current and t - self.current["ts"] > 12:
+                self.error = "Sampling delayed. Showing the last successful reading."
+            dbsize = (self.base / "history.sqlite").stat().st_size
+            return dict(
+                live=self.live,
+                error=self.error,
+                tick=self.tick,
+                now=t,
+                start=self.start,
+                interval=PERIOD,
+                retention=self.retention,
+                sample=self.current,
+                apps=list(self.apps.values()),
+                preferences=self.preferences,
+                triage=triage.queue(self, t),
+                brave=self.browser.status(),
+                series=self.trend(span, t),
+                span=span,
+                signals=self.rows(
+                    "SELECT * FROM notes WHERE t BETWEEN ? AND ? ORDER BY reviewed ASC,t DESC,id DESC LIMIT 10",
+                    (t - self.retention, t),
+                ),
+                new=self.val(
+                    "SELECT COUNT(*) FROM notes WHERE reviewed=0 AND t BETWEEN ? AND ?",
+                    (t - self.retention, t),
+                ),
+                size=dbsize,
+                first=self.val(
+                    "SELECT MIN(t) FROM readings WHERE t BETWEEN ? AND ?", (t - self.retention, t)
+                ),
+                tools={
+                    "wireshark": Path(
+                        "/Applications/Wireshark.app/Contents/MacOS/tshark"
+                    ).is_file(),
+                    "zeek": (Path.home() / ".local/opt/zeek-9.0.2/bin/zeek").is_file(),
+                },
+            )
+
+    def stop(self):
+        self.done.set()
+        self.active.set()
+        with self.lock:
+            self.browser.stop()
+            self.live = False
+            self.epoch += 1
+            try:
+                self.flush()
+            finally:
+                self.collector = None
+                self.reset()
+                self.db.close()
+
+
+def main():
+    from collector import Collector
+
+    engine = Engine(BASE, Collector())
+    thread = threading.Thread(target=engine.loop, daemon=True)
+    thread.start()
+    out = threading.Lock()
+
+    def respond(q):
+        try:
+            resp = dict(id=q["id"], ok=True, data=engine.handle(q))
+            raw = json.dumps(
+                resp, allow_nan=False, ensure_ascii=True, separators=(",", ":")
+            )
+        except Exception as e:
+            raw = json.dumps(dict(id=q.get("id"), ok=False, error=str(e)[:350]))
+        with out:
+            print(raw, flush=True)
+
+    try:
+        for line in sys.stdin:
+            try:
+                q = json.loads(line)
+            except ValueError:
+                continue
+            if q.get("action") == "quit":
+                break
+            if q.get("action") in ("pickTrace", "demoTrace", "identity"):
+                threading.Thread(target=respond, args=(q,), daemon=True).start()
+            else:
+                respond(q)
+    finally:
+        engine.stop()
+
+
+if __name__ == "__main__":
+    try:
+        with exclusive_session(BASE):
+            main()
+    except SessionInUse:
+        print(json.dumps(dict(
+            id=0, ok=False, code="already_running",
+            error="Sillage is already monitoring this history folder. Close the other copy before starting a new session.",
+        )), flush=True)
+        sys.exit(73)

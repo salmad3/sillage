@@ -1,0 +1,625 @@
+"""Sillage engine checks. All synthetic unless MAC_ENGINE_SMOKE=1."""
+
+import copy
+import json
+import os
+import sqlite3
+import stat
+import sys
+import tempfile
+import time
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
+import engine
+
+CLOCK = 1800000000
+
+
+def process(app="Example", pid=17, started=CLOCK - 10, cpu=1.0, rss=1024):
+    return dict(app=app, name=app, pid=pid, ppid=1, started=started, cpu=cpu, rss=rss)
+
+
+def flow(
+    app="Example",
+    pid=17,
+    ip="8.8.8.8",
+    port=443,
+    delta=300,
+    listen=False,
+    local="192.0.2.100",
+):
+    return dict(
+        app=app,
+        name=app,
+        pid=pid,
+        proto="TCP",
+        local=local,
+        lport=port if listen else 23004,
+        remote="*" if listen else ip,
+        rport=0 if listen else port,
+        family=4,
+        interface="en0",
+        state="LISTEN" if listen else "ESTABLISHED",
+        rx=2000,
+        tx=6000,
+        drx=300,
+        dtx=delta,
+        rtt=20.1,
+        retrans=0,
+    )
+
+
+def sample(t, processes=None, flows=None, warnings=None):
+    links = [
+        dict(name=name, kind=k, up=True, drx=down, dtx=up, rx=200000, tx=100000)
+        for name, k, down, up in [
+            ("en0", "physical", 3000, 1500),
+            ("en4", "physical", 300, 150),
+            ("lo0", "loopback", 4500, 4500),
+            ("utun1", "tunnel", 3000, 1500),
+        ]
+    ]
+    return dict(
+        ts=float(t),
+        elapsed=3.0,
+        interfaces=links,
+        processes=copy.deepcopy(processes if processes is not None else [process()]),
+        flows=copy.deepcopy(flows if flows is not None else [flow()]),
+        warnings=warnings or [],
+        system=dict(cpu=18.0, usedRam=1024, ram=4096, cores=8),
+    )
+
+
+class EngineTest(unittest.TestCase):
+    def setUp(self):
+        self.t = CLOCK
+        self.tmp = tempfile.TemporaryDirectory(prefix="scope-synthetic-")
+        self.addCleanup(self.tmp.cleanup)
+        self.clock = patch.object(engine, "now", lambda: self.t)
+        self.clock.start()
+        self.addCleanup(self.clock.stop)
+        self.e = engine.Engine(self.tmp.name)
+        self.addCleanup(lambda: self.e.stop())
+
+    def put(self, offset, **kwargs):
+        self.t = CLOCK + offset
+        s = sample(self.t, **kwargs)
+        self.e.ingest(s)
+        return s
+
+    def act(self, action, **kwargs):
+        return self.e.handle(dict(action=action, **kwargs))
+
+    def history(self, view="connections", **kwargs):
+        return self.act("history", view=view, **kwargs)
+
+    def test_app_time_totals_and_burst(self):
+        for second in range(0, 181, 3):
+            self.put(second, flows=[flow(delta=300)])
+        for second in range(183, 195, 3):
+            self.put(second, flows=[flow(delta=6 * 1024**2)])
+        totals = self.history("totals", app="Example")
+        self.assertEqual(totals["total"], 1)
+        self.assertEqual(totals["rows"][0]["tx"], 60 * 300 + 4 * 6 * 1024**2)
+        self.assertEqual(
+            self.history("totals", span=60)["rows"][0]["tx"], 300 + 4 * 6 * 1024**2
+        )
+        self.assertEqual(self.history("signals")["rows"][0]["kind"], "burst")
+        self.act("clear")
+        self.assertEqual(self.history("totals")["total"], 0)
+        self.assertFalse(self.e.baselines)
+
+    def test_public_baseline_ignores_local_bursts(self):
+        for second in range(0, 225, 3):
+            self.put(
+                second,
+                flows=[
+                    flow(ip="127.0.0.1", delta=300 if second < 180 else 6 * 1024**2)
+                ],
+            )
+        self.assertEqual(self.history("signals")["total"], 0)
+
+    def test_session_lock_rejects_a_second_writer_and_releases(self):
+        with engine.exclusive_session(self.e.base):
+            with self.assertRaises(BlockingIOError):
+                with engine.exclusive_session(self.e.base):
+                    self.fail("second sampler acquired the active lock")
+        with engine.exclusive_session(self.e.base):
+            pass
+
+    def test_duplicate_second_keeps_consistent_totals(self):
+        self.put(0)
+        self.put(3)
+        self.put(3, flows=[flow(delta=600000)])
+        self.assertEqual(self.history("totals")["rows"][0]["tx"], 300)
+        self.assertEqual(self.history()["rows"][0]["tx"], 300)
+        self.assertEqual(self.act("investigate", app="Example")["totals"]["tx"], 300)
+        self.act("pause")
+        self.act("resume")
+        self.put(3)
+        self.assertEqual(self.act("investigate", app="Example")["totals"]["tx"], 300)
+
+    def test_source_loss_and_recovery_not_reported_as_idle(self):
+        self.put(0)
+        self.put(3)
+        self.t = CLOCK + 6
+        partial = sample(self.t, flows=[flow(delta=999999999)])
+        partial["sources"] = dict(network=False, processes=True, interfaces=True)
+        self.e.ingest(partial)
+        self.assertFalse(partial["sources"]["networkRates"])
+        self.assertEqual(partial["flows"][0]["dtx"], 0)
+        self.assertTrue(partial["sources"]["physicalRates"])
+        recovered = self.put(9)
+        self.assertFalse(recovered["sources"]["networkRates"])
+        self.assertEqual(recovered["flows"][0]["dtx"], 0)
+        self.t = CLOCK + 12
+        without_links = sample(self.t)
+        without_links["interfaces"] = []
+        self.e.ingest(without_links)
+        self.assertTrue(without_links["sources"]["networkRates"])
+        self.assertFalse(without_links["sources"]["physicalRates"])
+        restored_links = self.put(15)
+        self.assertFalse(restored_links["sources"]["physicalRates"])
+        self.assertTrue(self.put(18)["sources"]["physicalRates"])
+        trend = self.act("snapshot")["series"]
+        self.assertEqual([b["coverage"] for b in trend], [3, 3, 3, 3, 0, 0, 3])
+        self.assertEqual([b["detailedCoverage"] for b in trend], [3, 3, 0, 0, 3, 3, 3])
+        self.assertIsNone(trend[-2]["up"])
+        self.assertEqual(self.history("totals")["rows"][0]["tx"], 1200)
+        self.assertEqual(self.history()["rows"][0]["tx"], 1200)
+        self.assertEqual(self.act("investigate", app="Example")["totals"]["tx"], 1200)
+        self.act("clear")
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM interface_gaps"), 0)
+
+    def test_short_poll_dropout_breaks_sustained_observation(self):
+        high = [flow(delta=18 * 1024**2)]
+        self.put(0)
+        self.put(3, flows=high)
+        self.put(9, flows=high)
+        self.put(12, flows=high)
+        self.assertEqual(self.history("signals")["total"], 0)
+        self.put(15, flows=high)
+        self.assertEqual(self.history("signals")["rows"][0]["kind"], "upload")
+
+    def test_spread_requires_fresh_contact_and_not_just_idle_sockets(self):
+        self.act("rules", rules={"spread": {"threshold": 2}})
+        idle = [dict(flow(ip=ip), dtx=0, drx=0) for ip in ("8.8.8.8", "9.9.9.9")]
+        for t in range(0, 67, 3):
+            self.put(t, flows=idle)
+        self.assertEqual(self.history("signals")["total"], 0)
+        self.put(69, flows=[dict(f, state="TIME_WAIT") for f in idle])
+        self.assertEqual(self.history("signals")["total"], 0)
+        self.put(72, flows=[dict(f, drx=5) for f in idle])
+        self.assertEqual(self.history("signals")["rows"][0]["kind"], "spread")
+
+    def test_pending_handshake_alone_is_not_a_first_connection(self):
+        self.put(0, flows=[])
+        pending = dict(flow(), state="SYN_SENT", drx=0, dtx=0)
+        self.put(3, flows=[pending])
+        self.assertEqual(self.history("signals")["total"], 0)
+        self.put(6, flows=[dict(pending, state="ESTABLISHED")])
+        self.assertEqual(self.history("signals")["rows"][0]["kind"], "first")
+
+    def test_first_then_burst_needs_independent_signal_to_be_urgent(self):
+        self.put(0, flows=[])
+        for t in range(3, 183, 3):
+            self.put(t, flows=[flow(delta=3 * 256 * 1024)])
+        # 1 MiB/s meets the absolute floor, but not 8x baseline.
+        for t in range(183, 195, 3):
+            self.put(t, flows=[flow(delta=3 * 1024**2)])
+        self.assertEqual(self.act("triage")["counts"]["info"], 1)
+        for t in range(195, 207, 3):
+            self.put(t, flows=[flow(delta=9 * 1024**2)])
+        (group,) = self.act("triage")["groups"]
+        self.assertEqual(group["kinds"], ["first", "burst"])
+        self.assertEqual(group["level"], "review")
+        self.assertEqual(group["last"] - group["first"], 201)
+        self.put(207, flows=[flow(), flow(listen=True, local="*", port=6200)])
+        (group,) = self.act("triage")["groups"]
+        self.assertEqual(group["kinds"], ["first", "burst", "listen"])
+        self.assertEqual(group["level"], "urgent")
+
+    def test_failed_background_prune_retries(self):
+        self.e.last_prune = CLOCK - 60
+        with patch.object(self.e, "clean", side_effect=sqlite3.OperationalError("busy")):
+            self.e._background_cleanup()
+        self.assertIn("Retrying", self.e.error)
+        self.assertEqual(self.e.last_prune, CLOCK - 60)
+        self.e._background_cleanup()
+        self.assertEqual(self.e.last_prune, CLOCK)
+
+    def test_clock_rollback_hides_future_samples_signals_and_deltas(self):
+        self.put(0, flows=[])
+        self.put(6)
+        self.assertEqual(self.history("signals")["total"], 1)
+        self.t = CLOCK + 3
+        self.assertTrue(all(r["t"] <= self.t for r in self.act("snapshot")["series"]))
+        self.assertEqual(self.history()["total"], 0)
+        self.assertEqual(self.history("signals")["total"], 0)
+        self.assertEqual(self.act("snapshot")["new"], 0)
+        resumed = self.put(3)
+        self.assertFalse(resumed["sources"]["physicalRates"])
+        self.assertFalse(resumed["sources"]["networkRates"])
+        self.assertEqual(resumed["elapsed"], 0)
+        self.assertEqual(self.act("snapshot")["series"][-1]["coverage"], 0)
+
+    def test_failed_write_cannot_leak_bytes_through_later_flush(self):
+        self.put(0)
+        self.e.db.execute(
+            """CREATE TEMP TRIGGER reject BEFORE INSERT ON socket_delta
+               BEGIN SELECT RAISE(ABORT, 'simulated storage failure'); END"""
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.put(3, flows=[flow(delta=3000)])
+        self.e.db.execute("DROP TRIGGER reject")
+        self.assertEqual(self.history()["rows"][0]["tx"], 0)
+        self.assertEqual(self.history("totals")["total"], 0)
+        self.assertEqual(self.put(6)["flows"][0]["seenTx"], 0)
+        self.assertEqual(self.put(9)["flows"][0]["seenTx"], 300)
+        self.assertEqual(self.act("investigate", app="Example")["totals"]["tx"], 300)
+
+    def test_classification(self):
+        for addr, kind in [
+            ("*", "Any"),
+            ("::", "Any"),
+            ("127.0.0.1", "Loopback"),
+            ("::ffff:127.0.0.1", "Loopback"),
+            ("fe80::1%en0", "Link-local"),
+            ("10.0.0.5", "Private"),
+            ("224.0.0.251", "Multicast"),
+            ("8.8.8.8", "Internet"),
+            ("not-a-host", "Unknown"),
+        ]:
+            self.assertEqual(engine.classify(addr), kind)
+
+    def test_aggregation_rates_and_lifecycle(self):
+        first = self.put(0)
+        self.assertEqual(
+            (first["down"], first["up"], first["flows"][0]["seenTx"]), (0, 0, 0)
+        )
+        next_sample = self.put(
+            3, processes=[process(), process(pid=18, cpu=23.0, rss=512)]
+        )
+        self.assertEqual((next_sample["down"], next_sample["up"]), (1100, 550))
+        self.assertEqual(next_sample["flows"][0]["seenTx"], 300)
+        self.assertEqual(next_sample["peers"], 1)
+        (app,) = self.act("snapshot")["apps"]
+        self.assertEqual(
+            (app["cpu"], app["rss"], app["processes"], app["up"]), (24.0, 1536, 2, 100)
+        )
+        self.put(6, processes=[process(cpu=50.0, rss=3000)], flows=[flow(delta=600)])
+        self.put(9, processes=[], flows=[])
+        (conn,) = self.history()["rows"]
+        self.assertEqual(
+            (conn["first"], conn["last"], conn["rx"], conn["tx"]),
+            (CLOCK, CLOCK + 6, 600, 900),
+        )
+        (proc,) = self.history("processes", search="17")["rows"]
+        self.assertEqual(
+            (proc["first"], proc["last"], proc["rss"], proc["cpu"]),
+            (CLOCK, CLOCK + 6, 3000, 50.0),
+        )
+        self.put(12, processes=[process(started=CLOCK + 10)])
+        self.assertEqual(self.history()["total"], 2)
+        self.assertEqual(self.history("processes")["total"], 3)
+        self.assertEqual(self.history(app="Other")["total"], 0)
+        self.assertEqual(self.history(search="8.8.8.8")["total"], 2)
+        self.assertEqual(self.history(search="' OR 1=1 --")["total"], 0)
+        self.assertEqual(self.history("processes", search="eXaMpLe")["total"], 3)
+        self.assertEqual(sum(x["rx"] for x in self.act("snapshot")["series"]), 4 * 3300)
+        self.assertEqual(sum(x["tx"] for x in self.act("snapshot")["series"]), 4 * 1650)
+
+    def test_new_network_signals_and_review(self):
+        baseline = [flow(listen=True, port=8050, local="*")]
+        self.put(0, flows=baseline)
+        self.assertEqual(self.history("signals")["total"], 0)
+        self.put(3, flows=baseline + [flow(listen=True, port=7100, local="127.0.0.1")])
+        self.assertEqual(self.history("signals")["total"], 0)
+        self.put(6, flows=baseline + [flow(listen=True, port=9000, local="*"), flow()])
+        notes = self.history("signals")["rows"]
+        self.assertEqual({n["kind"] for n in notes}, {"first", "listen"})
+        self.assertEqual(self.act("snapshot")["new"], 2)
+        listen = next(row for row in notes if row["kind"] == "listen")
+        self.assertIn("9000", listen["body"])
+        self.act("review", note=listen["id"])
+        self.assertEqual(self.history("signals", onlyNew=True)["total"], 1)
+        self.act("review", note=listen["id"], value=False)
+        self.assertEqual(self.act("snapshot")["new"], 2)
+        self.put(9, flows=[])
+        self.put(12, flows=baseline + [flow()])
+        self.assertEqual(self.history("signals")["total"], 2)
+
+    def test_sustained_signals_and_cooldown(self):
+        process_high = process(cpu=96.0, rss=3 * 1024**3)
+
+        def traffic(t):
+            return self.put(
+                t,
+                processes=[process_high],
+                flows=[flow(ip="8.8.8." + str(i)) for i in range(1, 42)]
+                + [flow(ip="9.9.9.9", delta=18 * 1024**2)],
+            )
+
+        for t in range(0, 9, 3):
+            traffic(t)
+        self.assertEqual(self.history("signals")["total"], 0)
+        traffic(9)
+        self.assertEqual(self.history("signals")["rows"][0]["kind"], "upload")
+        for t in range(12, 46, 3):
+            traffic(t)
+        self.assertEqual(
+            {n["kind"] for n in self.history("signals")["rows"]}, {"cpu", "upload"}
+        )
+        for t in range(48, 100, 3):
+            traffic(t)
+        rows = self.history("signals")["rows"]
+        self.assertEqual({n["kind"] for n in rows}, {"cpu", "upload", "ram", "spread"})
+        self.assertEqual(len(rows), 4)
+
+    def test_gaps_do_not_count_as_sustained_activity(self):
+        for offset in [
+            0,
+            3,
+            6,
+            9,
+            12,
+            15,
+            18,
+            21,
+            24,
+            27,
+            30,
+            33,
+            36,
+            60,
+            63,
+            66,
+            69,
+            72,
+        ]:
+            s = self.put(offset, processes=[process(cpu=87.0)])
+            if offset == 60:
+                self.assertEqual(s["up"], 0)
+        self.assertEqual(self.history("signals")["total"], 0)
+        self.assertEqual(self.history()["total"], 2)
+        self.assertEqual(self.history("processes")["total"], 2)
+
+    def test_retention_persistence_and_clear(self):
+        db = Path(self.tmp.name) / "history.sqlite"
+        self.assertEqual(stat.S_IMODE(db.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(db.parent.stat().st_mode), 0o700)
+        self.put(0, flows=[])
+        self.put(3)
+        self.put(6, flows=[], processes=[])
+        self.put(
+            4000,
+            flows=[flow(app="Recent", pid=99)],
+            processes=[process(app="Recent", pid=99)],
+        )
+        self.assertEqual(self.history(span=engine.WEEK)["total"], 2)
+        self.assertEqual(self.history(span=60)["total"], 1)
+        self.assertEqual(self.history("signals", span=engine.WEEK)["total"], 1)
+        for secs in [0, -1, 60, engine.WEEK + 1]:
+            with self.assertRaises(ValueError):
+                self.act("retention", seconds=secs)
+        self.act("retention", seconds=3600)
+        self.assertEqual(self.history(span=engine.WEEK)["total"], 1)
+        self.assertEqual(self.history("signals", span=engine.WEEK)["total"], 0)
+        self.assertEqual(self.history("processes", span=engine.WEEK)["total"], 1)
+        self.assertEqual(self.act("snapshot")["first"], self.t)
+        self.e.stop()
+        self.e = engine.Engine(self.tmp.name)
+        self.assertEqual(self.e.retention, 3600)
+        self.assertEqual(self.history()["total"], 1)
+        self.act("pause")
+        self.assertFalse(self.e.live)
+        self.assertTrue(self.act("resume")["live"])
+        self.put(4003)
+        clean = self.act("clear")
+        self.assertFalse(clean["live"])
+        self.assertIsNone(clean["sample"])
+        self.assertFalse(clean["signals"])
+        self.assertFalse(clean["series"])
+        for table in ("tasks", "readings", "connections", "notes"):
+            self.assertEqual(self.e.val("SELECT COUNT(*) FROM " + table), 0)
+
+    def test_seven_day_expiry(self):
+        self.put(0, flows=[])
+        self.put(3)
+        self.put(6, flows=[], processes=[])
+        self.put(engine.WEEK + 12, flows=[], processes=[])
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM readings"), 1)
+        for table in ("tasks", "connections", "notes"):
+            self.assertEqual(self.e.val("SELECT COUNT(*) FROM " + table), 0)
+
+    def test_history_paging(self):
+        self.put(0, flows=[flow(ip="8.8.8." + str(i)) for i in range(1, 181)])
+        page1 = self.history()
+        page2 = self.history(offset=150)
+        self.assertEqual(
+            (page1["total"], len(page1["rows"]), len(page2["rows"])), (180, 150, 30)
+        )
+        self.assertEqual(len({r["id"] for r in page1["rows"] + page2["rows"]}), 180)
+
+    def test_listener_failure_recovery(self):
+        baseline = [flow(listen=True, port=8080, local="*")]
+        self.put(0, flows=baseline)
+        self.put(
+            3,
+            flows=[],
+            warnings=[
+                "Socket sample unavailable. Per-app network counters are incomplete."
+            ],
+        )
+        self.put(6, flows=baseline)
+        self.assertEqual(self.history("signals")["total"], 0)
+        self.assertEqual(self.history()["total"], 1)
+        unavailable = sample(CLOCK + 9, flows=[])
+        unavailable["sources"] = {"network": False, "processes": True}
+        self.e.ingest(unavailable)
+        self.put(12, flows=baseline)
+        self.assertEqual(self.history("signals")["total"], 0)
+        self.put(15, flows=baseline + [flow(listen=True, port=8081, local="*")])
+        self.assertEqual(self.history("signals")["total"], 1)
+
+    def test_history_flush_and_interface_up_flag(self):
+        first = self.put(0)
+        self.assertIs(first["interfaces"][0]["isUp"], True)
+        self.assertEqual(first["interfaces"][0]["up"], 0)
+        engine.aggregate(first)
+        self.assertIs(first["interfaces"][0]["isUp"], True)
+        second = self.put(3, processes=[process(cpu=23, rss=5500)])
+        self.assertIs(second["interfaces"][0]["isUp"], True)
+        self.assertEqual(second["interfaces"][0]["up"], 500)
+        (c,) = self.history()["rows"]
+        (p,) = self.history("processes")["rows"]
+        self.assertEqual(
+            (c["last"], c["tx"], p["last"], p["cpu"], p["rss"]),
+            (self.t, 300, self.t, 23, 5500),
+        )
+
+    def test_retention_spanning_records(self):
+        self.put(0, processes=[process(cpu=90, rss=9999)])
+        self.put(3, processes=[process(cpu=15, rss=999)])
+        # Force the rollover without waiting an hour and without crossing
+        # the normal 15-second flush interval.
+        self.e.retention = 4
+        self.put(6, processes=[process(cpu=10, rss=1500)])
+        (p,) = self.e.rows("SELECT * FROM tasks")
+        (c,) = self.e.rows("SELECT * FROM connections")
+        self.assertEqual((p["first"], p["cpu"], p["rss"]), (self.t, 10, 1500))
+        self.assertEqual((c["first"], c["rx"], c["tx"]), (self.t, 300, 300))
+        self.put(9, processes=[process(cpu=35, rss=3300)])
+        self.assertEqual(self.history()["rows"][0]["tx"], 600)
+        self.assertEqual(self.history("processes")["rows"][0]["cpu"], 35)
+
+    def test_shorter_retention_during_pause(self):
+        self.put(0, processes=[process(cpu=90, rss=9999)])
+        self.put(3, processes=[process(cpu=15, rss=999)])
+        self.act("pause")
+        self.t = CLOCK + 3602
+        self.act("retention", seconds=3600)
+        s = self.act("snapshot")
+        self.assertTrue(s["sample"])
+        self.assertEqual(s["sample"]["flows"][0]["since"], CLOCK + 3)
+        self.assertEqual(s["sample"]["flows"][0]["seenTx"], 0)
+        (p,) = self.history("processes")["rows"]
+        self.assertEqual((p["first"], p["cpu"], p["rss"]), (CLOCK + 3, 15, 999))
+        self.t += 2
+        expired = self.act("snapshot")
+        self.assertFalse(expired["live"])
+        self.assertIsNone(expired["sample"])
+        self.assertEqual(expired["apps"], [])
+        self.assertEqual(self.history()["total"], 0)
+        self.assertEqual(self.history("processes")["total"], 0)
+
+    def test_resume_resets_rates_and_clear_drops_collector(self):
+        class FakeCollector:
+            pass
+
+        self.e.collector = initial = FakeCollector()
+        self.e._collector_factory = FakeCollector
+        self.put(0)
+        self.put(3)
+        self.act("pause")
+        self.assertIsNone(self.e.collector)
+        self.act("resume")
+        self.assertIsNot(initial, self.e.collector)
+        fresh = self.put(6)
+        self.assertEqual(
+            (
+                fresh["up"],
+                fresh["down"],
+                fresh["flows"][0]["seenRx"],
+                fresh["interfaces"][0]["up"],
+            ),
+            (0, 0, 0, 0),
+        )
+        self.assertIs(fresh["interfaces"][0]["isUp"], True)
+        self.assertEqual(self.put(9)["up"], 550)
+        self.act("clear")
+        self.assertIsNone(self.e.collector)
+        self.assertIsNone(self.e.current)
+        self.assertFalse(self.e.opened)
+        self.assertEqual(self.history()["total"], 0)
+        self.act("resume")
+        self.assertIsInstance(self.e.collector, FakeCollector)
+
+    def test_late_sample_cannot_repopulate_after_clear(self):
+        started = threading.Event()
+        release = threading.Event()
+        captured = threading.Event()
+
+        class FakeCollector:
+            def __init__(self):
+                self.first = not started.is_set()
+
+            def sample(self):
+                if self.first:
+                    started.set()
+                    release.wait(2)
+                    return sample(CLOCK, processes=[process("Old")], flows=[])
+                captured.set()
+                return sample(CLOCK + 3, processes=[process("New")], flows=[])
+
+        self.e.collector = FakeCollector()
+        self.e._collector_factory = FakeCollector
+        worker = threading.Thread(target=self.e.loop, daemon=True)
+        worker.start()
+        try:
+            self.assertTrue(started.wait(2))
+            self.act("clear")
+            self.t = CLOCK + 3
+            self.act("resume")
+            release.set()
+            self.assertTrue(captured.wait(2))
+            until = time.monotonic() + 2
+            while self.e.tick == 0 and time.monotonic() < until:
+                time.sleep(0.01)
+            self.assertEqual(self.e.tick, 1)
+            self.assertEqual(self.history("processes", app="Old")["total"], 0)
+            self.assertEqual(self.history("processes", app="New")["total"], 1)
+        finally:
+            release.set()
+            self.e.done.set()
+            self.e.active.set()
+            worker.join(2)
+
+
+class LiveSmoke(unittest.TestCase):
+    @unittest.skipUnless(
+        os.getenv("MAC_ENGINE_SMOKE") == "1", "Live local smoke test requires opt-in"
+    )
+    def test_two_real_polls(self):
+        from collector import Collector
+
+        with tempfile.TemporaryDirectory(prefix="scope-live-") as d:
+            e = engine.Engine(d, Collector())
+            try:
+                for cycle in range(2):
+                    if cycle:
+                        time.sleep(2.8)
+                    with e.lock:
+                        e.ingest(e.collector.sample())
+                    s = e.handle(dict(action="snapshot"))
+                    self.assertFalse(bool(s["error"]))
+                    self.assertTrue(bool(s["apps"]))
+                    self.assertTrue(bool(s["sample"]["interfaces"]))
+                    self.assertTrue(bool(s["sample"]["processes"]))
+                    self.assertTrue(bool(json.dumps(s, allow_nan=False)))
+                e.handle(dict(action="pause"))
+                for mode in ["connections", "processes"]:
+                    hist = e.handle(dict(action="history", view=mode))
+                    self.assertGreater(hist["total"], 0)
+                    self.assertTrue(bool(json.dumps(hist, allow_nan=False)))
+            finally:
+                e.stop()
+        self.assertFalse(Path(d).exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

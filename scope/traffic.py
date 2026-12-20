@@ -1,0 +1,218 @@
+"""Local, retrospective Brave attribution. No new collection or persistent cache.
+
+A bucket is one poll, public IP and server port. A response is a lead, not a
+measurement of the response body. Count observations independently from byte
+deltas. Never multiply bytes by joining every response with every socket.
+"""
+from functools import lru_cache
+
+import browserlink
+import transport
+
+PAGE = 60
+SORTS = ("traffic", "connections", "rx", "tx", "matches", "peers", "name", "last")
+NAMES = {"navigation": "Page navigation", "unknown": "Unknown"}
+
+
+def _range(engine, now, q):
+    limit = min(engine.retention, 604800)
+    if "start" in q or "end" in q:
+        a, b = q.get("start"), q.get("end")
+        if ("span" in q or type(a) is not int or type(b) is not int
+                or not 0 <= a <= b <= now or b < now - limit):
+            raise ValueError("Choose start and end times within retained history.")
+        return max(a, now - limit), b
+    span = q.get("span", limit)
+    if type(span) is not int or not 1 <= span <= 604800:
+        raise ValueError("Choose a valid time span.")
+    return now - min(span, limit), now
+
+
+class _Metric:
+    __slots__ = ("ids", "rx", "tx")
+
+    def __init__(self):
+        self.ids = set()
+        self.rx = self.tx = 0
+
+    def add(self, session, rx, tx):
+        self.ids.add(session)
+        self.rx += rx
+        self.tx += tx
+
+    def result(self):
+        return dict(connections=len(self.ids), rx=self.rx, tx=self.tx, traffic=self.rx + self.tx)
+
+
+class _Row(_Metric):
+    __slots__ = ("first", "last", "matches", "peers", "shared")
+
+    def __init__(self, t):
+        super().__init__()
+        self.first = self.last = t
+        self.matches = 0
+        self.peers = set()
+        # Reference ambiguous groups by poll. Only materialize their session
+        # IDs for the rows being shown, never the full site × socket product.
+        self.shared = []
+
+    def see(self, t, other):
+        self.matches += 1
+        self.first = min(self.first, t)
+        self.last = max(self.last, t)
+        self.peers.add(other)
+
+    def record(self, identifier):
+        kind, name = identifier
+        unclear = {sid for samples in self.shared for sid, _, _ in samples}
+        return dict(
+            self.result(), kind=kind, name=NAMES.get(kind, name), key=kind + ":" + name,
+            first=self.first, last=self.last, matches=self.matches, peers=len(self.peers),
+            sharedConnections=len(unclear - self.ids),
+        )
+
+
+def _remember(owners, sid, possible):
+    # A later poll can disqualify an earlier apparent match. Never restore
+    # certainty once a session has carried more than one origin or host.
+    if owners.setdefault(sid, possible) != possible:
+        owners[sid] = None
+
+
+def _read(engine, start, end, public, unmatched):
+    buckets = {}
+    if not engine.browser.enabled:
+        return buckets, {}, {}
+    for tick, t, ip, port, host, kind, source in engine.db.execute(
+        """SELECT tick,t,ip,port,host,kind,source FROM browser_events
+           WHERE tick BETWEEN ? AND ? AND t BETWEEN ? AND ? AND t<=tick""",
+        (start, end, start, end),
+    ):
+        buckets.setdefault((tick, ip, port), ([], []))[0].append(
+            (t, (kind, source), ("destination", host))
+        )
+    # c.scope is the scope saved by the sampler. Reuse the link's canonical
+    # representation so IPv4-mapped and expanded IPv6 endpoints still match.
+    normal = lru_cache(maxsize=8192)(browserlink.canonical)
+    for tick, sid, remote, port, rx, tx in engine.db.execute(
+        """SELECT d.t,d.session,c.remote,c.rport,d.rx,d.tx
+           FROM socket_delta d JOIN detail_ticks k ON k.t=d.t
+           JOIN connections c ON c.id=d.session
+           WHERE d.t BETWEEN ? AND ? AND c.app=? AND c.scope='Internet'
+             AND (d.rx>0 OR d.tx>0) AND d.rx>=0 AND d.tx>=0""",
+        (start, end, browserlink.APP),
+    ):
+        public.add(sid, rx, tx)
+        bucket = buckets.get((tick, normal(remote), port))
+        if bucket is None:
+            unmatched.add(sid, rx, tx)
+        else:
+            bucket[1].append((sid, rx, tx))
+    origins, hosts = {}, {}
+    for events, samples in buckets.values():
+        if not samples:
+            continue
+        _, origin, host = events[0]
+        if origin[0] not in ("site", "extension") or any(e[1] != origin for e in events):
+            origin = None
+        if any(e[2] != host for e in events):
+            host = None
+        for sid, _, _ in samples:
+            _remember(origins, sid, origin)
+            _remember(hosts, sid, host)
+    return buckets, origins, hosts
+
+
+def _rollup(buckets, owners, dimension, selected=None, other_owners=None):
+    """Aggregate one dimension. A drilldown needs both dimensions to be unique."""
+    table, assigned, shared = {}, _Metric(), _Metric()
+    opposite = 3 - dimension
+    for events, samples in buckets.values():
+        if not samples:
+            continue
+        keys = set()
+        for e in events:
+            key, peer = e[dimension], e[opposite]
+            if selected is not None and peer != selected:
+                continue
+            if key not in table:
+                table[key] = _Row(e[0])
+            table[key].see(e[0], peer)
+            keys.add(key)
+        if not keys:
+            continue
+        # A single browser event cannot distinguish two concurrent sockets.
+        # Treat all their deltas as ambiguous even if the hostnames coincide.
+        sid, rx, tx = samples[0]
+        owner = owners[sid]
+        if (len(samples) == 1 and owner is not None and
+                (selected is None or other_owners[sid] == selected)):
+            table[owner].add(sid, rx, tx)
+            assigned.add(sid, rx, tx)
+        else:
+            for sid, rx, tx in samples:
+                shared.add(sid, rx, tx)
+            for key in keys:
+                table[key].shared.append(samples)
+    return table, assigned.result(), shared.result()
+
+
+def _keys(table, sort, desc, term=""):
+    ids = sorted(k for k in table if not term or term in NAMES.get(k[0], k[1]).lower())
+    def value(k):
+        r = table[k]
+        if sort == "traffic":
+            return r.rx + r.tx
+        if sort == "name":
+            return NAMES.get(k[0], k[1])
+        if sort == "connections":
+            return len(r.ids)
+        if sort == "peers":
+            return len(r.peers)
+        return getattr(r, sort)
+    return sorted(ids, key=value, reverse=desc)
+
+
+def report(engine, now, q):
+    start, end = _range(engine, now, q)
+    group, sort = q.get("group", "source"), q.get("sort", "traffic")
+    desc, search, selection = q.get("desc", True), q.get("search", ""), q.get("select")
+    offset, sub = q.get("offset", 0), q.get("detailOffset", 0)
+    if (group not in ("source", "destination") or sort not in SORTS
+            or type(desc) is not bool or not isinstance(search, str) or len(search) > 300
+            or (selection is not None and (not isinstance(selection, str) or len(selection) > 280))
+            or any(type(x) is not int or not 0 <= x <= browserlink.CAP for x in (offset, sub))):
+        raise ValueError("Choose a valid traffic view, sort and page.")
+    public, unmatched = _Metric(), _Metric()
+    buckets, origins, hosts = _read(engine, start, end, public, unmatched)
+    dimension = 1 if group == "source" else 2
+    owners, others = (origins, hosts) if dimension == 1 else (hosts, origins)
+    table, assigned, shared = _rollup(buckets, owners, dimension)
+    ids = _keys(table, sort, desc, search.strip().lower())
+    page = ids[offset:offset + PAGE]
+    rows = [table[k].record(k) for k in page]
+    ix = next((i for i, r in enumerate(rows) if r["key"] == selection), 0)
+    selected = rows[ix] if rows else None
+    detail, links = {}, []
+    if selected:
+        if selection != selected["key"]:
+            sub = 0
+        detail, _, _ = _rollup(buckets, others, 3 - dimension, page[ix], owners)
+        links = _keys(detail, "traffic", True)
+    kinds = {e[1] for events, samples in buckets.values() if samples for e in events}
+    destinations = {e[2] for events, samples in buckets.values() if samples for e in events}
+    summary = dict(
+        sites=sum(k[0] == "site" for k in kinds), extensions=sum(k[0] == "extension" for k in kinds),
+        destinations=len(destinations), matches=sum(r.matches for r in table.values()),
+        first=min((r.first for r in table.values()), default=0),
+        last=max((r.last for r in table.values()), default=0),
+        assigned=assigned, shared=shared, unmatched=unmatched.result(), public=public.result(),
+    )
+    return dict(
+        start=start, end=end, span=end-start, asOf=now, group=group, summary=summary,
+        link=engine.browser.status(), live=engine.live, settings=transport.settings(engine),
+        total=len(table), filtered=len(ids), offset=offset, hasMore=offset+len(rows)<len(ids),
+        rows=rows, selected=selected, detailTotal=len(links), detailOffset=sub,
+        detailHasMore=sub+PAGE<len(links),
+        details=[detail[k].record(k) for k in links[sub:sub + PAGE]],
+    )

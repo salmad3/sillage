@@ -1,0 +1,366 @@
+"""Brave site rankings on synthetic socket sessions. No collector or browser runs."""
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_engine import CLOCK, engine, flow, process, sample
+import browserlink
+import traffic
+
+APP = browserlink.APP
+IP = "8.8.8.8"
+SITE = "studio.example"
+HOST = "assets.example"
+
+
+class SiteTrafficTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="site-traffic-")
+        self.addCleanup(folder.cleanup)
+        self.now = CLOCK
+        for override in (
+            patch.object(Path, "home", return_value=Path(folder.name)),
+            patch.object(engine, "now", lambda: self.now),
+        ):
+            override.start()
+            self.addCleanup(override.stop)
+        self.e = engine.Engine(folder.name)
+        self.addCleanup(self.e.stop)
+        self.db = self.e.db
+        # Enable reads in this temporary engine without configuring a helper.
+        self.e.browser.enabled = True
+        self.assertIsNone(self.e.browser.sock)
+
+    def delta(self, at, session, rx, tx, *, ip=IP, port=443, app=APP, scope="Internet"):
+        t = CLOCK + at
+        self.db.execute("INSERT OR IGNORE INTO readings(t,elapsed) VALUES(?,3)", (t,))
+        self.db.execute("INSERT OR IGNORE INTO detail_ticks VALUES(?)", (t,))
+        # Deliberately set large lifetime counters. Only socket_delta may contribute.
+        self.db.execute(
+            """INSERT INTO connections(id,first,last,app,remote,rport,scope,rx,tx)
+               VALUES(?,?,?,?,?,?,?,900000000,800000000)
+               ON CONFLICT(id) DO UPDATE SET last=max(excluded.last,last),
+                                              first=min(excluded.first,first)""",
+            (session, t, t, app, ip, port, scope),
+        )
+        self.db.execute(
+            "INSERT INTO socket_delta VALUES(?,?,?,?)", (t, session, rx, tx)
+        )
+
+    def event(self, at, source=SITE, host=HOST, *, kind="site", ip=IP, port=443, age=0):
+        t = CLOCK + at
+        self.db.execute(
+            "INSERT OR IGNORE INTO browser_events VALUES(?,?,?,?,?,?,?)",
+            (t, t - age, ip, port, host, kind, source),
+        )
+
+    def report(self, **query):
+        r = traffic.report(self.e, self.now, query)
+        json.dumps(r, allow_nan=False)
+        s = r["summary"]
+        for key in ("traffic", "rx", "tx"):
+            self.assertEqual(
+                s["public"][key],
+                sum(s[k][key] for k in ("assigned", "shared", "unmatched")),
+                key,
+            )
+        totals = [s[k] for k in ("assigned", "shared", "unmatched", "public")]
+        for metric in totals + r["rows"] + r["details"]:
+            self.assertEqual(metric["traffic"], metric["rx"] + metric["tx"])
+        if not r["hasMore"] and not r["offset"] and not query.get("search"):
+            for key in ("rx", "tx", "connections"):
+                self.assertEqual(
+                    sum(row[key] for row in r["rows"]), s["assigned"][key], key
+                )
+            self.assertEqual(sum(row["matches"] for row in r["rows"]), s["matches"])
+        return r
+
+    def metric(self, row, connections, rx, tx):
+        self.assertEqual((row["connections"], row["rx"], row["tx"]), (connections, rx, tx))
+
+    def test_reused_and_parallel_sockets_do_not_multiply_observations_or_bytes(self):
+        self.delta(-6, "a", 20, 5)
+        self.delta(-6, "b", 70, 2)
+        self.delta(-3, "a", 3, 0)
+        self.delta(0, "a", 0, 53)  # no matching browser report in the last poll
+        self.event(-6)
+        self.event(-6)  # duplicate
+        self.event(-6, age=1)
+        self.event(-6, age=2)
+        self.event(-3)
+        for group in ("source", "destination"):
+            r = self.report(group=group)
+            row, = r["rows"]
+            detail, = r["details"]
+            self.assertEqual((row["first"], row["last"]), (CLOCK - 8, CLOCK - 3))
+            self.assertEqual(r["selected"]["key"], row["key"])
+            self.assertEqual(row["peers"], 1)
+            for item in (row, detail):
+                self.assertEqual(item["matches"], 4)
+                # Only the second poll has an unambiguous active socket.
+                self.metric(item, 1, 3, 0)
+            self.metric(r["summary"]["shared"], 2, 90, 7)
+            self.metric(r["summary"]["unmatched"], 1, 0, 53)
+            self.metric(r["summary"]["public"], 2, 93, 60)
+
+    def test_parallel_sessions_even_with_one_site_and_one_report(self):
+        self.delta(0, "a", 7, 31)
+        self.delta(0, "b", 100, 1)
+        self.event(0)
+        r = self.report()
+        self.assertEqual(r["summary"]["matches"], 1)
+        row, = r["rows"]
+        self.assertEqual(row["sharedConnections"], 2)
+        self.metric(row, 0, 0, 0)
+        self.metric(r["summary"]["shared"], 2, 107, 32)
+
+    def test_two_initiators_on_one_host_exclude_whole_session_from_source_totals(self):
+        self.delta(-6, "reused", 10, 1)
+        self.delta(-3, "reused", 20, 2)
+        self.delta(0, "reused", 30, 3)
+        self.event(-6)
+        self.event(-3, "news.example")
+        self.event(0)
+        self.event(0, "news.example")
+        r = self.report()
+        self.metric(r["summary"]["shared"], 1, 60, 6)
+        self.assertEqual(r["summary"]["sites"], 2)
+        self.assertEqual(r["summary"]["destinations"], 1)
+        self.assertEqual(r["summary"]["matches"], 4)
+        self.assertEqual(len(r["rows"]), 2)
+        for row in r["rows"]:
+            self.metric(row, 0, 0, 0)
+            self.assertEqual(row["sharedConnections"], 1)
+        self.metric(r["details"][0], 0, 0, 0)
+        # Filtering must not turn ambiguity into an apparent attribution.
+        filtered = self.report(search="StUdIo")
+        self.assertEqual(filtered["summary"], r["summary"])
+        self.assertEqual(filtered["filtered"], 1)
+        self.metric(filtered["rows"][0], 0, 0, 0)
+        other = self.report(group="destination")
+        self.metric(other["rows"][0], 1, 60, 6)
+        self.assertEqual(other["rows"][0]["peers"], 2)
+        self.assertEqual(len(other["details"]), 2)
+        for row in other["details"]:
+            self.metric(row, 0, 0, 0)
+
+    def test_same_session_different_sources_in_different_polls(self):
+        self.delta(-6, "a", 100, 11)
+        self.event(-6)
+        self.delta(-3, "a", 200, 20)
+        self.event(-3, "reader.example")
+        self.metric(self.report()["summary"]["shared"], 1, 300, 31)
+        # Sharing is scoped to the selected window.
+        short = self.report(start=CLOCK - 4, end=CLOCK)
+        row, = short["rows"]
+        self.assertEqual(row["name"], "reader.example")
+        self.metric(row, 1, 200, 20)
+
+    def test_one_source_several_hosts_and_stricter_counterpart_list(self):
+        self.delta(-3, "a", 500, 41)
+        self.event(-3)
+        self.event(-3, host="img.example")
+        self.delta(0, "b", 300, 23, port=8443)
+        self.event(0, port=8443)
+        r = self.report()
+        row, = r["rows"]
+        self.metric(row, 2, 800, 64)
+        self.assertEqual((row["peers"], row["matches"]), (2, 3))
+        d = {x["name"]: x for x in r["details"]}
+        self.metric(d[HOST], 1, 300, 23)
+        self.metric(d["img.example"], 0, 0, 0)
+        self.assertEqual(d[HOST]["matches"], 2)
+        dest = self.report(group="destination")
+        self.metric(dest["summary"]["assigned"], 1, 300, 23)
+        self.metric(dest["summary"]["shared"], 1, 500, 41)
+
+    def test_navigation_and_unknown_do_not_become_reported_sites(self):
+        for i, (kind, source) in enumerate(
+            [("navigation", ""), ("unknown", ""), ("extension", "c" * 32)]
+        ):
+            self.delta(-3 * i, "s" + str(i), 5, 1)
+            self.event(-3 * i, source, kind=kind)
+        r = self.report()
+        rows = {x["kind"]: x for x in r["rows"]}
+        self.assertEqual(set(rows), {"navigation", "unknown", "extension"})
+        self.assertEqual(r["summary"]["sites"], 0)
+        self.assertEqual(r["summary"]["extensions"], 1)
+        self.metric(rows["extension"], 1, 5, 1)
+        self.metric(rows["navigation"], 0, 0, 0)
+        self.metric(rows["unknown"], 0, 0, 0)
+        self.metric(r["summary"]["shared"], 2, 10, 2)
+        d = self.report(group="destination")
+        self.metric(d["rows"][0], 3, 15, 3)
+        self.assertEqual(sum(row["traffic"] for row in d["details"]), 6)
+
+    def test_window_includes_both_edges_and_checks_event_and_poll_times(self):
+        for i, at in enumerate((-12, -9, -6, -3, 0, 3)):
+            self.delta(at, str(i), i + 1, 1)
+            self.event(at, "site%d.example" % i)
+        # Browser second outside the range even though the poll is inside.
+        self.event(-9, "too-early.example", age=1)
+        # Poll outside the range even though the browser second is inside.
+        self.event(0, "too-late.example", age=3)
+        r = self.report(start=CLOCK - 9, end=CLOCK - 3)
+        self.assertEqual((r["start"], r["end"]), (CLOCK - 9, CLOCK - 3))
+        self.assertEqual((r["summary"]["first"], r["summary"]["last"]), (CLOCK - 9, CLOCK - 3))
+        self.assertEqual(r["summary"]["matches"], 3)
+        self.metric(r["summary"]["assigned"], 3, 9, 3)
+        self.assertNotIn("too-", json.dumps(r))
+        self.assertNotIn("site5.example", json.dumps(self.report()))
+        self.assertEqual(self.report(span=3)["summary"]["matches"], 3)
+
+    def test_missing_detail_unmatched_endpoint_and_other_apps(self):
+        self.delta(-12, "missing", 1, 1)
+        self.event(-12, "missing.example")
+        self.db.execute("DELETE FROM detail_ticks WHERE t=?", (CLOCK - 12,))
+        self.delta(-9, "other", 50, 50, app="Another Browser")
+        self.event(-9, "other.example")
+        self.delta(-6, "private", 400, 400, scope="Private", ip="10.0.0.1")
+        self.event(-6, "private.example", ip="10.0.0.1")
+        self.delta(-3, "port", 8, 4, port=8443)
+        self.event(-3, "wrong-port.example")
+        self.delta(0, "ip", 8, 4, ip="1.1.1.1")
+        self.event(0, "wrong-ip.example")
+        self.event(-15, "stale.example")
+        r = self.report()
+        self.assertEqual(r["total"], 0)
+        self.assertIsNone(r["selected"])
+        self.assertEqual(r["details"], [])
+        self.assertEqual(r["summary"]["matches"], 0)
+        self.metric(r["summary"]["unmatched"], 2, 16, 8)
+
+    def test_public_ip_normalization_follows_brave_receiver(self):
+        self.delta(-3, "v6", 300, 3, ip="2606:4700:4700:0:0:0:0:1111")
+        self.event(-3, ip="2606:4700:4700::1111")
+        self.delta(0, "v4", 40, 1, ip="::ffff:8.8.8.8")
+        self.event(0)
+        self.metric(self.report()["summary"]["assigned"], 2, 340, 4)
+
+    def test_ranking_search_pagination_and_full_selected_details(self):
+        for i in range(123):
+            port = 5000 + i
+            self.delta(0, str(i), i + 1, 1, port=port)
+            self.event(0, "origin%03d.example" % i, port=port)
+        r = self.report()
+        self.assertEqual((r["total"], r["filtered"]), (123, 123))
+        self.assertEqual(len(r["rows"]), 60)
+        self.assertTrue(r["hasMore"])
+        self.assertEqual(r["selected"]["name"], "origin122.example")
+        second = self.report(offset=60)
+        third = self.report(offset=120)
+        self.assertEqual(len(third["rows"]), 3)
+        self.assertFalse(third["hasMore"])
+        combined = r["rows"] + second["rows"] + third["rows"]
+        self.assertEqual(len({x["key"] for x in combined}), 123)
+        self.assertEqual([x["rx"] for x in combined], list(range(123, 0, -1)))
+        selected = self.report(select=combined[17]["key"])
+        self.assertEqual(selected["selected"]["key"], combined[17]["key"])
+        self.assertEqual(selected["details"][0]["name"], HOST)
+        self.assertEqual(self.report(search="ORIGIN010")["filtered"], 1)
+        self.assertEqual(self.report(search="' OR 1=1--")["filtered"], 0)
+        self.assertEqual(self.report(search="%")["filtered"], 0)
+        self.assertEqual(
+            self.report(sort="name", desc=False)["rows"][0]["name"], "origin000.example"
+        )
+        d = self.report(group="destination")
+        self.assertEqual(d["detailTotal"], 123)
+        self.assertEqual(len(d["details"]), 60)
+        self.assertTrue(d["detailHasMore"])
+        last = self.report(
+            group="destination", select=d["selected"]["key"], detailOffset=120
+        )
+        self.assertEqual(len(last["details"]), 3)
+        self.assertFalse(last["detailHasMore"])
+        self.assertEqual(last["details"][-1]["name"], "origin000.example")
+
+    def test_each_ranking_selects_its_actual_leader(self):
+        # One receiving site, another sending site, two small sockets,
+        # and a low-volume source with repeated responses and distinct hosts.
+        self.delta(-9, "a", 130, 0)
+        self.event(-9, "read.example")
+        self.delta(-6, "b", 0, 100)
+        self.event(-6, "write.example")
+        self.delta(-3, "c", 8, 2)
+        self.event(-3, "parallel.example")
+        self.delta(-3, "d", 2, 8, port=8443)
+        self.event(-3, "parallel.example", port=8443)
+        self.delta(0, "e", 10, 1)
+        for label in ("a", "b", "c"):
+            self.event(0, "many.example", label + ".example")
+        for sort, first in (
+            ("traffic", "read.example"),
+            ("rx", "read.example"),
+            ("tx", "write.example"),
+            ("connections", "parallel.example"),
+            ("matches", "many.example"),
+            ("last", "many.example"),
+            ("peers", "many.example"),
+        ):
+            with self.subTest(sort=sort):
+                r = self.report(sort=sort)
+                self.assertEqual(r["rows"][0]["name"], first)
+                self.assertEqual(r["selected"]["name"], first)
+                self.metric(r["summary"]["public"], 5, 150, 111)
+                self.assertEqual(self.report(sort=sort, desc=False)["rows"][-1]["name"], first)
+
+    def test_validate_user_inputs(self):
+        for params in (
+            {"group": "random"},
+            {"sort": "not-a-key"},
+            {"desc": 1},
+            {"span": -1},
+            {"span": False},
+            {"span": 60, "start": CLOCK - 5, "end": CLOCK},
+            {"start": CLOCK},
+            {"start": CLOCK - 5, "end": CLOCK + 1},
+            {"start": CLOCK, "end": CLOCK - 1},
+            {"offset": -1},
+            {"detailOffset": False},
+            {"offset": 1.5},
+            {"search": {}},
+            {"select": []},
+        ):
+            with self.subTest(params=params), self.assertRaises(ValueError):
+                self.report(**params)
+
+    def test_disabled_companion_and_retention_remove_rankings(self):
+        self.delta(0, "s", 20, 5)
+        self.event(0)
+        self.e.browser.enabled = False
+        disabled = self.report()
+        self.assertEqual(disabled["total"], 0)
+        self.metric(disabled["summary"]["public"], 0, 0, 0)
+        self.assertNotIn(SITE, json.dumps(disabled))
+        self.e.browser.enabled = True
+        self.e.retention = 3600
+        self.now += 3601
+        self.assertEqual(self.report()["total"], 0)
+
+    def test_engine_entry_pause_and_clear_use_only_local_history(self):
+        self.now -= 3
+        self.e.ingest(sample(self.now, [process(APP)], [flow(APP)]))
+        self.now += 3
+        self.e.ingest(sample(self.now, [process(APP)], [flow(APP, delta=25)]))
+        self.event(0)
+        self.db.commit()
+        query = {"action": "siteTraffic"}
+        r = self.e.handle(query)
+        self.metric(r["rows"][0], 1, 300, 25)
+        self.assertTrue(r["link"]["enabled"])
+        self.assertEqual(r["asOf"], self.now)
+        self.e.handle({"action": "pause"})
+        paused = self.e.handle(query)
+        self.assertFalse(paused["live"])
+        self.assertEqual(paused["rows"], r["rows"])
+        self.e.handle({"action": "clear"})
+        self.assertEqual(self.e.handle(query)["rows"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

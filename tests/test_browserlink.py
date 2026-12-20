@@ -1,0 +1,421 @@
+"""End-to-end test of the optional Brave link using only disposable fixtures.
+
+The test home, application support tree, host registration, engine history and
+UNIX socket are all temporary. No browser or collector is started.
+"""
+
+import json
+import os
+from pathlib import Path
+import sqlite3
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_engine import CLOCK, engine, flow, process, sample
+import browserlink as link
+
+
+def response(t, **overrides):
+    row = dict(t=t, ip="8.8.8.8", port=443, host="assets.example",
+               source="editor.example", kind="site")
+    row.update(overrides)
+    return row
+
+
+def encode(items):
+    return json.dumps(items, separators=(",", ":")).encode("ascii")
+
+
+class EnvelopeTests(unittest.TestCase):
+    def test_untrusted_packets_and_response_fields(self):
+        def parse(*items):
+            return link.unpack(encode(items), CLOCK, CLOCK - 6)
+
+        for raw in (b"", b"\xff", b"x", b"{}", b"[]", b"[", b"[" * 2000,
+                    b" " * 2049, encode([0] * 65)):
+            self.assertEqual(link.unpack(raw, CLOCK, CLOCK - 6), [])
+        bad = [
+            dict(t=CLOCK - 7), dict(t=CLOCK + 1), dict(t=False), dict(t=1.5),
+            dict(ip="10.0.0.1"), dict(ip="::1"), dict(ip="::ffff:192.168.1.4"),
+            dict(ip="fe80::5%en0"), dict(ip="ff02::1"), dict(ip="127.0.0.1"),
+            dict(port=False), dict(port=-1), dict(port=65536), dict(port="80"),
+            dict(host="x.local"), dict(host="intranet"), dict(host="127.0.0.1"),
+            dict(host="x.home"), dict(source="x.localdomain"), dict(source="x.corp"),
+            dict(source="https://user@example.org"), dict(source="foo.example/secret"),
+            dict(host="user@example.org"), dict(host="foo.example?query=yes"),
+            dict(source="192.168.1.4"), dict(host="x.y\n"), dict(source=None),
+            dict(host="a" * 64 + ".com"), dict(kind="extension", source=link.EXT),
+            dict(kind="extension", source="not-an-id"), dict(kind="navigation"),
+            dict(kind="unknown"), dict(kind="bogus", source=""), dict(source=""),
+            dict(path="/secret"), dict(headers=[]), dict(tabId=10),
+        ]
+        for changes in bad:
+            with self.subTest(changes=changes):
+                self.assertEqual(parse(dict(response(CLOCK), **changes)), [])
+        good = [
+            response(CLOCK - 6), response(CLOCK - 1, kind="extension", source="b" * 32),
+            response(CLOCK, kind="navigation", source=""),
+            response(CLOCK, ip="2606:4700:4700:0:0:0:0:1111", kind="unknown", source=""),
+        ]
+        rows = parse([], None, {}, False, *good)
+        self.assertEqual([r[4] for r in rows], ["site", "extension", "navigation", "unknown"])
+        self.assertEqual(rows[-1][1], "2606:4700:4700::1111")
+        self.assertEqual(link.unpack(encode([response(CLOCK - 9)]), CLOCK, 0), [])
+
+
+class BrowserLinkTests(unittest.TestCase):
+    def setUp(self):
+        # A short home keeps the actual socket below Darwin's path limit.
+        sandbox = tempfile.TemporaryDirectory(dir="/tmp", prefix="scope-link-")
+        self.addCleanup(sandbox.cleanup)
+        self.home = Path(sandbox.name)
+        self.support = self.home / "Library/Application Support"
+        self.base = self.support / "MacScope"
+        self.now = CLOCK
+        self.received = 0
+        for swap in (
+            patch.dict(os.environ, HOME=str(self.home)),
+            patch.object(Path, "home", return_value=self.home),
+            patch.object(engine, "BASE", self.base),
+            patch.object(engine, "now", lambda: self.now),
+            patch.object(link, "time", SimpleNamespace(time=lambda: max(self.now, self.received))),
+        ):
+            swap.start()
+            self.addCleanup(swap.stop)
+        self.e = None
+        self.addCleanup(self.shutdown)
+        self.open_engine()
+
+    def shutdown(self):
+        if self.e is not None:
+            self.e.stop()
+            self.e = None
+
+    def open_engine(self):
+        self.shutdown()
+        self.e = engine.Engine(self.base)
+        self.b = self.e.browser
+        # Check isolation before every setup, including app relaunch.
+        self.assertEqual(self.b.registration, self.support /
+                         "Google/Chrome/NativeMessagingHosts/local.macscope.brave.json")
+        self.assertEqual(self.b.path, self.base / "brave.sock")
+
+    def ask(self, action, **params):
+        return self.e.handle(dict(action=action, **params))
+
+    def enable(self):
+        status = self.ask("braveLink", enabled=True)
+        self.assertTrue(status["enabled"])
+        self.assertEqual(status["listening"], self.e.live)
+        self.assertFalse(status["error"])
+
+    def tick(self, *flows, valid=True):
+        self.now += 3
+        data = sample(self.now, processes=[process(link.APP)], flows=list(flows))
+        data["sources"] = {"network": valid}
+        self.e.ingest(data)
+
+    def queue(self, when, **kwargs):
+        rows = link.unpack(encode([response(when, **kwargs)]), when, 0)
+        self.assertEqual(len(rows), 1)
+        self.b.pending.extend(rows)
+
+    def count(self):
+        return self.e.val("SELECT COUNT(*) FROM browser_events")
+
+    def first_note(self):
+        return self.e.val("SELECT id FROM notes WHERE kind='first' AND app=?", (link.APP,))
+
+    def test_default_registration_and_relaunch(self):
+        self.assertFalse(self.ask("snapshot")["brave"]["enabled"])
+        self.assertFalse(self.b.path.exists())
+        self.assertFalse(self.b.folder.exists())
+        self.assertFalse(self.b.registration.parent.exists())
+        for invalid in (0, 1, None, "yes", [], {}):
+            with self.assertRaises(ValueError):
+                self.ask("braveLink", enabled=invalid)
+        self.assertFalse(self.b.registration.exists())
+        self.enable()
+        self.assertTrue(self.b.registered())
+        manifest = json.loads(self.b.registration.read_text())
+        self.assertEqual(manifest["name"], "local.macscope.brave")
+        self.assertEqual(manifest["description"], "Sillage · Site Inspector")
+        self.assertEqual(json.loads((self.b.folder / "manifest.json").read_text())["name"],
+                         manifest["description"])
+        self.assertEqual(manifest["type"], "stdio")
+        self.assertEqual(manifest["path"], str(link.ROOT / "brave_host"))
+        self.assertEqual(manifest["allowed_origins"], ["chrome-extension://" + link.EXT + "/"])
+        for name in link.FILES:
+            self.assertEqual((self.b.folder / name).read_bytes(),
+                             (link.ROOT / "BraveSource" / name).read_bytes())
+        for path in (self.base, self.b.path, self.b.registration, self.b.folder,
+                     self.b.folder / "worker.js", self.base / "history.sqlite"):
+            self.assertFalse(stat.S_IMODE(path.stat().st_mode) & 0o077)
+        self.assertTrue(self.b.path.is_socket())
+        self.open_engine()
+        self.assertTrue(self.b.status()["listening"])
+        self.ask("braveLink", enabled=False)
+        self.assertFalse(self.b.path.exists())
+        self.assertFalse(self.b.registration.exists())
+        self.open_engine()
+        self.assertFalse(self.b.enabled)
+        self.assertFalse(self.b.path.exists())
+
+    def test_native_helper_to_case_and_privacy(self):
+        # The real executable checks wall-clock freshness independently.
+        self.now = int(time.time()) - 6
+        self.enable()
+        self.tick()
+        row = response(self.now + 2)
+        self.received = row["t"]
+        payload = encode([row, row, response(self.now + 1, port=80, host="unmatched.example"),
+                          response(self.now + 1, url="https://unused.example/private")])
+        manifest = json.loads(self.b.registration.read_text())
+        result = subprocess.run(
+            [manifest["path"], manifest["allowed_origins"][0]],
+            cwd=self.home, env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"},
+            input=struct.pack("=I", len(payload)) + payload, capture_output=True, timeout=5,
+        )
+        self.assertEqual((result.returncode, result.stderr), (0, b""))
+        deadline = time.monotonic() + 2
+        while self.b.last < row["t"] and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertEqual(self.b.last, row["t"])
+        self.tick(flow(link.APP))
+        self.assertEqual(self.count(), 1)
+        event = self.first_note()
+        case = self.ask("eventDetail", note=event)
+        match, = case["browser"]["matches"]
+        self.assertEqual((match["source"], match["host"]), (row["source"], row["host"]))
+        self.assertEqual((match["observations"], match["atEvent"]), (1, 1))
+        self.assertEqual(match["last"], row["t"])
+        self.assertFalse(self.e.val("SELECT reviewed FROM notes WHERE id=?", (event,)))
+        columns = {r[1] for r in self.e.db.execute("PRAGMA table_info(browser_events)")}
+        self.assertEqual(columns, {"tick", "t", "ip", "port", "host", "source", "kind"})
+        self.tick()
+        self.assertFalse(self.b.pending)
+        for action in ("snapshot", "triage", "history", "investigate"):
+            encoded = json.dumps(self.ask(action))
+            self.assertNotIn(row["source"], encoded)
+            self.assertNotIn(row["host"], encoded)
+        saved = (self.base / "history.sqlite").read_bytes()
+        self.assertNotIn(b"unmatched.example", saved)
+        self.assertNotIn(b"unused.example", saved)
+        self.ask("braveLink", enabled=False)
+        self.assertEqual(self.count(), 0)
+        self.assertEqual(self.first_note(), event)
+        self.assertEqual(self.ask("eventDetail", note=event)["browser"]["matches"], [])
+        self.assertNotIn(row["source"].encode(), (self.base / "history.sqlite").read_bytes())
+
+    def test_pause_resume_clear_erase_and_unmatched_queue(self):
+        self.ask("pause")
+        self.enable()
+        self.assertFalse(self.b.path.exists())
+        self.ask("resume")
+        self.tick()
+        self.queue(self.now + 2)
+        self.tick(flow(link.APP))
+        self.assertEqual(self.count(), 1)
+        event = self.first_note()
+        self.queue(self.now + 1, host="before-pause.example")
+        self.ask("pause")
+        self.assertFalse(self.b.path.exists())
+        self.assertFalse(self.b.pending)
+        self.assertFalse(self.b.recent)
+        self.assertEqual(self.b.last, 0)
+        self.assertTrue(self.ask("eventDetail", note=event)["browser"]["matches"])
+        self.ask("resume")
+        self.assertTrue(self.b.path.is_socket())
+        self.tick()
+        self.tick(flow(link.APP))
+        self.assertEqual(self.count(), 1)
+        self.ask("clear")
+        self.assertFalse(self.e.live)
+        self.assertFalse(self.b.path.exists())
+        self.assertEqual(self.count(), 0)
+        self.assertIsNone(self.first_note())
+        self.ask("resume")
+        self.tick()
+        self.queue(self.now + 1)
+        self.tick(flow(link.APP))
+        self.assertEqual(self.count(), 1)
+
+    def test_only_transferring_brave_endpoint_and_corresponding_interval(self):
+        self.enable()
+        self.tick()
+        self.queue(self.now + 2)
+        self.tick(flow("Another app", pid=18), flow(link.APP, ip="1.1.1.1"),
+                  flow(link.APP, port=8443), dict(flow(link.APP), drx=0, dtx=0))
+        self.tick(flow(link.APP))
+        self.assertEqual(self.count(), 0)
+        # A reply arriving one poll late belongs to the earlier transfer.
+        earlier = self.now
+        self.queue(earlier - 1, kind="extension", source="p" * 32)
+        self.tick()
+        self.assertEqual(self.count(), 1)
+        self.assertEqual(self.e.val("SELECT tick FROM browser_events"), earlier)
+        peer = dict(remote="8.8.8.8", ports=[443], scope="Internet", rx=5, tx=0)
+        note = dict(t=earlier, app=link.APP)
+        def matches(at=earlier, **changes):
+            return self.b.matches(self.e, dict(note, t=at), [dict(peer, **changes)])["matches"]
+        self.assertTrue(matches())
+        # Even a simultaneous socket match cannot explain a connection
+        # warning. Only rows attached by transport.evidence can do that.
+        self.assertEqual(
+            self.b.matches(self.e, dict(note, kind="transport"), [peer])["matches"],
+            [],
+        )
+        self.assertTrue(
+            self.b.matches(self.e, dict(note, kind="spread"), [peer])["matches"]
+        )
+        self.assertFalse(matches(at=earlier - 1))
+        self.assertFalse(matches(at=earlier + 60))
+        self.assertFalse(matches(ports=[80]))
+        self.assertFalse(matches(remote="1.1.1.1"))
+        self.assertFalse(matches(scope="Private"))
+        self.assertFalse(matches(rx=0))
+        self.assertIsNone(self.b.matches(self.e, dict(note, app="Other"), [peer]))
+        self.queue(self.now + 1)
+        self.tick(flow(link.APP), valid=False)
+        self.assertFalse(self.b.pending)
+        self.assertFalse(self.b.recent)
+        self.tick(flow(link.APP))
+        self.assertEqual(self.count(), 1)
+
+    def test_retention_never_resurrects_expired_hosts_and_cap_is_bounded(self):
+        self.enable()
+        self.tick()
+        for i in range(4):
+            self.queue(self.now + 1, host=f"h{i}.example")
+            self.tick(flow(link.APP))
+        self.assertEqual(self.count(), 4)
+        with patch.object(link, "CAP", 2):
+            self.e.clean(self.now)
+        self.assertEqual(self.count(), 2)
+        self.assertEqual(self.e.val("SELECT MIN(host) FROM browser_events"), "h2.example")
+        self.now += 3605
+        self.ask("retention", seconds=3600)
+        self.assertEqual(self.count(), 0)
+        self.ask("retention", seconds=engine.WEEK)
+        self.assertEqual(self.count(), 0)
+
+    def test_read_time_expiry_missing_detail_and_query_limits(self):
+        self.enable()
+        self.tick()
+        for i in range(401):
+            self.queue(self.now + 2, host=f"h{i}.example")
+        self.tick(flow(link.APP))
+        note = dict(t=self.now, app=link.APP)
+        peer = dict(remote="8.8.8.8", ports=[443], scope="Internet", rx=3, tx=0, arrived=True)
+        result = self.b.matches(self.e, note, [peer], now=self.now)
+        self.assertEqual(len(result["matches"]), 100)
+        self.assertTrue(result["truncated"])
+        self.assertTrue(all(m["appeared"] for m in result["matches"]))
+        filtered = self.b.matches(self.e, note, [dict(peer, ports=[80])], now=self.now)
+        self.assertFalse(filtered["matches"])
+        self.assertTrue(filtered["truncated"])
+        # The note tick is still retained but the browser timestamp already
+        # expired. The reader must protect this interval before the next prune.
+        cutoff = self.now + self.e.retention
+        self.assertFalse(self.b.matches(self.e, note, [peer], now=cutoff)["matches"])
+        self.assertTrue(self.b.matches(self.e, note, [peer], now=cutoff - 1)["matches"])
+        with self.e.db:
+            self.e.db.execute("DELETE FROM detail_ticks WHERE t=?", (self.now,))
+        self.assertFalse(self.b.matches(self.e, note, [peer], now=self.now)["matches"])
+
+    def test_move_or_upgrade_only_matching_app_and_description(self):
+        f = self.b.registration
+        f.parent.mkdir(parents=True)
+        for app, description in (
+            ("Sillage.app", "Sillage · Site Inspector"),
+            ("Wireglass.app", "Wireglass · Site Inspector"),
+            ("MacScope.app", "MacScope · Brave Sources"),
+        ):
+            with self.subTest(app=app):
+                previous = self.home / "old apps" / app / "Contents/Resources/brave_host"
+                old = dict(self.b.manifest(), path=str(previous), description=description)
+                f.write_text(json.dumps(old))
+                self.assertFalse(self.b.registered())
+                self.assertTrue(self.b.registered(moved=True))
+                self.enable()
+                self.assertEqual(json.loads(f.read_text()), self.b.manifest())
+                self.assertTrue(self.b.registered())
+                self.ask("braveLink", enabled=False)
+                self.assertFalse(f.exists())
+
+    def test_unrelated_or_mismatched_registration_cannot_be_replaced_or_removed(self):
+        f = self.b.registration
+        f.parent.mkdir(parents=True)
+        path = "/archive/Wireglass.app/Contents/Resources/brave_host"
+        old = dict(self.b.manifest(), path=path, description="Wireglass · Site Inspector")
+        other = "chrome-extension://" + "b" * 32 + "/"
+        for change in (
+            dict(allowed_origins=[other]),
+            dict(allowed_origins=old["allowed_origins"] + [other]),
+            dict(name="another.host"), dict(type="other"), dict(extra=True),
+            dict(description="Sillage · Site Inspector"),
+            dict(description="MacScope · Brave Sources"),
+            dict(path=path.replace("Wireglass", "MacScope")),
+            dict(path=path.replace("Wireglass", "Sillage")),
+            dict(path=path.replace("Wireglass", "NotWireglass")),
+            dict(path=path[1:]), dict(path="/../" + path[1:]),
+            dict(path="/bad\x00" + path), dict(path=path + ".old"), dict(path=None),
+        ):
+            with self.subTest(change=change):
+                data = encode(dict(old, **change))
+                f.write_bytes(data)
+                self.assertFalse(self.b.registered(moved=True))
+                with self.assertRaisesRegex(ValueError, "different Brave host"):
+                    self.ask("braveLink", enabled=True)
+                self.assertFalse(self.b.folder.exists())
+                self.ask("braveLink", enabled=False)
+                self.assertEqual(f.read_bytes(), data)
+
+    def test_different_registration_and_unsafe_targets_untouched(self):
+        f = self.b.registration
+        f.parent.mkdir(parents=True)
+        f.write_text('{"name":"another.host"}')
+        with self.assertRaises(ValueError):
+            self.ask("braveLink", enabled=True)
+        self.assertEqual(json.loads(f.read_text()), {"name": "another.host"})
+        self.assertFalse(self.b.enabled)
+        self.assertFalse(self.b.path.exists())
+        f.unlink()
+        self.b.folder.mkdir()
+        sentinel = self.home / "sentinel"
+        sentinel.write_text("untouched")
+        (self.b.folder / "worker.js").symlink_to(sentinel)
+        with self.assertRaises(ValueError):
+            self.ask("braveLink", enabled=True)
+        self.assertEqual(sentinel.read_text(), "untouched")
+        self.assertFalse(f.exists())
+        self.assertFalse(self.b.enabled)
+
+    def test_unavailable_receiver_and_failed_record_preserve_monitor(self):
+        self.b.path.write_text("other")
+        failed = self.ask("braveLink", enabled=True)
+        self.assertFalse(failed["listening"])
+        self.assertTrue(failed["error"])
+        self.assertEqual(self.b.path.read_text(), "other")
+        self.tick()
+        self.b.path.unlink()
+        self.enable()
+        with patch.object(self.b, "record", side_effect=sqlite3.OperationalError("busy")):
+            self.tick(flow(link.APP))
+        self.assertTrue(self.b.error)
+        self.assertEqual(self.count(), 0)
+        self.assertTrue(self.first_note())
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM readings"), 2)
+        self.assertTrue(self.ask("snapshot")["live"])
+
+
+if __name__ == "__main__":
+    unittest.main()
