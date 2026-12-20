@@ -1,0 +1,61 @@
+name: Sillage
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sillage-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Build and test on macOS
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      MACSCOPE_CHROMIUM: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check runner tools
+        run: |
+          xcrun swiftc --version
+          /usr/bin/python3 --version
+          node --version
+          npm --version
+          test -x scope/brave_host
+          test -x "$MACSCOPE_CHROMIUM"
+      - name: Run offline Python and worker tests
+        run: make test
+      - name: Build and verify the Mac app
+        run: make build
+      - name: Install locked QA packages
+        run: make deps
+      - name: Confirm the packed dashboard matches its sources
+        run: make check-pack
+      - name: Exercise the companion and check the published examples
+        run: |
+          make test-companion
+          make figures
+      # Manual runs also check the packet parsers and the dashboard that
+      # consumes their output. No capture driver or live interface is needed.
+      - name: Import synthetic captures and test the dashboard
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          HOMEBREW_NO_ANALYTICS: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          brew install --formula wireshark zeek
+          brew list --versions wireshark zeek
+          WG_TEST_WIRESHARK="$(brew --prefix wireshark)/bin"
+          WG_TEST_ZEEK="$(brew --prefix zeek)/bin/zeek"
+          export WG_TEST_WIRESHARK WG_TEST_ZEEK
+          make test-import
+          make test-dashboard

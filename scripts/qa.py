@@ -1,0 +1,85 @@
+"""Run synthetic tests or build the UI fixture without opening a real monitoring session."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+TESTS = ROOT / "tests"
+
+
+def configure_imports(home):
+    # These overrides belong to this test process only. The app and its
+    # sandbox retain their own parser paths and restrictions.
+    import trace
+
+    trace.WIRESHARK = Path(os.getenv("WG_TEST_WIRESHARK", str(trace.WIRESHARK)))
+    default = home / ".local/opt/zeek-9.0.2/bin/zeek"
+    trace.ZEEK = Path(os.getenv("WG_TEST_ZEEK", str(default)))
+    tools = [trace.WIRESHARK / name for name in ("capinfos", "tshark", "editcap")]
+    for tool in [trace.SANDBOX, *tools, trace.ZEEK]:
+        if not tool.is_absolute() or not tool.is_file() or not os.access(tool, os.X_OK):
+            raise SystemExit(
+                f"Missing executable {tool}. Use macOS with sandbox-exec and set "
+                "WG_TEST_WIRESHARK to the Wireshark bin directory and WG_TEST_ZEEK "
+                "to the full Zeek executable path. Both paths must be absolute."
+            )
+
+
+def deny_live(*args, **kwargs):
+    raise AssertionError("Live collection is disabled in synthetic tests")
+
+
+def fixture():
+    runpy.run_path(str(ROOT / "qa" / "fixture.py"), run_name="__main__")
+    # The snapshot probes the installed app's fixed paths. In this isolated
+    # fixture the two tools have just completed a real import at test paths.
+    path = ROOT / "qa" / "fixture.json"
+    data = json.loads(path.read_text())
+    if data["trace"]["packets"] != 12 or len(data["trace"]["flows"]) != 2:
+        raise SystemExit("The sample did not produce the expected capture summary")
+    for name in ("snapshot", "snapshotLong"):
+        data[name]["tools"].update(wireshark=True, zeek=True)
+    path.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False))
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("mode", choices=("unit", "import", "fixture"))
+    mode = args.parse_args().mode
+    if sys.platform != "darwin":
+        args.error("Sillage tests require macOS and Apple Command Line Tools.")
+    os.chdir(ROOT)
+    sys.path[:0] = [str(TESTS), str(ROOT / "scope"), str(ROOT)]
+    original_home = Path.home()
+    with tempfile.TemporaryDirectory(prefix="wg-test-", dir="/tmp") as home:
+        # Set before importing engine, browserlink or the test decorators.
+        os.environ.update(HOME=home, MAC_COLLECTOR_SMOKE="0", MAC_ENGINE_SMOKE="0")
+        import collector
+
+        # Collector tests replace both hooks with synthetic implementations.
+        collector._Mach = collector._run = deny_live
+        if mode != "unit":
+            configure_imports(original_home)
+        if mode == "fixture":
+            fixture()
+            return 0
+
+        modules = [
+            path.stem for path in sorted(TESTS.glob("test_*.py"))
+            if (path.stem == "test_trace") == (mode == "import")
+        ]
+        suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
+        if not suite.countTestCases():
+            raise SystemExit(f"No {mode} tests discovered")
+        result = unittest.TextTestRunner().run(suite)
+        return 0 if result.wasSuccessful() else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
