@@ -55,10 +55,10 @@ let bucket = Math.floor(stats.startedAt / 2000);
 const states = {
   waiting: 'Waiting for a public web response.',
   connecting: 'Checking the local helper connection.',
-  ready: 'The local helper reached the Sillage socket.',
+  ready: 'The local helper reached Sillage.',
   idle: 'The helper went idle. It will reconnect on the next eligible request.',
   missing: 'Helper registration missing. Use Set up again in Sillage.',
-  denied: 'Brave refused the helper connection. Review the companion permissions.',
+  denied: 'The browser refused the helper connection. Review the companion permissions.',
   timeout: 'The local helper did not respond in time.',
   unavailable: 'The local helper is unavailable. Check that Sillage is monitoring.',
 };
@@ -603,7 +603,7 @@ function retire(session) {
 
 function fail(session, reason) {
   if (session !== channel) return;
-  // An interrupted batch may have reached the socket. Never replay it.
+  // An interrupted batch may have reached the receiver. Never replay it.
   stats.dropped += pending.length + session.outstanding;
   pending.length = 0;
   retire(session);
@@ -705,7 +705,7 @@ function connect() {
 }
 
 // The helper only sends its initial true after connecting to the private
-// UNIX socket. A separate, short-lived check never sends a record or counts
+// receiver. A separate, short-lived check never sends a record or counts
 // that handshake as a batch acknowledgement.
 function checkLink(answer) {
   const test = {};

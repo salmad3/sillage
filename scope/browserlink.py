@@ -316,6 +316,15 @@ class History:
             for f in flows
             if f["app"] in APPS and f["scope"] == "Internet" and (f["drx"] or f["dtx"])
         }
+        # A measured UDP transfer can share the endpoint of a TCP connection
+        # whose counters are unavailable. A webRequest supplies no transport
+        # identifier. Do not silently award that response to the UDP peer.
+        if pairs:
+            pairs.difference_update(
+                (f["app"], canonical(f["remote"]), f["rport"])
+                for f in flows
+                if f.get("measured") is False and f["app"] in APPS and f["scope"] == "Internet"
+            )
         self.recent.append((tick, max(1, min(3, round(elapsed))), pairs))
         records = set()
         # A browser event can arrive one poll late. Keep only events that match
