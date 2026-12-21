@@ -108,6 +108,8 @@ The 1 MiB cutoff is a display heuristic. A small transfer can still matter. Reso
 
 Open **Connections** and select a peer to check the counter status. A dash means Sillage lacks a measurement. An asterisk means the app total covers only some connections. If Windows withholds counters, verify the build before running it as administrator under the same account. Limited access can leave large gaps even when the sampler runs on schedule.
 
+For an established TCP connection, **Round trip** shows the smoothed time between a transmission and its acknowledgment. A nearby peer can register 0 ms. The monitor summarizes the current readings across sockets. **Retransmitted** counts bytes sent again since the last sample. The connection inspector shows the total observed on that socket. Uploads already include those bytes. Check for a sustained increase alongside rising round-trip times before drawing a conclusion from one burst.
+
 UDP rows describe active peers. An idle interval can separate two bursts into different rows. A peer on UDP port 443 alone cannot establish that a browser used QUIC. For a confirmed HTTP/3 download, follow the site into **Measured**. The HTTP/3 amount under a destination is part of that destination’s total.
 
 ## Investigate an executable
@@ -260,11 +262,15 @@ If you installed Sillage in `~/Applications`, run `python3 -IB scripts/doctor.py
 
 ## Analyze a capture
 
-Packet Lab runs on macOS and needs [local copies of Wireshark and Zeek](development.md#packet-lab). The rest of the workbench runs without them.
+Windows includes the capture reader. On macOS, [install Wireshark and Zeek](development.md#packet-lab) first.
 
-Open **Packet Lab → Try synthetic sample**. This runs the installed Wireshark tools and Zeek on a fictional DNS lookup and web request. Switch between Connections, DNS, TLS and HTTP. The sample uses plain HTTP, so the TLS tab is empty.
+Open **Packet Lab → Try synthetic sample**. The example starts with a lookup for `hello.example`. In **DNS**, follow the answer `203.0.113.80` back to **Connections**. The browser contacted that address and received a reply. **HTTP** shows the GET and its response code. **TLS** is empty because the example used plain HTTP.
 
-To examine a saved trace, choose **Open capture** and select one local uncompressed PCAP or PCAPNG file, up to 50 MiB and 250,000 packets. For mixed link types, export one interface first. The app limits results to 1,000 connections and 250 records per protocol. An unknown owner means no unambiguous process association was available. Sillage warns about incomplete TCP data when the parser reports it. It limits parser logs and removes its private temporary files after normal processing or cancellation. The original file stays in place. Trace results are separate from recorded activity. Select a trace connection to look for the responder IP in your retained history. An IP match does not prove the same process generated that trace.
+Choose **Open capture** to read one local, uncompressed PCAP or PCAPNG file. The limits are 50 MiB and 250,000 packets. If the capture mixes link types, export one interface first. The workbench shows up to 1,000 connections and 250 records per protocol. Only captures with usable process metadata can identify an app. Select a connection to look up its responder IP in local history. An address match alone cannot identify the process that made the earlier connection.
+
+On Windows, Packet Lab reads TCP and UDP conversations, ICMP echo exchanges, DNS answers, HTTP/1 hosts and visible TLS handshakes. It needs the opening SYN to interpret TCP data in each direction and examines up to 16 KiB per direction. A partial capture can show transferred bytes with no corresponding host or request. Fragmented packets and unsupported protocols can contribute to file totals without appearing in the connection table.
+
+The original file stays in place. Results stay out of monitoring history. Both readers run locally, with temporary files removed after processing.
 
 ## Coverage and privacy
 

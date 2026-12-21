@@ -77,10 +77,10 @@ Here, Precision started two minutes into the seven-minute interval. The 47.7 MiB
 
 The workbench samples every three seconds and keeps up to seven days of metadata on your device. You can pause collection, [shorten retention or clear history](docs/guide.md#coverage-and-privacy).
 
-Two workbench features need separate setup.
+For a closer look at a connection, start with the browser or a saved capture.
 
 - [Site Inspector](docs/guide.md#set-up-site-inspector) runs in Chrome, Brave, Edge, Chromium and Vivaldi. Load it in each browser you use and choose which sites it can observe.
-- [Packet Lab](docs/guide.md#analyze-a-capture) uses Wireshark and Zeek on macOS to open saved captures. The live monitor records no packet contents.
+- [Packet Lab](docs/guide.md#analyze-a-capture) opens local PCAP and PCAPNG files. Windows includes a reader. On macOS, install Wireshark and Zeek. The live monitor records no packet contents.
 
 ## Monorepo
 

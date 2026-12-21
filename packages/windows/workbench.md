@@ -8,9 +8,14 @@ Sillage starts with the apps and connections it can see. Rates follow on the nex
 
 Windows can restrict TCP counters and UDP tracing. Check the coverage notices first. To enable restricted counters, verify the build and choose **Run as administrator** under the same account. Sillage never requests elevation. If you enter a different administrator’s credentials, the workbench uses that account’s history and browser registrations.
 
-- A dash means the counter was unavailable. Zero means the measured interval was idle. An asterisk marks an app with partial readings.
+- A dash means the counter was unavailable. A zero rate means the measured interval was idle. An asterisk marks an app with partial readings.
+- For established TCP connections, the inspector shows smoothed round-trip time and observed retransmitted bytes. A local peer can register 0 ms. Retransmissions already count toward uploads.
 - UDP rows group datagrams by process and endpoint pair. An idle peer can disappear between bursts. A new row need not mean a new handshake.
 - Network totals come from physical adapters. Per-app totals can include loopback, VPN layers and retransmissions. Short transfers, protected processes and activity before the first reading can be missing.
+
+## Packet Lab
+
+Choose **Packet Lab → Try synthetic sample** to see the DNS answer and the HTTP request that followed it. **Open capture** reads one uncompressed PCAP or PCAPNG file from a local fixed drive. The limits are 50 MiB and 250,000 packets. The included reader runs in an isolated Windows process and needs no packet driver. It reads TCP and UDP conversations, ICMP echo exchanges, DNS, HTTP/1 and visible TLS hello fields. Missing handshakes, fragments or gaps can leave the protocol tables incomplete. App names require process records in the file. Capture results stay out of history.
 
 ## Browser activity
 

@@ -5,7 +5,7 @@
 | Target | What you can run | Requirements |
 | --- | --- | --- |
 | [Desktop workbench](#desktop-build) | Live monitoring, local history and optional [browser](guide.md#set-up-site-inspector) and [packet tools](#packet-lab) | macOS 13 or later with Xcode Command Line Tools |
-| [Windows workbench](#windows) | The same dashboard, TCP and UDP monitoring, history, Site Inspector and Precision | Windows x64 or ARM64, .NET Framework 4.8 or later and WebView2 |
+| [Windows workbench](#windows) | Live TCP and UDP monitoring, history, Site Inspector, Precision and [Packet Lab](#packet-lab) | Windows x64 or ARM64, .NET Framework 4.8 or later and WebView2 |
 | [TCP monitor](#standalone-tcp-monitor) | Live app and process rates, connection ownership and JSON output | Windows x64 or ARM64 with Python 3.12 or later. The window also uses Tcl/Tk |
 | [Development archive](../packages/windows/development.md) | Offline analysis and TCP ownership checks | Windows x64 or ARM64 with Python 3.12 or later |
 
@@ -36,7 +36,11 @@ Start-Process release/workbench/Sillage.exe
 
 The [Windows desktop](../packages/windows/Workbench.cs) loads the same packed page as the Swift host. It permits one local document, blocks external navigation and passes JSON through inherited pipes. The [engine process](../scope/windows_workbench.py) waits for the dashboard’s first read before starting the collector. A byte-range lock permits one writer to `%LOCALAPPDATA%\Sillage\history.sqlite`. Pausing stops the trace and browser receiver. Resuming starts a new baseline.
 
-The [collector](../scope/platforms/windows/collector.py) combines TCP counters with [UDP events](../scope/platforms/windows/udp_etw.py) from Microsoft-Windows-Kernel-Network. The [UDP reader](../scope/platforms/windows/udp.py) uses the event payload’s owner PID, validates its creation time against the event and groups payload bytes by local and remote endpoint. Lost events or a full table invalidate the interval. Batching can shift bytes across sample boundaries. Windows exposes active peers here. It cannot supply idle UDP bindings, a QUIC stream ID or a tab from these events. The workbench has no Windows readings for socket RTT or retransmission counters. Saved capture import still depends on the macOS parser sandbox.
+The [collector](../scope/platforms/windows/collector.py) combines TCP counters with [UDP events](../scope/platforms/windows/udp_etw.py) from Microsoft-Windows-Kernel-Network. The [UDP reader](../scope/platforms/windows/udp.py) uses the event payload’s owner PID, validates its creation time against the event and groups payload bytes by local and remote endpoint. Lost events or a full table invalidate the interval. Batching can shift bytes across sample boundaries. Windows exposes active peers here. It cannot supply idle UDP bindings, a QUIC stream ID or a tab from these events.
+
+For an established TCP socket the [EStats reader](../scope/platforms/windows/estats.py) requests data and [path statistics](https://learn.microsoft.com/en-us/windows/win32/api/tcpestats/ns-tcpestats-tcp_estats_path_rod_v0) separately. A path read can fail while byte counts remain available. The monitor checks the endpoint pair, socket creation time and process identity on both sides of the read. It accepts `SmoothedRtt` only after an RTT observation. A missing baseline, re-enabled counter or decrease in the 32-bit `BytesRetrans` counter breaks the interval. The next good pair starts measuring again.
+
+Windows history originally used zero for an unavailable RTT. The first upgrade converts those placeholders to SQL NULL. Later readings preserve measured zeros.
 
 ### Standalone TCP monitor
 
@@ -114,7 +118,7 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 
 The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS job](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The two native macOS browser tests run locally.
 
-The Windows jobs build x64 and ARM64 packages and launch each extracted desktop with `--verify` in temporary storage. They exercise IPv4 and IPv6 [UDP transfers](../tests/test_windows_udp.py), [history](../tests/test_windows_history.py), the dashboard, native messaging and both extensions. The [browser test](../qa/windows.cjs) runs Chrome for Testing in disposable profiles against a [local HTTP/3 server](../qa/h3/Program.cs). The server checks that the two responses share a connection. An independent browser observer checks the encoded lengths. The test verifies loopback exclusion first, then maps the fixture peer to a public address in the test worker and, for the standard extension, the test sampler. All transfers stay on loopback. Only the package is uploaded.
+The Windows jobs build x64 and ARM64 packages and launch each extracted desktop with `--verify` in temporary storage. They exercise live IPv4 and IPv6 [TCP path counters](../tests/test_windows_collector.py), [Packet Lab isolation and imports](../qa/windows_lab.py), [UDP transfers](../tests/test_windows_udp.py), [history](../tests/test_windows_history.py), the dashboard, native messaging and both extensions. The [browser test](../qa/windows.cjs) runs Chrome for Testing in disposable profiles against a [local HTTP/3 server](../qa/h3/Program.cs). The server checks that the two responses share a connection. An independent browser observer checks the encoded lengths. The test verifies loopback exclusion first, then maps the fixture peer to a public address in the test worker and, for the standard extension, the test sampler. All transfers stay on loopback. Only the package is uploaded.
 
 `make test-native` and `make test-precision` require a separate Apple silicon build of Chrome for Testing at `~/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app`. Both tests ignore `MACSCOPE_CHROMIUM`. The Playwright version in the lockfile installs a different build.
 
@@ -170,7 +174,11 @@ The [HTTP/2 test](../qa/precision.cjs) runs Chrome for Testing in disposable pro
 
 ## Packet Lab
 
-The app expects `capinfos`, `editcap` and `tshark` in `/Applications/Wireshark.app/Contents/MacOS` and Zeek at `~/.local/opt/zeek-9.0.2/bin/zeek`. Each parser runs under the macOS sandbox. If your installation differs, adjust [the parser paths](../scope/trace.py) and [the availability checks](../scope/platforms/macos.py) together before building.
+On Windows, the native file picker supplies the path. The [importer](../scope/platforms/windows/lab.py) opens a regular file on a local fixed drive and rejects reparse points and alternate streams. The [launcher](../scope/platforms/windows/sandbox.py) stages the embedded interpreter and the reader in a temporary directory. Each import gets a [Windows AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer) with no capabilities. The parent checks the token before sending the file bytes over an anonymous pipe. A job object limits the reader to one process, 384 MiB of private memory and 25 seconds of CPU time. The parent stops waiting after 35 seconds and accepts up to 4 MiB of JSON. There is no fallback to a reader running with the workbench’s permissions.
+
+The [capture reader](../scope/platforms/windows/packet.py) handles Ethernet, VLAN, loopback, raw IP and Linux cooked captures. It separates interfaces and sections even when endpoints overlap. It counts original packet lengths for the file and IP bytes for each TCP, UDP or ICMP echo conversation. It skips fragmented and unsupported traffic. The [protocol reader](../scope/platforms/windows/protocols.py) handles DNS, HTTP/1 and visible TLS hello fields. TCP parsing starts at the SYN in each direction and stops at a gap or the first 16 KiB. These limits can leave fewer records than Zeek. The reader never tries to decrypt traffic.
+
+On macOS, the app expects `capinfos`, `editcap` and `tshark` in `/Applications/Wireshark.app/Contents/MacOS` and Zeek at `~/.local/opt/zeek-9.0.2/bin/zeek`. Each parser runs under the macOS sandbox. If your installation differs, adjust [the parser paths](../scope/trace.py) and [the availability checks](../scope/platforms/macos.py) together before building.
 
 For tests alone you can point the runner at other installations. With both Homebrew formulae installed, run the following from the repository root.
 
