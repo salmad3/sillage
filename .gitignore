@@ -46,6 +46,11 @@ test-results/
 *.pem
 *.p12
 *.pfx
+*.p8
+*.keychain-db
+*.cer
+*.mobileprovision
+*.provisionprofile
 .env
 .env.*
 !scope/Network-demo.pcapng
