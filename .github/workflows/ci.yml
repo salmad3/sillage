@@ -34,12 +34,15 @@ jobs:
           test -x "$MACSCOPE_CHROMIUM"
       - name: Run offline Python and worker tests
         run: make test
-      - name: Build and verify the Mac app
-        run: make build
+      - name: Build the Mac app and the opt-in Precision extension
+        run: make build precision
       - name: Install locked QA packages
         run: make deps
       - name: Confirm the packed dashboard matches its sources
         run: make check-pack
+      - name: Exercise Site traffic and Measured with synthetic data
+        if: github.event_name != 'workflow_dispatch'
+        run: make test-traffic
       - name: Exercise the companion and check the published examples
         run: |
           make test-companion

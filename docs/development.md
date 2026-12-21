@@ -13,7 +13,7 @@ make test
 make deps
 make check-pack
 ./qa/node_modules/.bin/playwright-core install chromium
-make test-companion
+make test-companion test-traffic
 make figures
 ```
 
@@ -22,6 +22,7 @@ make figures
 | `make test` | SHA-256 sums for both packet samples and the routing index, synthetic Python tests and the extension worker |
 | `make check-pack` | Rebuilds the dashboard in a temporary directory and compares it byte for byte with the bundled page |
 | `make test-companion` | Renders the standard and Precision popups and the options page with synthetic responses in both themes |
+| `make test-traffic` | Exercises the bundled Site traffic and Measured views with a fresh offline fixture. Requires Chromium and the QA dependencies |
 | `make figures` | Checks the [displayed measurements](#screenshots) and renders both themes in `figures/` |
 | `make test-import` | Exercises the real parsers with the two bundled traces |
 | `make test-ui` | Generates a temporary data set for the dashboard and tests the workbench and companion. Requires the packet tools |
@@ -29,7 +30,7 @@ make figures
 | `make precision` | Builds an unpacked copy with debugger and local storage permissions in `release/Sillage Precision` |
 | `make test-precision` | Tests two tabs on one HTTP/2 connection and a second profile. Uses the same cached browser as `make test-native` and an ephemeral loopback server |
 
-The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS workflow](../.github/workflows/ci.yml) builds the app and checks the core tests and examples on pushes to `main` and pull requests. A manual workflow run adds the parser and dashboard tests. The native browser test runs locally.
+The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS workflow](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The native browser tests run locally.
 
 ## Screenshots
 

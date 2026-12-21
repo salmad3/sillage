@@ -1,4 +1,4 @@
-"""Fresh dashboard-only input for dashboard-examples.cjs. No saved fixture or Mac history."""
+"""Offline dashboard input for the example renderer and Site traffic tests."""
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from io import StringIO
@@ -55,7 +55,7 @@ def read_synthetic():
             fixture.create()
         data = json.loads((fixture.QA / "fixture.json").read_text())
     return {key: data[key] for key in (
-        "snapshot", "triage", "cases", "reviewEvidence", "publicEvidence", "investigate"
+        "snapshot", "rules", "triage", "cases", "reviewEvidence", "publicEvidence", "investigate"
     )}
 
 

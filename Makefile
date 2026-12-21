@@ -3,7 +3,7 @@ PYTHON ?= /usr/bin/python3
 NODE ?= node
 OUT ?= release
 
-.PHONY: help build precision test-precision test test-import deps pack check-pack fixture test-ui test-dashboard test-companion test-native figures check-assets
+.PHONY: help build precision test-precision test test-import deps pack check-pack fixture test-ui test-dashboard test-traffic test-companion test-native figures check-assets
 
 help:
 	@printf '%s\n' \
@@ -18,6 +18,7 @@ help:
 	  'make fixture      Regenerate qa/fixture.json with the real packet importers' \
 	  'make test-ui      Generate a fresh fixture and test the dashboard and popup' \
 	  'make test-dashboard  Generate the fixture and test only the dashboard' \
+	  'make test-traffic    Test Site traffic and Measured without packet tools' \
 	  'make test-companion  Test the popup and options page without packet tools' \
 	  'make figures      Render the README examples offline in both themes' \
 	  'make check-assets Verify the bundled sample and routing checksums' \
@@ -65,12 +66,14 @@ fixture:
 
 test-ui: test-dashboard test-companion
 
-test-dashboard: fixture
+test-dashboard: fixture test-traffic
 	"$(NODE)" qa/test.cjs
 	"$(NODE)" qa/alert-sources.cjs --packed
 	"$(NODE)" qa/source-view.cjs
-	"$(NODE)" qa/site-traffic.cjs
 	"$(NODE)" qa/viewport-check.cjs
+
+test-traffic:
+	PYTHON="$(PYTHON)" "$(NODE)" qa/site-traffic.cjs
 
 test-companion:
 	"$(NODE)" qa/companion-view.cjs

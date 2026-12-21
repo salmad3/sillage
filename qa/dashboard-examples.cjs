@@ -5,7 +5,7 @@
 // its executable path if needed. No live app or saved data.
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
+const dashboardInput = require('./dashboard-input.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -187,14 +187,7 @@ async function main() {
   const env = { HOME: tmp, CFFIXED_USER_HOME: tmp, TMPDIR: tmp, TZ: 'UTC', PATH: process.env.PATH };
   let browser;
   try {
-    const f = JSON.parse(
-      execFileSync(process.env.PYTHON || '/usr/bin/python3', ['-IBS', path.join(__dirname, 'dashboard-fixture.py'), root], {
-        cwd: tmp,
-        env,
-        encoding: 'utf8',
-        maxBuffer: 8 * 1024 * 1024,
-      }),
-    );
+    const f = dashboardInput(root);
     browser = await chromium.launch({
       headless: true,
       executablePath: process.env.MACSCOPE_CHROMIUM,

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'),
   path = require('node:path');
 const { chromium } = require('playwright-core');
-const fixture = require('./fixture.json');
+const { snapshot, rules } = require('./dashboard-input.cjs')();
 const load = (name) => fs.readFileSync(path.resolve(__dirname, '..', name), 'utf8');
 let html = load('scope/index.html');
 if (process.argv.includes('--source')) {
@@ -452,7 +452,7 @@ const exe = path.join(
           },
         },
       };
-    }, fixture);
+    }, { snapshot, rules });
     await p.setContent(html);
     await p.waitForSelector('#chart svg');
     const click = (a, v) =>
