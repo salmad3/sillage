@@ -338,44 +338,66 @@ assert.deepEqual(batches[0][3], {
 assert.equal(batches[0].length, 12);
 for (const item of batches[0].slice(4)) assert.deepEqual(item, { ...sample, source: '', kind: 'unknown' });
 
-// A slow or closed host cannot trigger a backlog, retry storm or replay.
-for (let i = 0; i < 100; i++) emit();
+// A competing initiator can arrive late in a page burst. Keep it even if
+// the previous batch is still awaiting acknowledgement.
+const burstHosts = Array.from({ length: 100 }, (_, i) => 'resource' + i + '.example');
+for (const host of burstHosts)
+  emit({
+    url: 'https://' + host,
+    initiator: host === burstHosts.at(-1) ? 'https://other.example' : 'https://article.example',
+  });
 assert.equal(batches.length, 1);
 ports[0].ack(true);
 assert.equal(batches[1].length, 64);
-assert.equal(info().dropped, 36);
+assert.equal(info().dropped, 0);
 assert.equal(info().acks, 1);
 assert.equal(info().delivered, 12);
 assert.equal(info().lastAck, now);
 assert.equal(info().series.at(-1), 12);
-assert.equal(info().pending, 64);
+assert.equal(info().pending, 100);
 now += 2000;
 ports[0].ack(true);
+assert.equal(batches[2].length, 36);
+assert.deepEqual(
+  batches
+    .slice(1)
+    .flat()
+    .map((r) => r.host),
+  burstHosts,
+);
+assert.equal(batches[2].at(-1).source, 'other.example');
+assert.equal(info().pending, 36);
+ports[0].ack(true);
+assert.equal(info().pending, 0);
+assert.equal(info().dropped, 0);
+assert.equal(info().delivered, 112);
+
+// A closed host cannot trigger a retry storm or replay.
 emit();
 fire(60);
-assert.equal(batches[2].length, 1);
+assert.equal(batches[3].length, 1);
 emit();
 ports[0].disconnect();
-assert.equal(info().dropped, 38);
+assert.equal(info().dropped, 2);
 assert.equal(info().pending, 0);
-assert.equal(info().delivered, 76);
-assert.equal(info().sent, 77);
+assert.equal(info().delivered, 112);
+assert.equal(info().sent, 113);
 assert.equal(info().code, 'unavailable');
 assert.equal(info().retryAfter, now + 30000);
-assert.deepEqual(info().series.slice(-2), [12, 64]);
+assert.deepEqual(info().series.slice(-2), [12, 100]);
 emit();
 assert.equal(ports.length, 1);
 now += 31000;
 emit({ url: 'https://next.example/' });
 assert.equal(ports.length, 2);
 ports[0].ack(true);
-assert.equal(batches.length, 3);
+assert.equal(batches.length, 4);
 ports[1].ack(true);
-assert.equal(batches[3].length, 1);
-assert.equal(batches[3][0].host, 'next.example');
+assert.equal(batches[4].length, 1);
+assert.equal(batches[4][0].host, 'next.example');
 ports[1].ack(true);
 ports[1].ack(true); // duplicate ready with no outstanding batch
-assert.equal(info().acks, 3);
+assert.equal(info().acks, 4);
 ports[1].disconnect();
 assert.equal(info().code, 'idle');
 emit();
@@ -499,6 +521,59 @@ ports[10].disconnect();
 delete runtime.lastError;
 assert.equal(info().code, 'denied');
 assert.ok(!JSON.stringify(info()).includes('secret'));
+assert.equal(timers.size, 0);
+
+// Whole stale batches ahead of fresh rows must not stall the relay until
+// another response arrives. Expiry applies at send time and under pressure.
+now += 31000;
+const staleStart = info();
+for (let i = 0; i < 128; i++) emit({ timeStamp: now - 8000 });
+emit({ url: 'https://fresh.example' });
+emit({ timeStamp: now - 8000 });
+const delayed = ports.at(-1);
+now += 1000;
+delayed.ack(true);
+assert.deepEqual(
+  batches.at(-1).map((row) => row.host),
+  ['fresh.example'],
+);
+assert.equal(info().dropped, staleStart.dropped + 129);
+assert.equal(info().pending, 1);
+delayed.ack(true);
+for (let i = 0; i < 512; i++) emit({ timeStamp: now - 8000 });
+now += 1000;
+emit({ url: 'https://after-sleep.example' });
+assert.equal(info().pending, 1);
+fire(60);
+assert.equal(batches.at(-1)[0].host, 'after-sleep.example');
+delayed.ack(true);
+assert.equal(info().dropped, staleStart.dropped + 129 + 512);
+assert.equal(info().delivered, staleStart.delivered + 2);
+delayed.disconnect();
+
+// Include in-flight records in the limit. A failed follow-up send must
+// clear the backlog and ignore further acknowledgements from the old port.
+const fullStart = info();
+for (let i = 0; i < 513; i++) emit();
+assert.equal(info().pending, 512);
+assert.equal(info().dropped, fullStart.dropped + 1);
+const full = ports.at(-1);
+full.ack(true);
+assert.equal(batches.at(-1).length, 64);
+emit();
+assert.equal(info().pending, 512);
+assert.equal(info().dropped, fullStart.dropped + 2);
+full.postMessage = () => {
+  throw Error('Host closed');
+};
+full.ack(true);
+full.ack(true);
+assert.ok(full.closed);
+assert.equal(info().pending, 0);
+assert.equal(info().sent, fullStart.sent + 64);
+assert.equal(info().delivered, fullStart.delivered + 64);
+assert.equal(info().dropped, fullStart.dropped + 2 + 448);
+assert.equal(info().retryAfter, now + 30000);
 assert.equal(timers.size, 0);
 console.log('Brave worker · filtering, batching, error states, health checks, counts and recovery passed');
 

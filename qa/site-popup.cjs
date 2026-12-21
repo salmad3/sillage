@@ -65,7 +65,7 @@ if (figures) fs.mkdirSync(path.join(root, 'figures'), { recursive: true });
         };
         window.chrome = {
           runtime: {
-            getManifest: () => ({ version: '1.5.0' }),
+            getManifest: () => ({ version: '1.5.1' }),
             sendMessage: async (m) => {
               if (Object.keys(m).length !== 1) throw Error('Unexpected disclosure');
               return structuredClone(m.action === 'site' ? window.input : window.health);

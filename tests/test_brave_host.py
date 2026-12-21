@@ -1,10 +1,12 @@
 """Test only local synthetic Chrome frames and a disposable receiver."""
 
 import base64
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import socket
 import sqlite3
 import struct
@@ -12,6 +14,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock, call, patch
 
 DIR = Path(__file__).resolve().parents[1] / "scope"
 HOST = DIR / "brave_host"
@@ -99,7 +102,7 @@ class NativePortTests(unittest.TestCase):
         self.assertEqual(set(manifest["permissions"]), {"webRequest", "nativeMessaging"})
         self.assertEqual(set(manifest["host_permissions"]), {"https://*/*", "http://*/*"})
         self.assertEqual(manifest["incognito"], "not_allowed")
-        self.assertEqual(manifest["version"], "1.5.0")
+        self.assertEqual(manifest["version"], "1.5.1")
         self.assertIn("Sillage", manifest["name"])
         self.assertNotIn("content_scripts", manifest)
         self.assertTrue(os.access(HOST, os.X_OK))
@@ -251,6 +254,28 @@ class NativePortTests(unittest.TestCase):
                 found.extend(self.receive())
             self.assertEqual(found, rows)
             self.assertEqual(proc.communicate(timeout=4), (OK, b""))
+
+    def test_only_rejected_datagrams_retry_within_one_frame_deadline(self):
+        deliver = runpy.run_path(str(HOST))["deliver"]
+        relay = Mock()
+        full = OSError(errno.ENOBUFS, "Receive queue full")
+        relay.send.side_effect = [1, full, 1, 1]
+        deliver(relay, [b"a", b"b", b"c"])
+        self.assertEqual(relay.send.call_args_list, [call(b"a"), call(b"b"), call(b"b"), call(b"c")])
+
+        relay.reset_mock()
+        relay.send.side_effect = [full, 1, full]
+        with patch.object(time, "monotonic", side_effect=[0, 0.01, 1]):
+            with self.assertRaises(OSError) as caught:
+                deliver(relay, [b"a", b"b", b"c"])
+        self.assertEqual(caught.exception.errno, errno.ENOBUFS)
+        self.assertEqual(relay.send.call_args_list, [call(b"a"), call(b"a"), call(b"b")])
+
+        relay.reset_mock()
+        relay.send.side_effect = [OSError(errno.ECONNREFUSED, "Receiver closed")]
+        with self.assertRaises(OSError):
+            deliver(relay, [b"a", b"b"])
+        relay.send.assert_called_once_with(b"a")
 
     def test_closed_receiver(self):
         with self.launch() as proc:

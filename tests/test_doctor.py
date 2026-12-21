@@ -32,7 +32,7 @@ class DoctorTests(unittest.TestCase):
             self.addCleanup(mock.stop)
         self.public = base64.b64encode(b"companion fixture public bytes").decode()
         self.manifest = {
-            "manifest_version": 3, "version": "1.5.0", "key": self.public,
+            "manifest_version": 3, "version": "1.5.1", "key": self.public,
             "incognito": "not_allowed",
             "permissions": ["webRequest", "nativeMessaging"],
             "host_permissions": ["http://*/*", "https://*/*"],

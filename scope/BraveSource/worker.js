@@ -4,6 +4,9 @@
 
 const HOST = 'local.macscope.brave';
 const BATCH = 64;
+// A page can finish several batches while the helper starts or acknowledges
+// a send. Bound the entire backlog, including the single batch in flight.
+const QUEUE_LIMIT = 512;
 const OBSERVATIONS = 2048;
 const WINDOW_SECONDS = 300;
 // Browser error text is version-dependent. Keep only these exact labels, never
@@ -67,6 +70,10 @@ function advance(now) {
   bucket = next;
 }
 
+function queued() {
+  return pending.length + (channel?.outstanding || 0);
+}
+
 function health() {
   const now = Date.now();
   advance(now);
@@ -79,7 +86,7 @@ function health() {
     state: states[status],
     retryAfter,
     series: series.slice(),
-    pending: pending.length + (channel?.outstanding || 0),
+    pending: queued(),
   };
 }
 
@@ -601,16 +608,25 @@ function watchdog(session) {
   session.deadline = setTimeout(() => fail(session, 'timeout'), 4000);
 }
 
+// A stale prefix may span several batches. Keep fresh rows in arrival order
+// even if the browser delivered their timestamps out of order.
+function discardStale() {
+  const now = Math.floor(Date.now() / 1000);
+  let kept = 0;
+  for (const entry of pending) {
+    if (entry.row.t >= now - 8 && entry.row.t <= now + 1) pending[kept++] = entry;
+  }
+  stats.dropped += pending.length - kept;
+  pending.length = kept;
+}
+
 function flush(session) {
   if (channel !== session || !session.ready || session.outstanding) return;
   clearTimeout(timer);
   timer = null;
-  // Drop records too old to correlate after sleep or a stalled helper.
-  const now = Math.floor(Date.now() / 1000);
-  const rows = pending.splice(0, BATCH);
-  const fresh = rows.filter(({ row }) => row.t >= now - 8 && row.t <= now + 1);
+  discardStale();
+  const fresh = pending.splice(0, BATCH);
   const batch = fresh.map(({ row }) => row);
-  stats.dropped += rows.length - batch.length;
   if (!batch.length) return;
   session.outstanding = batch.length;
   session.inflight = fresh.map((entry) => entry.observation).filter(Boolean);
@@ -713,7 +729,8 @@ function checkLink(answer) {
 
 function enqueue(row, observation = null) {
   const wait = retryAfter - Date.now();
-  if ((wait > 0 && wait <= 30000) || pending.length >= BATCH) {
+  if (queued() >= QUEUE_LIMIT) discardStale();
+  if ((wait > 0 && wait <= 30000) || queued() >= QUEUE_LIMIT) {
     stats.dropped++;
     return;
   }

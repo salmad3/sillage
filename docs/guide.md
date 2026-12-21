@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
 
-[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.12.0 and Site Inspector 1.5.0.
+[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.12.0 and Site Inspector 1.5.1.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 

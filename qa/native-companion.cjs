@@ -181,7 +181,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
       registered: true,
       redirects: true,
       errors: true,
-      version: '1.5.0',
+      version: '1.5.1',
       permissions: ['nativeMessaging', 'webRequest'],
       hosts: ['http://*/*', 'https://*/*'],
       native: true,

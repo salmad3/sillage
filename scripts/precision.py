@@ -20,7 +20,7 @@ def generate(out):
             or manifest["incognito"] != "not_allowed"):
         raise ValueError("Unexpected standard permissions")
     manifest.update(
-        name=NAME, version="1.6.1", minimum_chrome_version="125",
+        name=NAME, version="1.6.2", minimum_chrome_version="125",
         description="Measure received bytes on tabs you choose. Requires Sillage 2.10 or later.",
     )
     manifest["permissions"].extend(["storage", "debugger"])

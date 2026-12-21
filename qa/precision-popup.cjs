@@ -52,7 +52,7 @@ async function main() {
         window.chrome = {
           tabs: { getCurrent: async () => undefined },
           runtime: {
-            getManifest: () => ({ version: '1.6.1' }),
+            getManifest: () => ({ version: '1.6.2' }),
             sendMessage: async (m) => {
               if (m.action === 'site') return { site, code: 'ready', host: site.host };
               if (m.action === 'health')

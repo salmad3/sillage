@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -IBS
 """Sillage local browser bridge. A site read uses a separate one-shot port."""
 
+import errno
 import ipaddress
 import json
 import os
@@ -127,6 +128,21 @@ def packets(items, app, *, measuring=False):
         out.append(item)
     if out:
         yield prefix + b",".join(out) + b"]}"
+
+
+def deliver(relay, batch):
+    # Darwin can reject a local datagram with ENOBUFS while the receiver
+    # drains a burst. Retry that datagram alone, with one budget per frame.
+    deadline = time.monotonic() + 0.1
+    for packet in batch:
+        while True:
+            try:
+                relay.send(packet)
+                break
+            except OSError as error:
+                if error.errno != errno.ENOBUFS or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.002)
 
 
 def read_exact(length, timeout):
@@ -272,8 +288,7 @@ def measure(relay, path, folder, endpoint, app):
         if type(rows) is not list or len(rows) > 64:
             return
         if rows:
-            for packet in packets(rows, app, measuring=True):
-                relay.send(packet)
+            deliver(relay, packets(rows, app, measuring=True))
         accepted = len(rows)
 
 
@@ -314,8 +329,7 @@ def run():
                 respond_site(contents if first else None, path, folder, endpoint, app)
                 return
             first = False
-            for packet in packets(json.loads(contents.decode("utf-8")), app):
-                relay.send(packet)
+            deliver(relay, packets(json.loads(contents.decode("utf-8")), app))
 
 
 if __name__ == "__main__":
