@@ -98,7 +98,10 @@ try {
     if ((Get-Command link.exe).Source -ne (Join-Path $msvc 'link.exe')) {
         throw 'The x64 MSVC linker is unavailable.'
     }
-    cmake.exe -S z -B z/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVCPKG_TARGET_TRIPLET=x64-windows-static -DENABLE_ZEEK_UNIT_TESTS=no -DENABLE_CCACHE=no -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    # Use the policy versions declared by Zeek and its bundled projects.
+    $options = @('-DCMAKE_BUILD_TYPE=Release', '-DVCPKG_TARGET_TRIPLET=x64-windows-static',
+                 '-DENABLE_ZEEK_UNIT_TESTS=no', '-DENABLE_CCACHE=no')
+    cmake.exe -S z -B z/build -G Ninja @options
     cmake.exe --build z/build --parallel 4
 
     [IO.Directory]::CreateDirectory($output) | Out-Null
