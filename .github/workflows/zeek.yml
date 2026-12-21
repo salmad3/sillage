@@ -1,0 +1,51 @@
+name: Windows Zeek runtime
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Restore the offline runtime
+        id: runtime
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          key: zeek-windows-2025-x64-${{ hashFiles('scripts/zeek.ps1') }}
+          path: ${{ runner.temp }}/analyzers/Zeek
+      - name: Configure the Visual Studio toolchain
+        if: steps.runtime.outputs.cache-hit != 'true'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
+          sdk: "10.0.26100.0"
+      - name: Restore compiled dependencies
+        if: steps.runtime.outputs.cache-hit != 'true'
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          key: vcpkg-zeek-9.0.2-windows-2025-x64
+          path: ~/AppData/Local/vcpkg/archives
+      - name: Compile Zeek with offline libpcap
+        if: steps.runtime.outputs.cache-hit != 'true'
+        run: ./scripts/zeek.ps1 -OutputDirectory "$env:RUNNER_TEMP/analyzers" -BuildDirectory 'D:\sz'
+      - name: Verify the staged executable
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zeek = "$env:RUNNER_TEMP/analyzers/Zeek/zeek.exe"
+          $version = & $zeek --version 2>&1 | Out-String
+          if ($version -notmatch '\b9\.0\.2\b') { throw 'Unexpected Zeek version' }
+          $version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zeek-windows-x64
+          path: ${{ runner.temp }}/analyzers/Zeek
+          if-no-files-found: error
+          retention-days: 14
