@@ -399,9 +399,9 @@ sealed class Workbench : Form
     // rather than returning the contents of the runner's live dashboard.
     const string Verification = @"(async () => {
       let step = 0;
-      const until = async test => {
+      const until = async (test, attempts = 160) => {
         step++;
-        for (let i = 0; i < 160; i++) {
+        for (let i = 0; i < attempts; i++) {
           if (test()) return;
           await new Promise(resolve => setTimeout(resolve, 100));
         }
@@ -437,7 +437,10 @@ sealed class Workbench : Form
         if (await request('pickTrace', {path:'blocked'}).then(() => true, () => false)) throw Error();
         if (await request('pickTrace') !== null) throw Error();
         el('scroll').querySelector('[data-act=sample]').click();
-        await until(() => !labBusy && lab?.packets === 12 && lab?.flows.length === 2);
+        await until(() => !labBusy && lab?.packets === 12 && lab?.flows.length === 2, 450);
+        const full = S.tools.wireshark && S.tools.zeek;
+        if (lab.engine !== (full ? 'zeek' : 'builtin')) throw Error();
+        if (!el('scroll').innerText.includes(full ? 'Wireshark and Zeek' : 'Built-in reader')) throw Error();
         for (const tab of ['dns', 'http']) {
           el('scroll').querySelector('[data-act=labTab][data-val=' + tab + ']').click();
           await until(() => labTab === tab && el('scroll').innerText.includes('hello.example'));

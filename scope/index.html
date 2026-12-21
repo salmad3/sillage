@@ -9430,16 +9430,20 @@ async function history() {
 }
 function labPage() {
   const ready = windowsHost ? S.tools.packetLab : S.tools.wireshark && S.tools.zeek;
-  const intro = windowsHost
-    ? 'Inspect connections, DNS answers, HTTP hosts and TLS handshakes in an isolated Windows process.'
+  const builtIn = windowsHost && (lab ? lab.engine === 'builtin' : !S.tools.wireshark);
+  const intro = builtIn
+    ? 'Read connection totals and visible DNS, HTTP and TLS details with the built-in reader.'
     : 'Combine Wireshark process details with Zeek connection logs.';
-  const tools = windowsHost
+  const tools = builtIn
     ? panel(
-        title('Capture details', 'Local processing only') +
-          '<p class="bodycopy">App names come from process records in the file. For TCP, the reader needs the opening handshake and inspects the first 16 KiB in each direction. Encrypted contents stay private.</p>',
+        title('Built-in reader', 'Local processing only') +
+          '<p class="bodycopy">TCP analysis starts at the opening handshake and covers 16 KiB in each direction.</p>' +
+          (S.tools.zeek
+            ? '<p class="bodycopy">For stream reassembly and more protocols, run <b>Set up Packet Lab.cmd</b> beside Sillage.exe, then reopen Sillage. Setup downloads Wireshark once.</p>'
+            : ''),
       )
     : panel(
-        title('Analysis tools', 'Local processing only') +
+        title(windowsHost ? 'Wireshark and Zeek' : 'Analysis tools', 'Local processing only') +
           ['wireshark', 'zeek']
             .map(
               (k) =>
@@ -9486,7 +9490,7 @@ function labPage() {
     panel(
       title(
         lab.filename,
-        `${N(lab.packets)} packets · ${byte(lab.bytes)} · ${lab.duration.toFixed(3)} s`,
+        `${N(lab.packets)} packets · ${byte(lab.bytes)} · ${lab.duration.toFixed(3)} s · ${builtIn ? 'Built-in reader' : 'Wireshark and Zeek'}`,
         segments('labTab', options, labTab),
       ) +
         [...lab.warnings, labError]
@@ -9665,7 +9669,7 @@ function drawDetail() {
         ['Name', r.host || 'Unavailable'],
         ['Protocol', r.proto],
         r.proto === 'ICMP' ? ['ICMP type pair', r.lport + ' / ' + r.rport] : ['Service', r.service || 'Unknown'],
-        [windowsHost ? 'Connection state' : 'Zeek state', r.state],
+        [lab?.engine === 'builtin' ? 'Connection state' : 'Zeek state', r.state],
         ['Connection ID', r.uid],
         ['Duration', r.duration.toFixed(3) + ' seconds'],
         ['Originator IP bytes', byte(r.tx)],
