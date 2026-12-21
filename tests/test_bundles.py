@@ -1,0 +1,43 @@
+"""Check the contents of each target using only the source checkout."""
+
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts import bundle, doctor
+
+
+class BundleTests(unittest.TestCase):
+    def test_desktop_resources_include_only_the_standard_companion(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root) / "Resources"
+            bundle.stage_macos(target)
+            self.assertEqual(set(doctor.FILES), set(bundle.SITE_INSPECTOR))
+            files = {p.name for p in (target / "BraveSource").iterdir()}
+            self.assertEqual(files, set(bundle.SITE_INSPECTOR))
+            self.assertEqual({p.name for p in (target / "platforms").iterdir()},
+                             {"__init__.py", "macos.py", "macos_browser.py"})
+            self.assertTrue((target / "brave_host").is_file())
+            self.assertFalse((target / "Precision").exists())
+            with self.assertRaises(FileExistsError):
+                bundle.stage_macos(target)
+
+    def test_windows_archive_is_repeatable_and_excludes_native_desktop_files(self):
+        with tempfile.TemporaryDirectory() as root:
+            first = bundle.windows_dev(Path(root) / "one")
+            second = bundle.windows_dev(Path(root) / "two")
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            with ZipFile(first) as archive:
+                names = archive.namelist()
+                self.assertEqual(names, sorted(set(names)))
+                self.assertIn("scope/platforms/windows/tcp.py", names)
+                self.assertIn("scope/platforms/replay.py", names)
+                for name in bundle.SHARED:
+                    self.assertEqual(archive.read("scope/" + name), (bundle.SCOPE / name).read_bytes())
+                for name in bundle.MACOS:
+                    self.assertNotIn("scope/" + name, names)
+                self.assertFalse(any(name.endswith((".sqlite", ".sock", ".pyc", ".swift", ".pcapng"))
+                                     or "Precision/" in name for name in names))

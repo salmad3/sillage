@@ -116,6 +116,15 @@ jobs:
           $actual = git hash-object --no-filters scope/index.html
           $expected = git rev-parse HEAD:scope/index.html
           if ($actual -ne $expected) { throw 'Rebuild scope/index.html from web/' }
+      - name: Run the Windows development package outside the checkout
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = Join-Path $env:RUNNER_TEMP 'Sillage build'
+          python -X utf8 -IB scripts/bundle.py windows-dev "$out"
+          $dir = Join-Path $out 'unpacked'
+          Expand-Archive -LiteralPath (Join-Path $out 'sillage-windows-dev.zip') -DestinationPath $dir
+          Set-Location -LiteralPath $dir
+          python -X utf8 -IB tests/test_windows_tcp.py
       - name: Exercise Site traffic, Measured and both popups with synthetic data
         run: |
           $PSNativeCommandUseErrorActionPreference = $true

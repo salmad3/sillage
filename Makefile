@@ -3,11 +3,12 @@ PYTHON ?= /usr/bin/python3
 NODE ?= node
 OUT ?= release
 
-.PHONY: help build precision test-precision test test-portable test-import deps pack check-pack fixture test-ui test-dashboard test-traffic test-companion test-native figures check-assets
+.PHONY: help build windows-dev precision test-precision test test-portable test-import deps pack check-pack fixture test-ui test-dashboard test-traffic test-companion test-native figures check-assets
 
 help:
 	@printf '%s\n' \
 	  'make build        Build and verify the local app from the bundled dashboard' \
+	  'make windows-dev  Package the Windows engine and socket checks for development' \
 	  'make precision    Build the optional unpacked extension with per-tab measurement' \
 	  'make test-precision  Test two tabs over HTTP/2 in isolated Chrome profiles' \
 	  'make test         Run offline Python tests and the companion worker tests' \
@@ -26,8 +27,11 @@ help:
 	  'make test-native  Optional isolated Chrome for Testing 1243 extension smoke test'
 
 build:
-	env -u MACSCOPE_RESOURCES bash scripts/build.sh "$(OUT)"
+	bash scripts/build.sh "$(OUT)"
 	/usr/bin/codesign --verify --deep --strict "$(OUT)/Sillage.app"
+
+windows-dev:
+	"$(PYTHON)" -X utf8 -IB scripts/bundle.py windows-dev "$(OUT)"
 
 precision:
 	"$(PYTHON)" -IB scripts/precision.py "$(OUT)"

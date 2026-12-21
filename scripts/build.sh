@@ -9,15 +9,6 @@ if [ "$#" -ne 1 ] || [ -z "$1" ]; then
 fi
 work="$(cd "$(dirname "$0")/.." && pwd -P)"
 source_dir="$work/scope"
-assets="${MACSCOPE_RESOURCES:-$source_dir}"
-resources=("$work/LICENSE" "$assets/components.py" "$assets/index.html" "$assets/engine.py" "$assets/collector.py"
-           "$assets/insights.py" "$assets/triage.py" "$assets/identity.py"
-           "$assets/routing.py" "$assets/routes.bin" "$assets/evidence.py" "$assets/casefile.py"
-           "$assets/browsers.py" "$assets/popup_site.py" "$assets/traffic.py" "$assets/tabtraffic.py" "$assets/transport.py" "$assets/browserlink.py" "$assets/brave_host" "$assets/trace.py" "$assets/Network-demo.pcapng")
-runtime=("$assets/platforms/__init__.py" "$assets/platforms/macos.py" "$assets/platforms/macos_browser.py")
-for f in "$source_dir/Sillage.swift" "${resources[@]}" "${runtime[@]}"; do
-    [ -s "$f" ] || { printf 'Missing %s\n' "$f" >&2; exit 1; }
-done
 mkdir -p "$1" "$work/native-test/modules" "$work/native-test/tmp"
 destination="$(cd "$1" && pwd -P)/Sillage.app"
 if [ -L "$destination" ] || { [ -e "$destination" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$destination/Contents/Info.plist" 2>/dev/null || true)" != "local.macscope.desktop" ]; }; then
@@ -31,14 +22,8 @@ export CLANG_MODULE_CACHE_PATH="$work/native-test/modules"
 stage="$(mktemp -d "$(/usr/bin/getconf DARWIN_USER_TEMP_DIR)Sillage.build.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 app="$stage/Sillage.app"
-mkdir -p "$app/Contents/"{Resources,MacOS}
-cp -X "${resources[@]}" "$app/Contents/Resources/"
-mkdir -p "$app/Contents/Resources/platforms" "$app/Contents/Resources/BraveSource"
-cp -X "${runtime[@]}" "$app/Contents/Resources/platforms/"
-for file in manifest.json worker.js status.html status.js status.css icon16.png icon32.png icon64.png icon128.png regular.ttf sans.ttf OFL.txt; do
-    cp -X "$assets/BraveSource/$file" "$app/Contents/Resources/BraveSource/"
-done
-chmod 755 "$app/Contents/Resources/brave_host"
+mkdir -p "$app/Contents/MacOS"
+/usr/bin/python3 -IB "$work/scripts/bundle.py" macos-resources "$app/Contents/Resources"
 # Import only from the staged app. Leave the sampler and history unopened.
 HOME="$stage" /usr/bin/python3 -IB - "$app/Contents/Resources/engine.py" <<'PY'
 import runpy

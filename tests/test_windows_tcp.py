@@ -7,6 +7,7 @@ from pathlib import Path
 import socket
 import struct
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
@@ -110,3 +111,27 @@ class WindowsLoopbackTests(unittest.TestCase):
                 self.assertTrue((service, "*", 0, "LISTEN") in endpoints)
                 self.assertTrue((outgoing, host, service, "ESTABLISHED") in endpoints)
                 self.assertTrue((service, host, outgoing, "ESTABLISHED") in endpoints)
+
+
+class RuntimeTests(unittest.TestCase):
+    def test_shared_runtime_opens_offline(self):
+        import engine
+        import routing
+        from platforms import replay
+
+        self.assertTrue(routing.metadata()["available"])
+        page = Path(engine.__file__).with_name("index.html").read_text(encoding="utf-8")
+        self.assertIn("installHotkeys();", page)
+        with tempfile.TemporaryDirectory() as folder:
+            server = engine.Engine(folder, host=replay)
+            try:
+                self.assertIsNone(server.collector)
+                self.assertFalse(server.browser.listening)
+                self.assertEqual(server.handle({"action": "tabTraffic"})["summary"]["rx"], 0)
+                self.assertEqual(server.handle({"action": "siteTraffic"})["summary"]["public"]["rx"], 0)
+            finally:
+                server.stop()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
