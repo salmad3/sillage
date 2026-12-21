@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
 
-[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.13.1 and Site Inspector 1.5.2.
+[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.13.1, Site Inspector 1.5.2 and [Precision 1.6.3](#measure-one-tab).
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -46,7 +46,7 @@ If macOS supplies an incomplete socket list, Sillage keeps the rows it could rea
 
 **Monitor** and unfiltered **Investigate** measure physical `en` interfaces. The interface list separates tunnels, loopback and other links. App totals and filtered investigations use socket bytes, including local or VPN layers. Avoid adding those layers to physical totals. Bytes count at the poll ending within the selected window.
 
-**History** shows retained socket sessions, process records and per-minute app totals. The connection list includes sessions last observed within the chosen period and reports their full observed totals. For bytes within an exact interval, use **Investigate**. The history refresh button requests a fresh result set.
+**History** shows retained socket sessions, process records and per-minute app totals. The connection list selects sessions by the last time Sillage saw them. Their totals can include bytes from before the selected period. When the start of a session ages out of retained history, Sillage resets its counters. Use **Investigate** to count bytes within a specific interval.
 
 ## Review unusual activity
 
@@ -112,10 +112,10 @@ The Mac app can sample a browser’s sockets on its own. To see which sites init
 
 1. Launch each browser once. In Sillage, choose **Settings → Request sources → Set up**. Review the prompt. Sillage registers its helper for your account and reveals the extension folder in Finder.
 2. Open `chrome://extensions` in Chrome or Chromium, `brave://extensions` in Brave, `edge://extensions` in Edge or `vivaldi://extensions` in Vivaldi. Enable **Developer mode**, choose **Load unpacked** and select the folder from Finder. You can also press **⇧⌘G** and enter `~/Library/Application Support/MacScope/BraveSource`.
-3. Choose which sites the extension can observe. Repeat the second step in each browser, using the same folder. Leave it in place. If you add a browser later, move Sillage or install an update, choose **Set up again** and reload Site Inspector in each browser.
+3. Choose which sites the extension can observe. Repeat the second step in each browser, using the same folder. Leave it in place. After adding a browser, moving Sillage or updating the app, choose **Set up again**. This refreshes the helper registrations and the standard extension. Reload Site Inspector in each browser. [Precision updates separately](#measure-one-tab).
 4. With Sillage running, open a public website and check **Link** in the extension. Allow up to 30 seconds to reconnect after a pause. In **Browser activity**, choose a browser to see its traffic and connection checks. On a new alert, open **Request sources** to examine the matches for that app.
 
-To revoke access in one browser, remove the extension there. **Turn off** in Sillage removes the helper registrations and erases saved matches, checks and related alerts for every browser. Remove Site Inspector from each browser to revoke its permissions. **Clear history** deletes recordings and pauses monitoring while keeping the setup preference.
+To revoke access in one browser, remove the extension there. **Turn off** in Sillage removes the helper registrations and erases saved matches, connection checks, related alerts and Precision measurements for every browser. Remove Site Inspector from each browser to revoke its permissions. **Clear history** deletes recordings and pauses monitoring while keeping the setup preference.
 
 The companion has permission to observe HTTP(S) requests on allowed sites. It sends a reduced record through [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). Matched responses can store sensitive hostnames, a reported initiator host or extension ID, IP, effective port and timestamps. No cookies, URL paths, query strings, headers, page contents or tab titles are saved. Browser rows use the same history window as socket metadata with limits of 100,000 matched responses and 20,000 connection checks. The private local socket exists only during enabled collection. The helper can remain idle briefly while disconnected. Standard Sillage socket sampling still covers the browser as a whole, including private windows.
 
@@ -131,7 +131,7 @@ Open **Sillage · Site Inspector** in the browser’s Extensions menu. The popup
 - **Seen** marks a public response the browser observed in this tab without a matching socket. These supplementary records stay in the extension’s memory for up to five minutes while the local link is active. They include the tab ID, source and destination hostnames, port and time. No extra history is written. A worker restart or link reset can clear them earlier. Their bytes are unknown and excluded from the estimate.
 - Sort by **Host**, **Matches** or **Est. traffic**. Press **/** to filter. The list shows up to 64 destinations with warning patterns prioritized. The chart and totals include all qualifying destinations, even while you filter the list.
 - Hover or use arrow keys on the chart to inspect ten seconds at a time. The orange line traces estimates and the fine lines show smoothed values. Press **Escape** to return to five minutes. The overview refreshes about every eight seconds while the popup stays open. Details hold their timestamp until you go back.
-- Estimates include bytes received and sent by a single identifiable browser socket in matching samples. Shared, conflicting, missing or parallel socket evidence is excluded. A dash means no byte estimate. Socket reuse can still combine requests. Counts of recorded matches are distinct observations, not full request totals. Short connections, blocked or cached resources, missing site access and disabled checks can leave gaps.
+- A dash means Sillage has no byte estimate. Each estimate requires a single matching socket and a consistent destination. Several requests can use that socket. **Matches** counts distinct observations, so requests that look identical within a second can count as one.
 - Choose **Link** for delivery counters or **Diagnostics** for the developer report. Neither exports site observations. The popup queries only the active public hostname using the existing helper. No additional permissions are required. Paths, queries, cookies, page contents and tab IDs are excluded from that query. Internal pages, IP literals, local hostnames and private windows are outside its scope.
 
 <p>
@@ -141,17 +141,23 @@ Open **Sillage · Site Inspector** in the browser’s Extensions menu. The popup
   </picture>
 </p>
 
+### Why the popup and dashboard can differ
+
+The popup covers five minutes. **Site traffic → Sources** defaults to seven. Even if you align the intervals, the popup can count a direct visit that Sources lists under **Page navigation**. Sources needs a [matching request from the site](#how-to-read-the-numbers) to assign those bytes. When the source is clear but the destination is ambiguous, the site can receive credit in Sources. The popup needs both names.
+
 ## Measure one tab
 
 Two tabs can load the same site over one HTTP/2 connection. The Mac sees a single socket. **Site Inspector Precision** asks Chromium for each completed response in the tabs you choose. This works even when both tabs use the same server at the same time.
 
 Precision is a separate build for Chromium 125 or later with [debugger support](https://developer.chrome.com/docs/extensions/reference/api/debugger). Chrome requires the [debugger permission at installation](https://developer.chrome.com/docs/extensions/reference/api/permissions). That permission gives an extension broad access to a tab, including sensitive request details. The standard build leaves it out.
 
-1. Build with `make build precision`. Open Sillage 2.10 or later and choose **Settings → Request sources → Set up**. Resume monitoring. If you already use the standard extension, you can try Precision in a separate regular profile.
+1. Build with `make build precision`. Open the newly built Sillage app and choose **Settings → Request sources → Set up**. Resume monitoring. If you already use the standard extension, you can try Precision in a separate regular profile.
 2. Open that profile’s Extensions page. With **Developer mode** on, choose **Load unpacked** and select `release/Sillage Precision`. Keep the folder in place. Both builds use the same extension ID, so each profile can load only one. To switch builds within a profile, remove the existing extension first.
 3. On a public site, open the popup and choose **This tab → Start measuring**. Use the page or reload it to measure a fresh load. Closing the popup leaves the measurement running. The **REC** badge marks the tab. Repeat in a second tab to compare them.
-4. Open **Browser activity → Tabs** in Sillage. Match the profile and tab labels to the ones in the popup. Choose a period, filter by browser or profile and select a row to see destinations, response counts and received bytes by protocol. Refresh after a sample to pick up new responses.
+4. In Sillage, open **Browser activity → Site traffic → Measured**. Select the site, then match the profile and tab labels to the popup. The destination list updates as responses finish. To filter by profile or compare protocols, open **Browser activity → Tabs** and choose **Refresh** after the next sample.
 5. Choose **This tab → Stop measuring** or cancel the browser’s debugger session. Each measurement lasts up to five minutes. Changing hostnames, moving the tab to another window, closing it or pausing Sillage ends the session. Up to eight tabs can run at once in each profile.
+
+After pulling changes, run `make precision` and reload the unpacked extension in the browser. If you originally loaded a copy from another location, update that copy before reloading.
 
 **What the reading means.** The popup counts encoded bytes Chromium reports for completed public responses in the main tab target. It skips cache hits, service worker responses, failed loads and earlier hops in a redirect. Separate frame targets, workers, streaming connections and requests already underway at Start can be missing. A session without a qualifying response has no saved row. The dashboard shows responses delivered to Sillage, so a gap in delivery can leave its count lower.
 
@@ -159,7 +165,9 @@ Precision is a separate build for Chromium 125 or later with [debugger support](
 
 **What stays on this Mac.** The extension keeps a random profile label in local extension storage and makes a fresh tab label on every Start. Removing the extension resets that profile label. Sillage stores random identifiers for the profile, session and response along with the browser, time, site and destination hostnames, protocol and byte count. The labels can link sessions in a profile without recording its name, email address or browser tab number. The debugger can deliver URLs and headers while attached. Precision discards these details and never requests response bodies. Private windows are excluded.
 
-The usual retention setting applies, with a separate limit of 100,000 completed responses across profiles. When Sillage detects a dropped measurement, it records the affected second. The warning can appear for any browser in that interval because the record contains no site, tab or profile. Pausing or restarting preserves these warnings. Turning off Request sources or clearing history erases the measurements and warnings. The profile label remains in the extension until removal.
+**Some responses may be missing** appears when the selected interval reaches the 100,000-response limit or includes a known gap. The limit applies across browsers and profiles. For a dropped measurement, Sillage records only the affected second, so the warning cannot identify which tab lost data. Responses that never reach the receiver can be missing without a warning.
+
+Measurements and gap times follow your retention setting and survive a pause or restart. Turning off Request sources or clearing history erases both. The profile label stays in the extension until removal.
 
 ## Rank sites and destinations
 
@@ -252,5 +260,5 @@ To examine a saved trace, choose **Open capture** and select one local uncompres
 - **Monitor** measures the physical `en` interfaces. **Interfaces** separates tunnels, loopback and other links. An app's socket activity can include local traffic and VPN layers, so the totals can differ. Avoid adding physical and VPN totals together.
 - Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. It does not change the VPN, firewall, DNS or proxy settings.
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 800,000 nonzero socket changes, 200,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
-- Sillage keeps the original MacScope directory for existing installations. The local database is `~/Library/Application Support/MacScope/history.sqlite`. Only your account has normal file access. It has no separate database encryption. **Settings → Clear history** deletes activity, pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. Previously created backups are outside the app's control.
+- Sillage keeps the original MacScope directory for existing installations. The local database is `~/Library/Application Support/MacScope/history.sqlite`. Only your account has normal file access. It has no separate database encryption. **Settings → Clear history** deletes activity, pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
 - To remove Sillage, first turn off the extension link and remove its extension if installed. Quit the app, then move the Sillage app and its data folder to the Trash. Wireshark and Zeek remain separate.

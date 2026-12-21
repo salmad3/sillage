@@ -6,6 +6,8 @@ Run `make build` at the repository root on macOS 13 or later with Xcode Command 
 
 The engine uses the Python standard library. The app looks for `/opt/homebrew/bin/python3` and falls back to `/usr/bin/python3`. The native messaging helper uses the system interpreter. A regular build uses the bundled [dashboard](../scope/index.html). To change the interface, edit [web](../web/), then run `make deps`, `make pack` and `make build`. Commit the regenerated page with its source.
 
+Use one Conventional Commit subject per commit and leave the body empty. Put any rationale and test results in the pull request.
+
 Install Node.js 20 or later for tests. From a clean checkout, run the following commands to check the core components without enabling monitoring.
 
 ```sh
@@ -17,6 +19,12 @@ make test-companion test-traffic
 make figures
 ```
 
+To use an existing Chrome installation for the interface tests and screenshots, skip the Chromium install command and set the same executable path as CI before running the tests.
+
+```sh
+export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+```
+
 | Target | What it checks |
 | --- | --- |
 | `make test` | SHA-256 sums for both packet samples and the routing index, synthetic Python tests and the extension worker |
@@ -25,12 +33,14 @@ make figures
 | `make test-traffic` | Exercises the bundled Site traffic and Measured views with a fresh offline fixture. Requires Chromium and the QA dependencies |
 | `make figures` | Checks the [displayed measurements](#screenshots) and renders both themes in `figures/` |
 | `make test-import` | Exercises the real parsers with the two bundled traces |
-| `make test-ui` | Generates a temporary data set for the dashboard and tests the workbench and companion. Requires the packet tools |
-| `make test-native` | Runs the real helper and extension in an isolated browser profile. Requires the cached Playwright Chromium 1243 build for Apple silicon and a volume that supports file cloning |
+| `make test-ui` | Regenerates the ignored `qa/fixture.json` and tests the dashboard and companion. Requires the packet tools |
+| `make test-native` | Runs the real helper and extension in an isolated browser profile. Requires a volume that supports file cloning |
 | `make precision` | Builds an unpacked copy with debugger and local storage permissions in `release/Sillage Precision` |
 | `make test-precision` | Tests two tabs on one HTTP/2 connection and a second profile. Uses the same cached browser as `make test-native` and an ephemeral loopback server |
 
-The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS workflow](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The native browser tests run locally.
+The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS workflow](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The two native browser tests run locally.
+
+`make test-native` and `make test-precision` require a separate Apple silicon build of Chrome for Testing at `~/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app`. Both tests ignore `MACSCOPE_CHROMIUM`. The Playwright version in the lockfile installs a different build.
 
 ## Screenshots
 
@@ -43,6 +53,8 @@ The [site fixture](../qa/site-fixture.py) calls the same report query as Site In
 ## Reconstructing the alert minute
 
 The [Swift shell](../scope/Sillage.swift) owns the native window, file picker and process pipe. The [collector](../scope/collector.py) compares successive Darwin counters. The [engine](../scope/engine.py) stores those readings, evaluates rules and prunes history. The app reads the same history when the user returns to an alert.
+
+The collector and [executable inspector](../scope/identity.py) both ask `ps` for process start times in UTC. A local timestamp can occur twice when clocks go back. Comparing UTC seconds lets the inspector distinguish those processes and reject a reused process ID. The dashboard still displays local time.
 
 [Review](../scope/triage.py) groups events by app and time. [Evidence](../scope/evidence.py) reconstructs the individual windows from socket sessions and counter changes. The [case report](../scope/casefile.py) combines them with nearby events and network operators. Keep missing polls distinct from measured zeroes. An interval without usable detail can change whether a comparison is justified.
 
@@ -110,7 +122,7 @@ The installation checker expects the app at `~/Applications/Sillage.app`. A buil
 | 2 | An integrity, ownership or read check needs attention. |
 | 64 | Incorrect command usage. |
 
-The local file comparison cannot establish code provenance.
+The checker compares the prepared standard extension with the installed app and checks the native host registration Chrome shares with Brave. It cannot establish code provenance or verify Precision, other browsers’ registrations or which extension a profile loaded. Run **Link → Check link** in each profile to confirm that the helper responds.
 
 In the companion choose **Diagnostics → Preview JSON**. **Copy status JSON** exports schema `macscope.companion/v1` on demand. No remote API, listener or automatic sharing is required. A consumer should validate the schema and treat an unknown version as unsupported.
 

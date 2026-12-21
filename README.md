@@ -1,6 +1,6 @@
 # Sillage
 
-Sillage is a network monitor for macOS. It shows where your apps connect and how much traffic they send and receive. You can go back to a transfer after the connection has closed, even if the app has quit.
+Sillage is a network monitor for macOS. It shows where your apps connect and how much they send and receive. You can trace a spike on the graph back to the connections that carried the traffic, even after the app has quit.
 
 [Build from source](#run-locally) · [User guide](docs/guide.md) · [Site Inspector](#site-inspector) · [Development](docs/development.md)
 
@@ -11,7 +11,7 @@ Sillage is a network monitor for macOS. It shows where your apps connect and how
   </picture>
 </p>
 
-*The screenshots use fictional apps and synthetic traffic. You can [render them locally](docs/development.md#screenshots) without opening a browser profile or recording a session.*
+*The screenshots use fictional apps and synthetic traffic. You can [render them locally](docs/development.md#screenshots) without using a personal browser profile or recording a session.*
 
 ## Follow a transfer
 
@@ -28,7 +28,7 @@ Drag across the traffic graph to open [Investigate](docs/guide.md#start-with-an-
 
 ## Site Inspector
 
-Open Site Inspector in your browser to see which hosts the current site contacts. The popup shows five minutes of estimated traffic. Select a destination to inspect its connections or read a warning in context.
+Open [Site Inspector](docs/guide.md#set-up-site-inspector) to see which hosts the current site contacts. The popup estimates traffic for the last five minutes. If you have the same site open in several tabs or profiles of that browser, they can all contribute. Select a destination to inspect its connections and warnings.
 
 <p align="center">
   <picture>
@@ -41,11 +41,13 @@ Open Site Inspector in your browser to see which hosts the current site contacts
   </picture>
 </p>
 
-A browser can finish a request between two samples. Site Inspector marks the destination **Seen** and leaves the byte count blank. It also excludes traffic it can’t assign to a single destination. [How estimates work](docs/guide.md#how-to-read-the-numbers)
+A request can finish between two samples. If the active tab saw a response and Sillage missed the connection, the popup can still list its destination as **Seen**. A dash in the traffic column means the byte count is unknown.
 
 In the Mac app, select a site under **Browser activity → Site traffic**. [Pin a spike](docs/guide.md#inspect-a-spike) to see which destinations accounted for the upload, download or new connections at that moment. The graph keeps moving while you read.
 
-Two tabs can share a connection. Choose **Shared / unclear** to see what kept Sillage from assigning traffic. To tell the downloads apart, [start Precision in each tab](docs/guide.md#measure-one-tab). Under **Site traffic → Measured**, select a site and then a tab to see which hosts sent it data. The Mac still counts the connection once.
+When tabs share a connection, the Mac can count the bytes without knowing which tab received them. Select **Shared / unclear** to see [why traffic stayed unassigned](docs/guide.md#how-to-read-the-numbers).
+
+[Precision](docs/guide.md#measure-one-tab) is an optional build of Site Inspector that requires debugger permission. Start measuring in each tab, then reload the pages you want to compare. Under **Site traffic → Measured**, select a site and a tab to see how many bytes the browser reported for each host’s completed responses. Uploads and connection overhead stay outside those counts.
 
 ## Run locally
 
@@ -67,6 +69,6 @@ Two features need separate setup.
 
 ## Monorepo
 
-The [Mac app](scope/Sillage.swift) hosts the [dashboard](web/) and starts the [local engine](scope/engine.py). The [browser extension](scope/BraveSource/) connects through a [native messaging helper](scope/brave_host). See the [development guide](docs/development.md) for build targets, tests and diagnostics.
+The [Mac app](scope/Sillage.swift) hosts the [dashboard](web/) and starts the [local engine](scope/engine.py). [Site Inspector](scope/BraveSource/) and its optional [Precision build](scope/Precision/) share a [native messaging helper](scope/brave_host). See the [development guide](docs/development.md) for build targets, tests and diagnostics.
 
 [MIT license](LICENSE) · [Third-party notices](docs/development.md#bundled-assets)
