@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-import browserlink
+from . import macos_browser
 
 
 class SessionInUse(BlockingIOError):
@@ -47,7 +47,7 @@ def open_history(folder):
 
 
 def browser(folder):
-    return browserlink.Link(folder)
+    return macos_browser.Link(folder)
 
 
 def collector():

@@ -9,7 +9,6 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
-import browserlink
 import engine
 import platforms
 
@@ -42,6 +41,8 @@ class MacHostTests(unittest.TestCase):
             pass
 
     def test_default_engine_restricts_existing_history_and_uses_the_mac_receiver(self):
+        from platforms.macos_browser import Link
+
         self.folder.mkdir(parents=True)
         db = self.folder / "history.sqlite"
         db.touch()
@@ -52,7 +53,7 @@ class MacHostTests(unittest.TestCase):
         self.assertEqual(server.history_path, db)
         self.assertEqual(stat.S_IMODE(db.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.folder.stat().st_mode), 0o700)
-        self.assertIsInstance(server.browser, browserlink.Link)
+        self.assertIsInstance(server.browser, Link)
         self.assertFalse(server.browser.listening)
 
     def test_resume_starts_with_fresh_collector_baselines(self):

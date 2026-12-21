@@ -111,7 +111,7 @@ class PopupTest(unittest.TestCase):
                 self.sample(at, session=app, app=app)
                 self.event(at, app=app)
         self.event(-3, source="old.example", age=1)
-        browserlink.Link.prune(self.db, NOW - 3)
+        browserlink.History.prune(self.db, NOW - 3)
         result = self.query()
         self.assertEqual((result["matches"], result["sharedConnections"], result["rx"]), (2, 1, 0))
         self.assertNotIn("old.example", json.dumps(result))

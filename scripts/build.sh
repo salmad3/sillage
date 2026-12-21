@@ -10,11 +10,11 @@ fi
 work="$(cd "$(dirname "$0")/.." && pwd -P)"
 source_dir="$work/scope"
 assets="${MACSCOPE_RESOURCES:-$source_dir}"
-resources=("$work/LICENSE" "$assets/index.html" "$assets/engine.py" "$assets/collector.py"
+resources=("$work/LICENSE" "$assets/components.py" "$assets/index.html" "$assets/engine.py" "$assets/collector.py"
            "$assets/insights.py" "$assets/triage.py" "$assets/identity.py"
            "$assets/routing.py" "$assets/routes.bin" "$assets/evidence.py" "$assets/casefile.py"
            "$assets/browsers.py" "$assets/popup_site.py" "$assets/traffic.py" "$assets/tabtraffic.py" "$assets/transport.py" "$assets/browserlink.py" "$assets/brave_host" "$assets/trace.py" "$assets/Network-demo.pcapng")
-runtime=("$assets/platforms/__init__.py" "$assets/platforms/macos.py")
+runtime=("$assets/platforms/__init__.py" "$assets/platforms/macos.py" "$assets/platforms/macos_browser.py")
 for f in "$source_dir/Sillage.swift" "${resources[@]}" "${runtime[@]}"; do
     [ -s "$f" ] || { printf 'Missing %s\n' "$f" >&2; exit 1; }
 done

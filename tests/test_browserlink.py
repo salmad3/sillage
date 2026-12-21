@@ -22,7 +22,6 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_engine import CLOCK, engine, flow, process, sample
 import browserlink as link
-import browsers
 
 CHROME = "Google Chrome"
 
@@ -39,6 +38,14 @@ def encode(items):
 
 
 class EnvelopeTests(unittest.TestCase):
+    def test_browser_labels_survive_identical_response_batches(self):
+        batch = [response(CLOCK)]
+        for app in link.APPS:
+            with self.subTest(app=app):
+                packet = encode(dict(app=app, rows=batch))
+                rows, _ = link.decode_packet(packet, CLOCK, CLOCK - 6)
+                self.assertEqual([row[-1] for row in rows], [app])
+
     def test_untrusted_packets_and_response_fields(self):
         def parse(*items):
             return link.decode_packet(encode(dict(app=CHROME, rows=items)), CLOCK, CLOCK - 6)[0]
@@ -76,21 +83,6 @@ class EnvelopeTests(unittest.TestCase):
         self.assertEqual([r[4] for r in rows], ["site", "extension", "navigation", "unknown"])
         self.assertEqual(rows[-1][1], "2606:4700:4700::1111")
         self.assertEqual(parse(response(CLOCK - 9)), [])
-
-
-    def test_browser_identity_requires_the_outer_bundle_and_main_executable(self):
-        with tempfile.TemporaryDirectory() as root:
-            for app, (identifier, _) in browsers.BROWSERS.items():
-                bundle = Path(root) / (app + ".app") / "Contents"
-                bundle.mkdir(parents=True)
-                executable = bundle / "MacOS" / app
-                info = bundle / "Info.plist"
-                info.write_bytes(plistlib.dumps(dict(CFBundleIdentifier=identifier, CFBundleExecutable=app)))
-                self.assertEqual(browsers.browser_for_executable(executable), app)
-                self.assertIsNone(browsers.browser_for_executable(executable.with_name("Helper")))
-                info.write_bytes(plistlib.dumps(dict(CFBundleIdentifier="wrong", CFBundleExecutable=app)))
-                self.assertIsNone(browsers.browser_for_executable(executable))
-            self.assertIsNone(browsers.browser_for_executable("/usr/bin/python3"))
 
     def test_upgrade_preserves_history_once_and_allows_identical_browser_events(self):
         db = sqlite3.connect(":memory:")
@@ -134,8 +126,30 @@ class EnvelopeTests(unittest.TestCase):
         self.assertFalse(db.in_transaction)
 
 
+class BrowserIdentityTests(unittest.TestCase):
+    def test_browser_identity_requires_the_outer_bundle_and_main_executable(self):
+        import browsers
+
+        self.assertEqual(link.APPS, tuple(browsers.BROWSERS))
+        with tempfile.TemporaryDirectory() as root:
+            for app, (identifier, _) in browsers.BROWSERS.items():
+                bundle = Path(root) / (app + ".app") / "Contents"
+                bundle.mkdir(parents=True)
+                executable = bundle / "MacOS" / app
+                info = bundle / "Info.plist"
+                info.write_bytes(plistlib.dumps(dict(CFBundleIdentifier=identifier, CFBundleExecutable=app)))
+                self.assertEqual(browsers.browser_for_executable(executable), app)
+                self.assertIsNone(browsers.browser_for_executable(executable.with_name("Helper")))
+                info.write_bytes(plistlib.dumps(dict(CFBundleIdentifier="wrong", CFBundleExecutable=app)))
+                self.assertIsNone(browsers.browser_for_executable(executable))
+            self.assertIsNone(browsers.browser_for_executable("/usr/bin/python3"))
+
+
 class BrowserLinkTests(unittest.TestCase):
     def setUp(self):
+        from platforms import macos_browser
+
+        self.native = macos_browser
         # A short home keeps the actual socket below Darwin's path limit.
         sandbox = tempfile.TemporaryDirectory(dir="/tmp", prefix="scope-link-")
         self.addCleanup(sandbox.cleanup)
@@ -144,11 +158,13 @@ class BrowserLinkTests(unittest.TestCase):
         self.base = self.support / "MacScope"
         self.now = CLOCK
         self.received = 0
+        clock = SimpleNamespace(time=lambda: max(self.now, self.received))
         for swap in (
             patch.dict(os.environ, HOME=str(self.home)),
             patch.object(Path, "home", return_value=self.home),
             patch.object(engine, "now", lambda: self.now),
-            patch.object(link, "time", SimpleNamespace(time=lambda: max(self.now, self.received))),
+            patch.object(link, "time", clock),
+            patch.object(self.native, "time", clock),
         ):
             swap.start()
             self.addCleanup(swap.stop)
@@ -213,11 +229,11 @@ class BrowserLinkTests(unittest.TestCase):
         self.assertEqual(json.loads((self.b.folder / "manifest.json").read_text())["name"],
                          manifest["description"])
         self.assertEqual(manifest["type"], "stdio")
-        self.assertEqual(manifest["path"], str(link.ROOT / "brave_host"))
+        self.assertEqual(manifest["path"], str(self.native.ROOT / "brave_host"))
         self.assertEqual(manifest["allowed_origins"], ["chrome-extension://" + link.EXT + "/"])
-        for name in link.FILES:
+        for name in self.native.FILES:
             self.assertEqual((self.b.folder / name).read_bytes(),
-                             (link.ROOT / "BraveSource" / name).read_bytes())
+                             (self.native.ROOT / "BraveSource" / name).read_bytes())
         for path in (self.base, self.b.path, self.b.registration, self.b.folder,
                      self.b.folder / "worker.js", self.base / "history.sqlite"):
             self.assertFalse(stat.S_IMODE(path.stat().st_mode) & 0o077)
@@ -234,7 +250,7 @@ class BrowserLinkTests(unittest.TestCase):
     def test_registration_follows_existing_browser_roots_and_preserves_unrelated_files(self):
         edge = self.support / "Microsoft Edge"
         edge.mkdir()
-        file = edge / "NativeMessagingHosts" / (link.HOST + ".json")
+        file = edge / "NativeMessagingHosts" / (self.native.HOST + ".json")
         self.enable()
         self.assertEqual(file.read_bytes(), self.b.registration.read_bytes())
         self.assertFalse((self.support / "Chromium").exists())

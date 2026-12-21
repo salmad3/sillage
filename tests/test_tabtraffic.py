@@ -52,6 +52,12 @@ class MeasurementFixture:
         ):
             override.start()
             self.addCleanup(override.stop)
+        if self.host is None:
+            from platforms import macos_browser
+
+            receiver_time = patch.object(macos_browser, "time", browserlink.time)
+            receiver_time.start()
+            self.addCleanup(receiver_time.stop)
         self.e = engine.Engine(Path(folder.name) / "data", host=self.host)
         self.addCleanup(lambda: self.e.stop())
         self.link = self.e.browser

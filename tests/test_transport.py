@@ -251,7 +251,7 @@ class TransportTest(unittest.TestCase):
         self.assertTrue(all(r["app"] == CHROME for r in proof["rows"]))
 
     def test_mixed_datagram_keeps_only_matching_fields_for_each_channel(self):
-        companion = browserlink.Link(Path("unused"))
+        companion = browserlink.History()
         ordinary = observation(ip="8.8.8.8")
         del ordinary["signal"]
         frame = [
