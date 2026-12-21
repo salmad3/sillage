@@ -63,10 +63,14 @@ jobs:
           make test-import
           make test-dashboard
 
+  zeek:
+    uses: ./.github/workflows/zeek.yml
+
   windows:
+    needs: zeek
     name: Windows ${{ matrix.arch }} · workbench and browser
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         shell: pwsh
@@ -156,11 +160,16 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python -X utf8 -IB tests/test_windows_udp.py
           python -X utf8 -IB tests/test_windows_history.py
+      - name: Download the tested Zeek runtime
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: zeek-windows-x64
+          path: ${{ runner.temp }}/Zeek
       - name: Build the Windows workbench
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $out = Join-Path $env:RUNNER_TEMP 'Sillage desktop'
-          python -X utf8 -IB scripts/windows.py "$out"
+          python -X utf8 -IB scripts/windows.py "$out" --zeek "$env:RUNNER_TEMP/Zeek"
           $dir = Join-Path $out 'unpacked'
           Expand-Archive -LiteralPath (Join-Path $out 'sillage-workbench-windows.zip') -DestinationPath $dir
           "SILLAGE_DESKTOP=$dir" >> $env:GITHUB_ENV
@@ -169,10 +178,26 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           & "$env:SILLAGE_DESKTOP/runtime/python.exe" -X utf8 -IB qa/windows_lab.py
-      - name: Exercise the packaged WebView2 desktop
+      - name: Verify the desktop with the built-in reader
         timeout-minutes: 3
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          Set-Location -LiteralPath $env:SILLAGE_DESKTOP
+          $test = Start-Process -FilePath ".\Sillage.exe" -ArgumentList '--verify' -Wait -PassThru -NoNewWindow
+          if ($test.ExitCode -ne 0) { throw "Desktop verification failed ($($test.ExitCode))" }
+      - name: Set up Packet Lab from the extracted package
+        timeout-minutes: 6
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          & "$env:SILLAGE_DESKTOP/Set up Packet Lab.cmd"
+      - name: Compare Wireshark and Zeek with the Mac reference captures
+        timeout-minutes: 5
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          & "$env:SILLAGE_DESKTOP/runtime/python.exe" -X utf8 -IB qa/windows_deep.py
+      - name: Verify the desktop with Wireshark and Zeek
+        timeout-minutes: 3
+        run: |
           Set-Location -LiteralPath $env:SILLAGE_DESKTOP
           $test = Start-Process -FilePath ".\Sillage.exe" -ArgumentList '--verify' -Wait -PassThru -NoNewWindow
           if ($test.ExitCode -ne 0) { throw "Desktop verification failed ($($test.ExitCode))" }
