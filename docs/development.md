@@ -28,6 +28,7 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | Target | What it checks |
 | --- | --- |
 | `make test` | SHA-256 sums for both packet samples and the routing index, synthetic Python tests and the extension worker |
+| `make test-portable` | Exercises the shared engine with synthetic observations and checks the Windows TCP table decoder |
 | `make check-pack` | Rebuilds the dashboard in a temporary directory and compares it byte for byte with the bundled page |
 | `make test-companion` | Renders the standard and Precision popups and the options page with synthetic responses in both themes |
 | `make test-traffic` | Exercises the bundled Site traffic and Measured views with a fresh offline fixture. Requires Chromium and the QA dependencies |
@@ -38,9 +39,27 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | `make precision` | Builds an unpacked copy with debugger and local storage permissions in `release/Sillage Precision` |
 | `make test-precision` | Tests two tabs on one HTTP/2 connection and a second profile. Uses the same cached browser as `make test-native` and an ephemeral loopback server |
 
-The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS workflow](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The two native browser tests run locally.
+The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS job](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The two native browser tests run locally.
 
 `make test-native` and `make test-precision` require a separate Apple silicon build of Chrome for Testing at `~/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app`. Both tests ignore `MACSCOPE_CHROMIUM`. The Playwright version in the lockfile installs a different build.
+
+## Platform support
+
+The [engine](../scope/engine.py) owns the history schema, retention rules and traffic reports. The [Mac host](../scope/platforms/macos.py) opens the database, holds the session lock and provides the sampler, browser receiver, process inspection and packet tools. Only macOS can start a live session.
+
+Tests can select [replay](../scope/platforms/replay.py) explicitly. It feeds synthetic observations through the same analysis and stores them in a separate `replay.sqlite`. It has no browser registration or listener. The Mac build leaves replay and the Windows code out of the app.
+
+### Windows
+
+The [Windows adapter](../scope/platforms/windows/tcp.py) reads the IPv4 and IPv6 TCP tables through [IP Helper](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable). A row identifies the process that owns a socket at the time of the query. It carries no byte counts. Sillage keeps those rows out of traffic reports until it can measure transfers on Windows.
+
+Run the shared tests from the repository root in PowerShell with Python 3.12 or later.
+
+```powershell
+python -X utf8 -IB scripts/qa.py portable
+```
+
+On Windows the suite also opens a loopback connection in each address family and verifies that the listener and both ends belong to the test process. The [CI jobs](../.github/workflows/ci.yml) run on x64 and ARM64. Each rebuilds the bundled dashboard, checks the extension workers and renders Site traffic, Measured and the two popups with synthetic data.
 
 ## Screenshots
 
@@ -92,7 +111,7 @@ The [HTTP/2 test](../qa/precision.cjs) runs Chrome for Testing in disposable pro
 
 ## Packet Lab
 
-The app expects `capinfos`, `editcap` and `tshark` in `/Applications/Wireshark.app/Contents/MacOS` and Zeek at `~/.local/opt/zeek-9.0.2/bin/zeek`. Each parser runs under the macOS sandbox. If your installation differs, adjust [the parser paths](../scope/trace.py) and [the availability checks](../scope/engine.py) together before building.
+The app expects `capinfos`, `editcap` and `tshark` in `/Applications/Wireshark.app/Contents/MacOS` and Zeek at `~/.local/opt/zeek-9.0.2/bin/zeek`. Each parser runs under the macOS sandbox. If your installation differs, adjust [the parser paths](../scope/trace.py) and [the availability checks](../scope/platforms/macos.py) together before building.
 
 For tests alone you can point the runner at other installations. With both Homebrew formulae installed, run the following from the repository root.
 

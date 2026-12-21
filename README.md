@@ -93,4 +93,6 @@ Two features need separate setup.
 
 The [Mac app](scope/Sillage.swift) hosts the [dashboard](web/) and starts the [local engine](scope/engine.py). [Site Inspector](scope/BraveSource/) and its optional [Precision build](scope/Precision/) share a [native messaging helper](scope/brave_host). See the [development guide](docs/development.md) for build targets, tests and diagnostics.
 
+[Windows development](docs/development.md#windows) covers the shared engine and TCP socket ownership on x64 and ARM64. The desktop app still requires macOS.
+
 [MIT license](LICENSE) · [Third-party notices](docs/development.md#bundled-assets)
