@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS tab_requests(
     host TEXT NOT NULL, rx INTEGER NOT NULL, protocol TEXT NOT NULL,
     UNIQUE(app,profile,tab,request)
 );
+CREATE TABLE IF NOT EXISTS tab_request_gaps(t INTEGER PRIMARY KEY);
 CREATE INDEX IF NOT EXISTS tab_time ON tab_requests(t);
 CREATE INDEX IF NOT EXISTS tab_scope ON tab_requests(app,profile,tab,t);
 """
@@ -61,6 +62,7 @@ def observe(engine, tick, rows):
     if not engine.live or not engine.browser.enabled:
         return
     batch = []
+    expired = set()
     for row in islice(rows, 2048):
         if type(row) is not dict or row.get("app") not in browserlink.APPS:
             continue
@@ -68,8 +70,11 @@ def observe(engine, tick, rows):
         del fields["app"]
         if valid(fields, tick):
             batch.append(row)
-        elif type(fields.get("t")) is int and fields["t"] < tick - 8:
-            engine.browser.request_gap = tick
+        elif type(fields.get("t")) is int and tick - engine.retention <= fields["t"] < tick - 8:
+            expired.add(fields["t"])
+    if expired:
+        engine.db.executemany("INSERT OR IGNORE INTO tab_request_gaps VALUES(?)",
+                              ((t,) for t in expired))
     if batch:
         engine.db.executemany(
             """INSERT INTO tab_requests(app,profile,tab,request,t,site,host,rx,protocol)
@@ -81,6 +86,7 @@ def observe(engine, tick, rows):
 
 
 def prune(db, cutoff):
+    db.execute("DELETE FROM tab_request_gaps WHERE t < ?", (cutoff,))
     db.execute("DELETE FROM tab_requests WHERE t < ?", (cutoff,))
     excess = db.execute("SELECT count(*) FROM tab_requests").fetchone()[0] - CAP
     if excess > 0:
@@ -100,8 +106,12 @@ def _limited(engine, start, end):
     oldest_at_cap = engine.val(
         "SELECT t FROM tab_requests ORDER BY t DESC LIMIT 1 OFFSET ?", (CAP - 1,)
     )
-    return (start <= engine.browser.request_gap <= end
-            or (oldest_at_cap is not None and start <= oldest_at_cap))
+    return (
+        engine.browser.has_request_gap(start, end)
+        or engine.val("SELECT 1 FROM tab_request_gaps WHERE t BETWEEN ? AND ? LIMIT 1",
+                      (start, end)) is not None
+        or (oldest_at_cap is not None and start <= oldest_at_cap)
+    )
 
 
 def _page(rows, offset, key=None):

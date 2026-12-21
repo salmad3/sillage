@@ -269,6 +269,7 @@ class Engine:
 
     def clean(self, t):
         cutoff = t - self.retention
+        self.browser.save_request_gaps(self.db, cutoff)
         self._expire_memory(cutoff)
         classify.cache_clear()
         with self.db:
@@ -488,6 +489,18 @@ class Engine:
             self.start = now()
             raise
 
+    @contextmanager
+    def _sample_transaction(self):
+        # The receiver cannot replay drained requests. A later write in this
+        # poll (or the commit itself) can still roll back their saved rows.
+        completions = set()
+        try:
+            with self.db:
+                yield completions
+        except Exception:
+            self.browser.mark_request_gaps(completions)
+            raise
+
     def _ingest(self, s):
         t = int(s["ts"])
         sources = s.setdefault("sources", {})
@@ -560,7 +573,12 @@ class Engine:
         s["online"] = sum(bool(a["connections"]) for a in apps.values())
         self.health.update(s, apps, physical)
         sysinfo = s["system"]
-        with self.db:
+        try:
+            self.browser.save_request_gaps(self.db, t - self.retention)
+        except sqlite3.Error:
+            # Pending markers remain in memory. Retry on the next poll.
+            self.browser.error = "Could not save tab measurement gaps."
+        with self._sample_transaction() as completions:
             self.rules(t, apps, s["flows"], network_ok and process_ok, socket_rates)
             # Sparse minute totals let a time filter split a long-lived socket.
             totals = {}
@@ -637,10 +655,12 @@ class Engine:
                 # A completed request can be measured even if the Mac missed
                 # its socket. Never feed these counts into socket estimates.
                 if self.browser.requests:
+                    requests = self.browser.drain_requests(t)
+                    completions.update(row["t"] for row in requests)
                     try:
-                        tabtraffic.observe(self, t, self.browser.drain_requests(t))
+                        tabtraffic.observe(self, t, requests)
                     except (ValueError, sqlite3.Error):
-                        self.browser.request_gap = t
+                        self.browser.mark_request_gaps(completions)
                         self.browser.error = "A tab measurement was skipped."
                 try:
                     self.browser.record(self.db, t, s["flows"], socket_rates, s["elapsed"])
@@ -701,6 +721,7 @@ class Engine:
         )
 
     def flush(self):
+        self.browser.save_request_gaps(self.db, now() - self.retention)
         if self.flushed_tick == self.tick:
             return
         self._expire_memory(now() - self.retention)
@@ -1022,10 +1043,12 @@ class Engine:
                         "browser_events",
                         "browser_clips",
                         "tab_requests",
+                        "tab_request_gaps",
                     ):
                         self.db.execute("DELETE FROM " + table)
                     transport.erase(self)
                     self.db.execute("DELETE FROM settings WHERE key='preferences'")
+                self.browser.request_gaps.clear()
                 self.preferences = {"pins": [], "saved": []}
                 self.db.execute("VACUUM")
             elif action == "retention":

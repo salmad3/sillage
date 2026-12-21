@@ -50,7 +50,7 @@ class MeasurementTests(unittest.TestCase):
             override.start()
             self.addCleanup(override.stop)
         self.e = engine.Engine(Path(folder.name) / "data")
-        self.addCleanup(self.e.stop)
+        self.addCleanup(lambda: self.e.stop())
         self.link = self.e.browser
         self.link.enabled = True
 
@@ -116,23 +116,83 @@ class MeasurementTests(unittest.TestCase):
         self.assertFalse(self.e.val("SELECT count(*) FROM transport_events"))
         self.assertFalse(self.e.handle({"action": "siteTraffic"})["summary"]["public"]["rx"])
 
-    def test_receiver_overflow_marks_only_recent_measurements_as_incomplete(self):
+    def test_overflow_preserves_each_lost_completion_second_across_pause_and_restart(self):
         self.link.requests = deque(maxlen=1)
         self.e.handle(dict(action="braveLink", enabled=True))
-        self.now += 2
-        data = wire([response(t=self.now), response(2, t=self.now)])
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
-            sender.sendto(data, str(self.link.path))
-        deadline = time.monotonic() + 2
-        while self.link.last < self.now and time.monotonic() < deadline:
-            time.sleep(.01)
-        self.e.ingest(sample(self.now, flows=[]))
-        report = self.report()
-        self.assertEqual(report["summary"]["requests"], 1)
-        self.assertTrue(report["limited"])
-        self.assertFalse(report["truncated"])
-        self.now += 301
-        self.assertFalse(self.report()["limited"])
+            for n in (3, 13):
+                self.now = CLOCK + n
+                packet = wire([response(1, t=self.now - 1), response(2, t=self.now - 1),
+                               response(n, t=self.now)])
+                sender.sendto(packet, str(self.link.path))
+                deadline = time.monotonic() + 2
+                while self.link.last < self.now and time.monotonic() < deadline:
+                    time.sleep(.01)
+                self.assertEqual(self.link.last, self.now)
+                if n == 3:
+                    self.e.ingest(sample(self.now, flows=[]))
+                    self.assertEqual(self.e.val("SELECT t FROM tab_request_gaps"), self.now - 1)
+        # Pause between receiving the second overflow and the next sampler tick.
+        def check_intervals():
+            for second in (2, 12):
+                self.assertTrue(self.report(end=CLOCK + second, span=1)["limited"])
+                self.assertTrue(self.measured(start=CLOCK + second, end=CLOCK + second)["limited"])
+            self.assertFalse(self.report(end=CLOCK + 11, span=8)["limited"])
+            self.assertFalse(self.measured(start=CLOCK + 13, end=CLOCK + 13)["limited"])
+            self.assertFalse(self.report()["truncated"])
+            self.assertEqual(self.report()["summary"]["requests"], 1)
+
+        check_intervals()
+        self.e.handle(dict(action="pause"))
+        check_intervals()
+        self.e.stop()
+        self.e = engine.Engine(self.e.base)
+        self.link = self.e.browser
+        check_intervals()
+        self.assertEqual(self.e.rows("SELECT t FROM tab_request_gaps ORDER BY t"),
+                         [dict(t=CLOCK + 2), dict(t=CLOCK + 12)])
+
+    def test_pending_loss_survives_failed_save_disable_and_clear(self):
+        self.link.request_gaps.add(CLOCK)
+        self.e.db.execute("""CREATE TRIGGER fail_gap BEFORE INSERT ON tab_request_gaps BEGIN
+                             SELECT raise(ABORT,'busy'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.e.flush()
+        self.assertTrue(self.report()["limited"])
+        self.e.db.execute("DROP TRIGGER fail_gap")
+        self.add(response())
+        self.e.db.execute("""CREATE TRIGGER fail_delete BEFORE DELETE ON tab_requests BEGIN
+                             SELECT raise(ABORT,'busy'); END""")
+        for action in (dict(action="braveLink", enabled=False), dict(action="clear")):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.e.handle(action)
+            self.assertTrue(self.report()["limited"])
+        self.e.db.execute("DROP TRIGGER fail_delete")
+        self.e.flush()
+        self.assertFalse(self.link.request_gaps)
+        self.assertEqual(self.e.val("SELECT t FROM tab_request_gaps"), CLOCK)
+
+    def test_stale_request_gap_uses_completion_time_and_expires_with_history(self):
+        self.now += 20
+        self.add(response(), response(2))
+        self.assertTrue(self.measured(start=CLOCK, end=CLOCK)["limited"])
+        self.assertFalse(self.report(span=1)["limited"])
+        self.now = CLOCK + 3601
+        self.e.handle(dict(action="retention", seconds=3600))
+        self.e.handle(dict(action="retention", seconds=604800))
+        self.assertFalse(self.e.val("SELECT count(*) FROM tab_request_gaps"))
+        self.assertFalse(self.measured(start=CLOCK, end=CLOCK)["limited"])
+
+    def test_rollback_after_draining_does_not_hide_lost_measurements(self):
+        self.now += 3
+        self.link.requests.append(dict(response(), app=CHROME))
+        with patch.object(self.e, "write_tasks", side_effect=sqlite3.OperationalError("busy")):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.e.ingest(sample(self.now, flows=[]))
+        self.assertFalse(self.link.requests)
+        self.assertEqual(self.e.val("SELECT count(*) FROM tab_requests"), 0)
+        self.assertTrue(self.measured(start=CLOCK, end=CLOCK)["limited"])
+        self.assertFalse(self.report(span=1)["limited"])
 
     def test_shared_socket_and_same_second_identical_requests_stay_separate(self):
         self.e.handle(dict(action="braveLink", enabled=True))
@@ -223,7 +283,7 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual(self.measured(tabKey="")["hosts"][0]["rx"], 230)
         self.assertEqual(self.measured(search="%")["rows"], [])
         self.assertFalse(self.measured()["limited"])
-        self.link.request_gap = CLOCK
+        self.link.request_gaps.add(CLOCK)
         self.assertTrue(self.measured()["limited"])
         self.link.enabled = False
         disabled = self.measured()
@@ -290,19 +350,26 @@ class MeasurementTests(unittest.TestCase):
     def test_pause_discards_pending_and_disable_and_clear_erase_measurements(self):
         self.add(response())
         self.link.requests.append(dict(response(2), app=CHROME))
+        self.link.request_gaps.add(CLOCK)
         self.e.handle(dict(action="pause"))
         self.assertFalse(self.link.requests)
         self.add(response(3))
         self.assertEqual(self.report()["summary"]["requests"], 1)
         self.e.handle(dict(action="braveLink", enabled=False))
         self.assertFalse(self.e.val("SELECT count(*) FROM tab_requests"))
+        self.assertFalse(self.e.val("SELECT count(*) FROM tab_request_gaps"))
         self.e.handle(dict(action="resume"))
         self.add(response())
         self.assertFalse(self.e.val("SELECT count(*) FROM tab_requests"))
         self.link.enabled = True
         self.add(response())
+        self.link.request_gaps.add(CLOCK)
+        self.now += 10
+        self.add(response(2))
         self.e.handle(dict(action="clear"))
         self.assertFalse(self.e.val("SELECT count(*) FROM tab_requests"))
+        self.assertFalse(self.e.val("SELECT count(*) FROM tab_request_gaps"))
+        self.assertFalse(self.link.request_gaps)
 
     def test_frozen_view_and_retention_cannot_restore_expired_measurements(self):
         self.add(response())

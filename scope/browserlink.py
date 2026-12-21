@@ -27,6 +27,7 @@ HOST_DESCRIPTIONS = {
     "MacScope.app": "MacScope · Brave Sources",
 }
 CAP = 100000
+MAX_HISTORY = 7 * 86400
 FILES = (
     "manifest.json", "worker.js", "status.html", "status.js", "status.css",
     "icon16.png", "icon32.png", "icon64.png", "icon128.png",
@@ -236,7 +237,8 @@ class Link:
         self.pending = deque(maxlen=2048)
         self.signals = deque(maxlen=2048)
         self.requests = deque(maxlen=2048)
-        self.request_gap = 0
+        self.request_lock = threading.Lock()
+        self.request_gaps = set()
         self.recent = deque(maxlen=3)
 
     @staticmethod
@@ -340,9 +342,12 @@ class Link:
                 engine.db.execute("DELETE FROM browser_events")
                 engine.db.execute("DELETE FROM browser_clips")
                 engine.db.execute("DELETE FROM tab_requests")
+                engine.db.execute("DELETE FROM tab_request_gaps")
                 import transport
 
                 transport.erase(engine)
+        if not value:
+            self.request_gaps.clear()
         self.enabled = value
         self.error = ""
         if value and engine.live:
@@ -408,10 +413,14 @@ class Link:
                 return
             requests = []
             rows, signals = decode_packet(packet, int(time.time()), since, requests)
-            if requests and self.sock is sock:
-                if len(self.requests) + len(requests) > self.requests.maxlen:
-                    self.request_gap = int(time.time())
-                self.requests.extend(requests)
+            if requests:
+                with self.request_lock:
+                    if self.sock is not sock:
+                        return
+                    for row in requests:
+                        if len(self.requests) == self.requests.maxlen:
+                            self._remember_gap_locked(self.requests[0]["t"])
+                        self.requests.append(row)
                 self.last = max(self.last, max(r["t"] for r in requests))
             del requests
             if signals and self.sock is sock:
@@ -437,8 +446,8 @@ class Link:
             self.thread = None
         self.last = 0
         self.signals.clear()
-        self.requests.clear()
-        self.request_gap = 0
+        with self.request_lock:
+            self.requests.clear()
         self.pending.clear()
         self.recent.clear()
 
@@ -457,7 +466,35 @@ class Link:
         return self._drain(self.signals, tick)
 
     def drain_requests(self, tick):
-        return self._drain(self.requests, tick)
+        with self.request_lock:
+            return self._drain(self.requests, tick)
+
+    def _remember_gap_locked(self, second):
+        self.request_gaps.add(second)
+        # Even if SQLite stays unavailable for over a week, keep every
+        # reportable second. Batch expiry to avoid a full scan per packet.
+        if len(self.request_gaps) > MAX_HISTORY + 3600:
+            now = int(time.time())
+            self.request_gaps = {t for t in self.request_gaps if now - MAX_HISTORY <= t <= now}
+
+    def mark_request_gaps(self, seconds):
+        with self.request_lock:
+            for second in seconds:
+                self._remember_gap_locked(second)
+
+    def has_request_gap(self, start, end):
+        with self.request_lock:
+            return any(start <= t <= end for t in self.request_gaps)
+
+    def save_request_gaps(self, db, cutoff):
+        with self.request_lock:
+            pending = self.request_gaps.copy()
+        if pending:
+            with db:
+                db.executemany("INSERT OR IGNORE INTO tab_request_gaps VALUES(?)",
+                               ((t,) for t in pending if t >= cutoff))
+            with self.request_lock:
+                self.request_gaps.difference_update(pending)
 
     def record(self, db, tick, flows, valid, elapsed):
         if not self.enabled or self.sock is None:
