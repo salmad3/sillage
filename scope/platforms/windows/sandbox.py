@@ -1,4 +1,4 @@
-"""One capability-free AppContainer per capture. Only anonymous pipes carry data."""
+"""One capability-free AppContainer per capture. Bound each process in a separate job."""
 
 from contextlib import ExitStack, contextmanager
 import ctypes as c
@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -74,11 +75,14 @@ def _kernel():
     kernel.CreateJobObjectW.argtypes = [_P, _W]
     kernel.CreateJobObjectW.restype = _P
     kernel.SetInformationJobObject.argtypes = [_P, _D, _P, _D]
+    kernel.TerminateJobObject.argtypes = [_P, _D]
     kernel.InitializeProcThreadAttributeList.argtypes = [_P, _D, _D, c.POINTER(_Z)]
     kernel.UpdateProcThreadAttribute.argtypes = [_P, _D, _Z, _P, _Z, _P, _P]
     kernel.DeleteProcThreadAttributeList.argtypes = [_P]
     kernel.DeleteProcThreadAttributeList.restype = None
     kernel.CreateProcessW.argtypes = [_W, _W, _P, _P, c.c_int, _D, _P, _W, _P, _P]
+    kernel.ResumeThread.argtypes = [_P]
+    kernel.ResumeThread.restype = _D
     kernel.WaitForSingleObject.argtypes = [_P, _D]
     kernel.WaitForSingleObject.restype = _D
     kernel.GetExitCodeProcess.argtypes = [_P, c.POINTER(_D)]
@@ -111,7 +115,7 @@ def _identity():
 
 
 @contextmanager
-def _stage(sid):
+def workspace(sid):
     # Installations often live in a private directory inaccessible to an
     # AppContainer. Never loosen that ACL or share the rest of the workbench.
     folder = Path(tempfile.gettempdir()).resolve() / ("sillage-lab-" + secrets.token_hex(16))
@@ -119,33 +123,70 @@ def _stage(sid):
     if len(folder.drive) != 2 or kernel.GetDriveTypeW(folder.anchor) != 3:
         raise OSError("Packet Lab requires local temporary storage.")
     user = storage.user_sid()
-    acl = f"O:{user}D:P(A;OICI;FA;;;{user})(A;OICI;GRGX;;;{storage._sid(sid)})"
+    reader = storage._sid(sid)
+    acl = f"O:{user}D:P(A;OICI;FA;;;{user})(A;OICI;GRGX;;;{reader})"
     with storage.attributes(acl) as attributes:
         _check(kernel.CreateDirectoryW(str(folder), c.byref(attributes)))
     try:
+        # A fixed drive may not preserve ACLs. Verify the actual grants
+        # before writing either the input or any executable files.
+        storage._verify(folder, user, grants={reader: 0x1200A9})  # read and execute
+        yield folder
+    finally:
+        for attempt in range(10):
+            try:
+                shutil.rmtree(folder)
+                break
+            except OSError as error:
+                if error.winerror not in (5, 32, 145) or attempt == 9:
+                    raise
+                time.sleep(0.05)
+
+
+def output_directory(folder, sid):
+    """Only this empty directory accepts logs from a low-integrity process."""
+    user = storage.user_sid()
+    reader = storage._sid(sid)
+    acl = (f"O:{user}D:P(A;OICI;FA;;;{user})(A;OICI;GRGWGX;;;{reader})"
+           "S:(ML;OICI;NW;;;LW)")
+    with storage.attributes(acl) as attrs:
+        _check(storage._api()[0].CreateDirectoryW(str(folder), c.byref(attrs)))
+    storage._verify(folder, user, grants={reader: 0x1201BF})  # read, write and execute
+
+
+@contextmanager
+def _stage(sid):
+    with workspace(sid) as folder:
         for name in _DLLS:
             shutil.copyfile(Path(sys.executable).with_name(name), folder / name)
         for name in _MODULES:
             shutil.copyfile(Path(__file__).with_name(name), folder / name)
         yield folder
-    finally:
-        shutil.rmtree(folder)
 
 
-def _job(kernel, stack):
+def _job(kernel, stack, memory):
     job = _check(kernel.CreateJobObjectW(None, None))
     stack.callback(kernel.CloseHandle, job)
     limits = _Limits()
-    # Kill on close, one process, 384 MiB private commit and 25 CPU seconds.
+    # Kill on close, one process, bounded private commit and 25 CPU seconds.
     limits.basic.flags = 0x2000 | 0x0008 | 0x0100 | 0x0002
     limits.basic.active = 1
     limits.basic.cpu = 25 * 10_000_000
-    limits.memory = 384 * 1024**2
+    limits.memory = memory * 1024**2
     _check(kernel.SetInformationJobObject(job, 9, c.byref(limits), c.sizeof(limits)))
     return job
 
 
-def _spawn(kernel, stack, folder, sid, job, reader, writer):
+def _stop(kernel, job, process):
+    # On cancellation, a failed token check or a rejected log, wait until
+    # the image and files have been released before removing the workspace.
+    if kernel.WaitForSingleObject(process, 0) != 0:
+        kernel.TerminateJobObject(job, 1)
+        if kernel.WaitForSingleObject(process, 2000) != 0:
+            raise OSError("The packet reader did not exit.")
+
+
+def _spawn(kernel, stack, folder, sid, job, reader, writer, argv, environment):
     import msvcrt
 
     # Runtime diagnostics can include local paths. Keep them off both
@@ -172,14 +213,22 @@ def _spawn(kernel, stack, folder, sid, job, reader, writer):
         # Windows resolves the temporary AppContainer profile from these
         # paths. Do not pass the parent environment or its credentials.
         keys = ("APPDATA", "LOCALAPPDATA", "SystemRoot", "TEMP", "TMP", "USERPROFILE", "windir")
-        env = c.create_unicode_buffer("".join(f"{k}={os.environ[k]}\0" for k in keys))
-        command = c.create_unicode_buffer("python.exe -I -B -S -X utf8 worker.py")
+        child_env = {k: os.environ[k] for k in keys}
+        child_env.update(environment)
+        env = c.create_unicode_buffer("".join(
+            f"{k}={child_env[k]}\0" for k in sorted(child_env, key=str.upper)
+        ))
+        command = c.create_unicode_buffer(subprocess.list2cmdline(argv))
         _check(kernel.CreateProcessW(
-            str(folder / "python.exe"), command, None, None, True, _START_FLAGS,
+            str(argv[0]), command, None, None, True, _START_FLAGS | 4,  # CREATE_SUSPENDED
             env, str(folder), c.byref(startup), c.byref(info),
         ))
-        kernel.CloseHandle(info.thread)
         stack.callback(kernel.CloseHandle, info.process)
+        stack.callback(kernel.CloseHandle, info.thread)
+        stack.callback(_stop, kernel, job, info.process)
+        # Even a parser using files instead of stdin cannot run before this check.
+        _check_token(info.process)
+        _check(kernel.ResumeThread(info.thread) != 0xFFFFFFFF)
         return info.process
     finally:
         kernel.DeleteProcThreadAttributeList(buffer)
@@ -208,9 +257,10 @@ def _pipe(readers, writers):
     return (readers.enter_context(os.fdopen(read, "rb")), writers.enter_context(os.fdopen(write, "wb")))
 
 
-def _wait(kernel, process, closing):
-    deadline = time.monotonic() + _TIMEOUT_MS / 1000
+def _wait(kernel, process, closing, deadline, monitor):
     while closing is None or not closing.is_set():
+        if monitor:
+            monitor()
         left = int(1000 * (deadline - time.monotonic()))
         if left <= 0:
             break
@@ -220,35 +270,46 @@ def _wait(kernel, process, closing):
     return 258
 
 
-def run(data, closing=None):
-    """Bound the whole exchange, including blocked reads and writes."""
+def execute(folder, sid, argv, environment, closing, deadline, *, data=b"", limit=0,
+            memory=768, monitor=None):
+    """Run a fixed local command with bounded pipes. Keep stderr private."""
     kernel = _kernel()
-    with _identity() as sid, _stage(sid) as folder, ExitStack() as pipes:
-        reply = bytearray()
+    reply = bytearray()
+    with ExitStack() as pipes:
         with ExitStack() as stack:
-            job = _job(kernel, stack)
+            job = _job(kernel, stack, memory)
             with ExitStack() as child:
                 reader, send = _pipe(child, pipes)
                 receive, writer = _pipe(pipes, child)
-                process = _spawn(kernel, stack, folder, sid, job, reader.fileno(), writer.fileno())
-            _check_token(process)
+                process = _spawn(kernel, stack, folder, sid, job, reader.fileno(), writer.fileno(),
+                                 argv, environment)
 
             def exchange():
                 try:
                     with send:
                         send.write(data)
                     with receive:
-                        reply.extend(receive.read(MAX_REPLY + 1))
+                        reply.extend(receive.read(limit + 1))
                 except OSError:
                     pass  # The job or a full pipe terminated the exchange.
 
             thread = threading.Thread(target=exchange, daemon=True)
             thread.start()
-            status = _wait(kernel, process, closing)
+            pipes.callback(thread.join)
+            status = _wait(kernel, process, closing, deadline, monitor)
             code = _D()
             _check(kernel.GetExitCodeProcess(process, c.byref(code)))
-        # Closing the job first also releases blocked pipes after a timeout.
-        thread.join()
-        if status != 0 or code.value != 0 or not reply or len(reply) > MAX_REPLY:
-            raise OSError("Packet reader failed or exceeded its limits.")
+    # The job stops before the exchange thread is joined, even on failure.
+    if status != 0 or code.value != 0 or len(reply) > limit:
+        raise OSError("Packet reader failed or exceeded its limits.")
+    return reply
+
+
+def run(data, closing=None):
+    with _identity() as sid, _stage(sid) as folder:
+        argv = [folder / "python.exe", "-I", "-B", "-S", "-X", "utf8", "worker.py"]
+        reply = execute(folder, sid, argv, {}, closing, time.monotonic() + _TIMEOUT_MS / 1000,
+                        data=data, limit=MAX_REPLY, memory=384)
+        if not reply:
+            raise OSError("Empty packet reader reply.")
         return reply

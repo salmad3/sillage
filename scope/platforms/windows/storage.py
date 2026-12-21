@@ -88,7 +88,7 @@ def attributes(sddl):
         kernel.LocalFree(descriptor)
 
 
-def _verify(path, user):
+def _verify(path, user, *, grants=None):
     """Never repair an existing ACL. Reject inherited or unexpected grants."""
     kernel, security = _api()
     owner, descriptor, acl = _PTR(), _PTR(), c.POINTER(_ACL)()
@@ -104,19 +104,19 @@ def _verify(path, user):
             raise c.WinError(c.get_last_error())
         if not control.value & _DACL_PROTECTED or _sid(owner) != user or not acl:
             raise ValueError(_UNSAFE)
-        expected = {user, "S-1-5-18", "S-1-5-32-544"}  # user, SYSTEM, Administrators
+        if grants is None:
+            grants = {"S-1-5-18": _FILE_ALL_ACCESS, "S-1-5-32-544": _FILE_ALL_ACCESS}
+        expected = {user: _FILE_ALL_ACCESS, **grants}
         for i in range(acl.contents.count):
             entry = c.POINTER(_Allow)()
             if not security.GetAce(acl, i, c.byref(entry)):
                 raise c.WinError(c.get_last_error())
             ace = entry.contents
-            if (ace.kind != 0 or ace.flags != _INHERIT_FILES_AND_DIRECTORIES
-                    or ace.mask != _FILE_ALL_ACCESS):
+            if ace.kind != 0 or ace.flags != _INHERIT_FILES_AND_DIRECTORIES:
                 raise ValueError(_UNSAFE)
             principal = _sid(c.byref(ace, _Allow.sid.offset))
-            if principal not in expected:
+            if expected.pop(principal, None) != ace.mask:
                 raise ValueError(_UNSAFE)
-            expected.remove(principal)
         if expected:
             raise ValueError(_UNSAFE)
     finally:

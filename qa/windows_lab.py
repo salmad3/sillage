@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -129,6 +130,23 @@ print('restricted')
             self.assertFalse(worker.is_alive())
             self.assertEqual(len(errors), 1)
             self.assertFalse(staged[0].exists())
+
+    def test_rejected_log_stops_the_writer_before_cleanup(self):
+        with sandbox._identity() as sid, sandbox._stage(sid) as folder:
+            logs = folder / "logs"
+            sandbox.output_directory(logs, sid)
+            code = "import time; f = open('pending.log', 'wb'); time.sleep(60)"
+            argv = [folder / "python.exe", "-I", "-S", "-B", "-c", code]
+
+            def reject_log():
+                if (logs / "pending.log").exists():
+                    raise ValueError("Log limit")
+
+            with self.assertRaisesRegex(ValueError, "Log limit"):
+                sandbox.execute(logs, sid, argv, {}, None, time.monotonic() + 10, monitor=reject_log)
+            # Windows rejects deletion while this writer holds its handle.
+            (logs / "pending.log").unlink()
+        self.assertFalse(folder.exists())
 
     def test_bounded_worker_reply_and_runtime(self):
         with patch.object(sandbox, "MAX_REPLY", 32), self.assertRaises(OSError):
