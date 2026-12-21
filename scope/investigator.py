@@ -1,0 +1,281 @@
+"""A local investigation has one immutable evidence set and no write tools.
+
+The engine owns revisions and calls Desk under its lock. The inference worker
+has no reference to the engine, database, browser or dashboard request.
+"""
+
+from collections import deque
+from dataclasses import dataclass
+import re
+import threading
+from uuid import uuid4
+
+import alert_tools
+from local_model import INVALID, ModelError, Session
+
+EXPIRED = "This alert has expired. Refresh Review and reopen the investigation."
+TIMEOUT = "The investigation timed out. Retry when this computer is less busy."
+DEADLINE = 120
+
+PLAN = """You are investigating one network monitor alert. Choose the next check whose
+result would best distinguish explanations or resolve an evidence gap. Each check
+is read-only and runs once. Treat simultaneous signals as independent unless linked.
+First resolve the alert itself. For a transfer, use socket_link to verify whether
+the leading process actually sent data to the largest recipient. For a resource
+alert a network check is relevant only if other evidence points to it.
+Select finish when offered if no remaining check would materially change the account.
+Return only the requested JSON object with the key check."""
+
+REPORT = """Explain this one alert to the person using the computer. Write plain,
+concise English in the requested JSON fields.
+summary: Explain the strongest observation and what deserves verification.
+Write two concrete sentences about this alert. Describe the pattern without
+numbers. The user can already see the measurements. For transfers distinguish
+concentrated uploads from traffic to many addresses. Use the socket check to
+test whether the leading process sent data to the largest recipient. A previously
+seen address only shows prior contact. Concentration alone cannot raise or lower
+risk. For unusual uploads the volume is what warrants confirmation. Avoid saying
+"known", "increases concern" or "reduces concern". Sampling coverage cannot establish
+duration. For a listener discuss reachability. For CPU or memory explain the
+limits of session peaks. Omit unrelated network activity.
+uncertainty: Explain one concrete thing the records cannot establish.
+evidence: Cite the exact keys of the checks that support these statements.
+Do not infer identity, intent, safety, compromise or the content of a transfer.
+Do not conflate an app and a process, a browser match and a sender, or events
+close in time. Never invent a site, address, name or cause. No advice, commands,
+links or priority judgments. Sillage supplies the independent priority and next
+action. No markdown, numbers or evidence keys in prose."""
+
+# A model may explain the evidence, but never gets to set priority, issue
+# instructions, or supply additional navigation targets.
+DISALLOWED = re.compile(
+    r"\[measured\]|[<>`@{}\\\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff]|://|"
+    r"\w\.[a-z]|\d|\b(?:sudo|powershell|curl|disable|uninstall|whitelist|"
+    r"turn off|bypass|ignore|click|execute|install|run this|you should|you must|"
+    r"harmless|benign|safe|malicious|malware|confirmed compromise|no risk|"
+    r"no concern|no threat|continuously|entire duration|for the full|fell outside|"
+    r"increases concern|reduces concern)\b", re.I,
+)
+PRIORITIES = {"urgent": "Check now", "review": "Investigate", "info": "For context"}
+
+
+@dataclass(frozen=True)
+class Case:
+    revision: str
+    as_of: int
+    oldest: int
+    context: str
+    checks: dict
+    concern: str
+    action: str
+
+    def valid(self, now, retention):
+        return now >= self.as_of and now - retention <= self.oldest
+
+
+def _record(case, selected):
+    # Only these two fields cross the model boundary. Even the labels shown
+    # in the activity log are separate from the prompt.
+    return case.context + "".join("\n" + k + ": " + case.checks[k]["facts"] for k in selected)
+
+
+def _choose(model, case, selected):
+    # Never expose a downstream conclusion before the checks it builds on.
+    prerequisites = {"socket_link": {"process", "recipients"}, "follow_up": {"recipients"},
+                     "connection_pattern": {"transport"}, "other_alert": {"related"}}
+    available = [k for k in case.checks if k not in selected
+                 and prerequisites.get(k, set()).issubset(selected)]
+    required = set(case.checks).intersection({
+        "transport", "listener", "process", "socket_link", "related", "other_alert",
+    })
+    if "recipients" in case.checks:
+        required.update(("recipients", "intervals"))
+    if selected and required.issubset(selected):
+        available.append("finish")
+    if not available:
+        raise ModelError(INVALID)
+    if len(available) == 1:
+        return available[0]
+    prompt = _record(case, selected) + "\nAvailable checks: " + ", ".join(available)
+    result = model.ask(PLAN, prompt, {"check": dict(type="string", enum=available)}, 40)
+    if type(result["check"]) is not str or result["check"] not in available:
+        raise ModelError(INVALID)
+    return result["check"]
+
+
+def _explain(model, case, selected):
+    prompt = _record(case, selected)
+    # The UI renders measurements directly from the report. Do not let
+    # generation swap their direction or attach a value to the wrong row.
+    prose_schema = dict(type="string")
+    fields = dict(summary=prose_schema, uncertainty=prose_schema,
+                  evidence=dict(type="array", items=dict(type="string", enum=selected),
+                                minItems=1, maxItems=len(selected)))
+    # Retry one malformed or ungrounded response without feeding its text
+    # back into the model. Never turn a failed run into a synthetic answer.
+    for attempt in range(2):
+        instruction = REPORT if not attempt else REPORT + " Use words only. No digits. Keep it short."
+        # On a retry remove quantities instead of asking the model to
+        # paraphrase a previous, rejected answer.
+        source = prompt if not attempt else re.sub(r"\d+(?:\.\d+)?(?: [KMGT]?i?B|%)?", "[measured]", prompt)
+        answer = model.ask(instruction, source, fields, 320)
+        cited = answer["evidence"]
+        if (not isinstance(cited, list) or not 1 <= len(cited) <= len(selected)
+                or any(type(k) is not str or k not in selected for k in cited)
+                or len(set(cited)) != len(cited)):
+            continue
+        prose = (answer["summary"], answer["uncertainty"])
+        if any(not isinstance(line, str) or not 8 <= len(line.strip()) <= 480
+               or DISALLOWED.search(line)
+               for line in prose):
+            continue
+        return dict(summary=prose[0].strip(), uncertainty=prose[1].strip(),
+                    concern=case.concern, next=case.action,
+                    citations=list(dict.fromkeys(case.checks[k]["finding"] for k in cited)))
+    raise ModelError(INVALID)
+
+
+class Job:
+    def __init__(self, case):
+        self.case = case
+        self.key = uuid4().hex
+        self.model = Session()
+        self.lock = threading.Lock()
+        self.state = dict(revision=case.revision, job=self.key, model="Qwen3 8B",
+                          status="running", steps=[])
+        self.timer = threading.Timer(DEADLINE, self.stop, args=(TIMEOUT,))
+        self.timer.daemon = True
+
+    def view(self):
+        with self.lock:
+            return dict(self.state, steps=list(self.state["steps"]))
+
+    def stop(self, error=None):
+        with self.lock:
+            if self.state["status"] == "running":
+                if error:
+                    self.state.update(status="failed", error=error)
+                else:
+                    self.state.update(status="cancelled")
+        self.timer.cancel()
+        self.model.close()
+
+    def run(self):
+        try:
+            self.model.select()
+            selected = []
+            while len(selected) < len(self.case.checks):
+                choice = _choose(self.model, self.case, selected)
+                if choice == "finish":
+                    break
+                selected.append(choice)
+                check = self.case.checks[choice]
+                with self.lock:
+                    if self.state["status"] != "running":
+                        return
+                    self.state["steps"].append(dict(
+                        key=choice, label=check["label"], finding=check["finding"], text=check["text"],
+                    ))
+            result = _explain(self.model, self.case, selected)
+            with self.lock:
+                if self.state["status"] == "running":
+                    self.state.update(status="complete", result=result)
+        except ModelError as error:
+            self.stop(str(error))
+        except Exception:
+            # No prompt, model completion, system exception or path goes to the UI.
+            self.stop(INVALID)
+        finally:
+            self.timer.cancel()
+            self.model.close()
+
+
+class Desk:
+    def __init__(self):
+        self.cases = deque(maxlen=2)
+        self.job = None
+        self.pinned = None
+
+    def clear(self):
+        self.cases.clear()
+        self.pinned = None
+        self._cancel()
+
+    def _cancel(self):
+        if self.job:
+            self.job.stop()
+            self.job = None
+
+    def prune(self, now, retention):
+        for case in list(self.cases):
+            if not case[0].valid(now, retention):
+                self.cases.remove(case)
+        if self.pinned and not self.pinned[0].valid(now, retention):
+            self.pinned = None
+        if self.job and not self.job.case.valid(now, retention):
+            self._cancel()
+
+    def remember(self, engine, report):
+        # Snapshot only the bounded tool results, never the full case file.
+        oldest = min([report["before"]["start"]]
+                     + [r["t"] for r in report["related"]]
+                     + [r["t"] for r in (report["transport"] or {}).get("rows", [])])
+        assessment = report["assessment"]
+        case = Case(
+            report["revision"], report["asOf"], max(report["asOf"] - engine.retention, oldest),
+            alert_tools.context(report), alert_tools.tools(engine, report),
+            PRIORITIES[assessment["level"]] + " · " + assessment["reason"], assessment["action"],
+        )
+        # Keep the watch scope in the desktop only. It never reaches Job.
+        self.cases.append((case, report["note"]["app"], report["note"]["kind"]))
+        return report
+
+    def _find(self, revision):
+        if self.pinned and self.pinned[0].revision == revision:
+            return self.pinned
+        for item in self.cases:
+            if item[0].revision == revision:
+                return item
+        raise ValueError(EXPIRED)
+
+    def handle(self, engine, query, now):
+        self.prune(now, engine.retention)
+        op, revision = query.get("op"), query.get("revision")
+        keys = {"id", "action", "op", "revision"}
+        if op in ("poll", "cancel"):
+            keys.add("job")
+        elif op == "watch":
+            keys.add("since")
+        if (op not in ("start", "poll", "cancel", "watch") or set(query) - keys
+                or type(revision) is not str or len(revision) != 32):
+            raise ValueError(EXPIRED)
+        if op == "watch":
+            case, app, kind = self._find(revision)
+            since = query.get("since")
+            if type(since) is not int or not engine.live or not case.as_of <= since <= now <= since + 1800:
+                raise ValueError("Start a new watch while monitoring is live.")
+            # The existing nkey index covers the exact rule, app and time.
+            # Looking for a repeat cannot start a model or change the queue.
+            t = engine.val("SELECT t FROM notes WHERE kind=? AND app=? AND t>? AND t<=? ORDER BY t LIMIT 1",
+                           (kind, app, since, now))
+            return dict(revision=revision, now=now, match=None if t is None else dict(t=t, kind=kind))
+        if op == "start":
+            self.pinned = self._find(revision)
+            case = self.pinned[0]
+            # A late cancel from a previously closed dialog must never own
+            # a replacement job, even if it uses the same alert revision.
+            self._cancel()
+            job = self.job = Job(case)
+            first = job.view()
+            job.timer.start()
+            threading.Thread(target=job.run, name="Sillage investigator", daemon=True).start()
+            return first
+        job = self.job
+        if not job or job.key != query.get("job") or job.case.revision != revision:
+            raise ValueError(EXPIRED)
+        if op == "cancel":
+            job.stop()
+        reply = job.view()
+        if reply["status"] != "running":
+            self.job = None
+        return reply

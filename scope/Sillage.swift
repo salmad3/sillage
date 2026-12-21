@@ -626,7 +626,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return
         }
         let allowed = ["demoTrace", "snapshot", "history", "clear", "retention", "pause", "resume", "review",
-                       "investigate", "rules", "preferences", "identity", "triage", "ackGroup", "eventDetail",
+                       "investigate", "rules", "preferences", "identity", "triage", "ackGroup", "eventDetail", "investigator",
                        "transportReport", "transportOptions", "siteTraffic", "spikeDetail", "tabTraffic"]
         guard allowed.contains(action) else {
             sendToPage(["id": id, "ok": false, "error": "Unsupported dashboard request."])

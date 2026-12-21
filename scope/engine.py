@@ -20,6 +20,7 @@ import tabtraffic
 import transport
 import traffic
 import investigations
+import investigator
 import platforms
 
 PERIOD = 3
@@ -185,6 +186,7 @@ class Engine:
         self.tick = 0
         self.epoch = 0
         self.graphs = investigations.Graphs()
+        self.investigator = investigator.Desk()
         self.start = now()
         self.error = ""
         self.reset()
@@ -209,6 +211,7 @@ class Engine:
 
     def reset(self):
         self.graphs.clear()
+        self.investigator.clear()
         self.coverage_cache = ()
         self.current = None
         self.apps = {}
@@ -257,6 +260,7 @@ class Engine:
     def clean(self, t):
         cutoff = t - self.retention
         self.graphs.prune(cutoff)
+        self.investigator.prune(t, self.retention)
         self.browser.save_request_gaps(self.db, cutoff)
         self._expire_memory(cutoff)
         classify.cache_clear()
@@ -934,6 +938,7 @@ class Engine:
         self.live = False
         self.epoch += 1
         self.graphs.clear()
+        self.investigator.clear()
         previous, self.collector = self.collector, None
         self.active.set()
         try:
@@ -985,9 +990,12 @@ class Engine:
                 return data
             if action == "eventDetail":
                 self.flush()
-                return investigations.alert(self, t, q)
+                return self.investigator.remember(self, investigations.alert(self, t, q))
+            if action == "investigator":
+                return self.investigator.handle(self, q, t)
             if action == "braveLink":
                 self.graphs.clear()
+                self.investigator.clear()
                 return self.browser.configure(self, q.get("enabled"))
             if action == "investigate":
                 return insights.investigate(self, q, t)
@@ -1060,6 +1068,7 @@ class Engine:
                     self.clean(now())
                 self.retention = r
                 self.graphs.clear()
+                self.investigator.clear()
                 self.coverage_cache = ()
                 with self.db:
                     self.db.execute(

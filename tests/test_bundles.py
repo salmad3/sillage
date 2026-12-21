@@ -21,6 +21,8 @@ class BundleTests(unittest.TestCase):
             self.assertEqual({p.name for p in (target / "platforms").iterdir()},
                              {"__init__.py", "macos.py", "macos_browser.py"})
             self.assertTrue((target / "brave_host").is_file())
+            for name in ("alert_tools.py", "investigator.py", "local_model.py"):
+                self.assertEqual((target / name).read_bytes(), (bundle.SCOPE / name).read_bytes())
             self.assertFalse((target / "Precision").exists())
             with self.assertRaises(FileExistsError):
                 bundle.stage_macos(target)

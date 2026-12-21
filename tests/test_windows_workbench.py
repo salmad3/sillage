@@ -57,6 +57,7 @@ class PackagingTests(unittest.TestCase):
                 names = archive.namelist()
                 self.assertEqual(names, sorted(set(names)))
                 for name in ("runtime/python.exe", "Sillage.exe", "SiteInspector.exe",
+                             "scope/alert_tools.py", "scope/investigator.py", "scope/local_model.py",
                              "scope/windows_workbench.py", "scope/platforms/windows/udp_etw.py",
                              "scope/Network-demo.pcapng", "scope/platforms/windows/lab.py",
                              "scope/platforms/windows/sandbox.py", "scope/platforms/windows/worker.py",

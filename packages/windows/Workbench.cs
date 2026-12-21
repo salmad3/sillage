@@ -25,7 +25,7 @@ sealed class Workbench : Form
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
     static readonly HashSet<string> Actions = new HashSet<string> {
         "snapshot", "pause", "resume", "clear", "retention", "history", "identity",
-        "preferences", "rules", "triage", "review", "ackGroup", "investigate", "eventDetail",
+        "preferences", "rules", "triage", "review", "ackGroup", "investigate", "eventDetail", "investigator",
         "siteTraffic", "spikeDetail", "tabTraffic", "transportReport", "transportOptions", "braveLink", "demoTrace", "pickTrace"
     };
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, AllowExternalDrop = false };
@@ -436,6 +436,12 @@ sealed class Workbench : Form
         const expired = await request('spikeDetail', {revision:'expired', t:1})
             .then(() => false, error => error.message.includes('graph has expired'));
         if (!expired) throw Error();
+        // An unknown alert revision must reach the packaged engine and
+        // fail before any connection to a local model is attempted.
+        step++;
+        const stale = await request('investigator', {op:'start', revision:'0'.repeat(32)})
+            .then(() => false, error => error.message.includes('alert has expired'));
+        if (!stale) throw Error();
         go('lab');
         await until(() => el('scroll').querySelector('[data-act=sample]:enabled'));
         step++;
