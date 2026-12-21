@@ -64,7 +64,7 @@ jobs:
           make test-dashboard
 
   windows:
-    name: Windows ${{ matrix.arch }} · engine and browser
+    name: Windows ${{ matrix.arch }} · workbench and browser
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     defaults:
@@ -151,3 +151,45 @@ jobs:
           node qa/companion-view.cjs
           node qa/site-popup.cjs
           node qa/precision-popup.cjs
+      - name: Verify live UDP ownership, history and pause boundaries
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -X utf8 -IB tests/test_windows_udp.py
+          python -X utf8 -IB tests/test_windows_history.py
+      - name: Build the Windows workbench
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = Join-Path $env:RUNNER_TEMP 'Sillage desktop'
+          python -X utf8 -IB scripts/windows.py "$out"
+          $dir = Join-Path $out 'unpacked'
+          Expand-Archive -LiteralPath (Join-Path $out 'sillage-workbench-windows.zip') -DestinationPath $dir
+          "SILLAGE_DESKTOP=$dir" >> $env:GITHUB_ENV
+      - name: Exercise the packaged WebView2 desktop
+        timeout-minutes: 3
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Set-Location -LiteralPath $env:SILLAGE_DESKTOP
+          $test = Start-Process -FilePath ".\Sillage.exe" -ArgumentList '--verify' -Wait -PassThru -NoNewWindow
+          if ($test.ExitCode -ne 0) { throw "Desktop verification failed ($($test.ExitCode))" }
+      - name: Verify Site Inspector and Precision across a shared HTTP/3 connection
+        timeout-minutes: 6
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node qa/node_modules/playwright-core/cli.js install chromium --no-shell
+          $exe = node -p "require('./qa/node_modules/playwright-core').chromium.executablePath()"
+          $install = Join-Path $env:LOCALAPPDATA 'Chromium/Application'
+          if (Test-Path -LiteralPath $install) { throw 'Expected an isolated runner' }
+          New-Item -ItemType Directory -Path $install | Out-Null
+          Copy-Item -Recurse -Path (Join-Path (Split-Path $exe) '*') -Destination $install
+          dotnet build qa/h3 -c Release -o "$env:RUNNER_TEMP/h3"
+          $env:PYTHON = Join-Path $env:SILLAGE_DESKTOP 'runtime/python.exe'
+          & $env:PYTHON -IB -c "import sysconfig; assert sysconfig.get_platform() == '${{ matrix.python }}'"
+          node qa/windows.cjs "$env:SILLAGE_DESKTOP" "$env:RUNNER_TEMP/h3/H3.dll"
+      - name: Publish the tested workbench ZIP
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sillage-workbench-windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/Sillage desktop/sillage-workbench-windows.zip
+          if-no-files-found: error
+          retention-days: 14
