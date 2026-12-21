@@ -1020,6 +1020,7 @@ class Engine:
                         "detail_ticks",
                         "interface_gaps",
                         "browser_events",
+                        "browser_clips",
                         "tab_requests",
                     ):
                         self.db.execute("DELETE FROM " + table)

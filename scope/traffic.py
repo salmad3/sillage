@@ -85,37 +85,26 @@ def _remember(owners, sid, possible):
         owners[sid] = None
 
 
-def _source(events):
-    """Resolve an initiator without turning a direct visit into a referrer."""
-    source = events[0][1]
-    if source[0] in ("site", "extension") and all(e[1] == source for e in events):
-        return source
-    # A direct main-frame visit to A and a reported request A → A in
-    # the same poll corroborate one another. A missing initiator, a second
-    # site or a different navigation target must still veto the session.
-    site = next((src for _, src, dest in events
-                 if src[0] == "site" and src[1] == dest[1]), None)
-    if site and all(src == site or (src == ("navigation", "") and dest[1] == site[1])
-                    for _, src, dest in events):
-        return site
-    return None
-
-
 def _read(engine, start, end, browser, public, unmatched):
-    buckets = {}
+    buckets, earlier = {}, {}
     if not engine.browser.enabled:
-        return buckets, {}, {}
+        return buckets, {}, {}, {}
     apps = (browser,) if browser else tuple(browserlink.APPS)
     placeholders = ",".join("?" for _ in apps)
     for app, tick, t, ip, port, host, kind, source in engine.db.execute(
         f"""SELECT app,tick,t,ip,port,host,kind,source FROM browser_events
-            WHERE tick BETWEEN ? AND ? AND t BETWEEN ? AND ? AND t<=tick
+            WHERE tick BETWEEN ? AND ? AND t<=tick
               AND app IN ({placeholders})""",
-        (start, end, start, end, *apps),
+        (start, end, *apps),
     ):
-        buckets.setdefault((app, tick, ip, port), ([], []))[0].append(
-            (t, (kind, source), ("destination", host))
-        )
+        key = (app, tick, ip, port)
+        event = (t, (kind, source), ("destination", host))
+        if t < start:
+            # The delta covers the entire poll. An earlier observation can
+            # disqualify an owner, but cannot create a visible name or match.
+            earlier.setdefault(key, []).append(event)
+        else:
+            buckets.setdefault(key, ([], []))[0].append(event)
     # c.scope is the scope saved by the sampler. Reuse the link's canonical
     # representation so IPv4-mapped and expanded IPv6 endpoints still match.
     normal = lru_cache(maxsize=8192)(browserlink.canonical)
@@ -135,18 +124,36 @@ def _read(engine, start, end, browser, public, unmatched):
             unmatched.add(sid, rx, tx)
         else:
             bucket[1].append((sid, rx, tx, first == tick))
+    # Retention may already have removed part of a poll. These flags
+    # describe the complete poll, including any previous partial pruning.
+    clips = {
+        (app, tick, ip, port): (reason, mixed_host)
+        for app, tick, ip, port, reason, mixed_host in engine.db.execute(
+            f"""SELECT app,tick,ip,port,reason,mixed_host FROM browser_clips
+                WHERE tick BETWEEN ? AND ? AND app IN ({placeholders})""",
+            (start, end, *apps),
+        )
+    }
     origins, hosts = {}, {}
-    for events, samples in buckets.values():
+    for key, (events, samples) in buckets.items():
         if not samples:
             continue
-        origin = _source(events)
+        origin = browserlink.poll_source(events)
         host = events[0][2]
         if any(e[2] != host for e in events):
             host = None
+        if key in earlier and key not in clips:
+            clips[key] = browserlink.ambiguity(events + earlier[key])
+        if key in clips:
+            reason, mixed_host = clips[key]
+            if reason:
+                origin = None
+            if mixed_host:
+                host = None
         for sid, _, _, _ in samples:
             _remember(origins, sid, origin)
             _remember(hosts, sid, host)
-    return buckets, origins, hosts
+    return buckets, origins, hosts, clips
 
 
 def _owner(samples, owners):
@@ -155,26 +162,27 @@ def _owner(samples, owners):
     return owners[samples[0][0]] if len(samples) == 1 else None
 
 
-def _reason(events, samples, dimension):
+def _reason(events, samples, dimension, clip):
     # One reason per poll so the subtotals reconcile, even when several apply.
     if len(samples) > 1:
         return "parallel"
+    if clip:
+        reason, mixed_host = clip
+        if dimension == 1 and reason:
+            return reason
+        if dimension == 2 and mixed_host:
+            return "conflict"
+    reason, mixed_host = browserlink.ambiguity(events)
     if dimension == 2:
-        return "conflict" if any(e[2] != events[0][2] for e in events) else "reused"
-    if _source(events):
-        return "reused"
-    if any(e[1][0] == "unknown" for e in events):
-        return "unknown"
-    if all(e[1][0] == "navigation" for e in events):
-        return "navigation"
-    return "conflict"
+        return "conflict" if mixed_host else "reused"
+    return reason or "reused"
 
 
-def _rollup(buckets, owners, dimension, selected=None, other_owners=None, reasons=None):
+def _rollup(buckets, owners, dimension, selected=None, other_owners=None, reasons=None, clips=None):
     """Aggregate one dimension. A drilldown needs both dimensions to be unique."""
     table, assigned, shared = {}, _Metric(), _Metric()
     opposite = 3 - dimension
-    for events, samples in buckets.values():
+    for bucket, (events, samples) in buckets.items():
         if not samples:
             continue
         keys = set()
@@ -195,7 +203,7 @@ def _rollup(buckets, owners, dimension, selected=None, other_owners=None, reason
             assigned.add(sid, rx, tx)
         else:
             if reasons is not None:
-                reason = _reason(events, samples, dimension)
+                reason = _reason(events, samples, dimension, clips.get(bucket) if clips else None)
                 portion = reasons[reason]
                 # Give the reader context, never credit parallel bytes. Every
                 # candidate session must agree over the full selected range.
@@ -326,11 +334,11 @@ def report(engine, now, q):
             or any(type(x) is not int or not 0 <= x <= browserlink.CAP for x in (offset, sub))):
         raise ValueError("Choose a valid traffic view, sort and page.")
     public, unmatched = _Metric(), _Metric()
-    buckets, origins, hosts = _read(engine, start, end, browser, public, unmatched)
+    buckets, origins, hosts, clips = _read(engine, start, end, browser, public, unmatched)
     dimension = 1 if group == "source" else 2
     owners, others = (origins, hosts) if dimension == 1 else (hosts, origins)
     reasons = defaultdict(_Metric)
-    table, assigned, shared = _rollup(buckets, owners, dimension, reasons=reasons)
+    table, assigned, shared = _rollup(buckets, owners, dimension, reasons=reasons, clips=clips)
     ids = _keys(table, sort, desc, search.strip().lower())
     offset, ix = _selection(ids, offset, selection)
     page = ids[offset:offset + PAGE]

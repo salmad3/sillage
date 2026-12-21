@@ -146,6 +146,13 @@ FROM browser_events
 WHERE app=:app AND tick BETWEEN :start AND :end AND (ip,port) IN (SELECT ip,port FROM endpoints)
 ORDER BY tick DESC LIMIT 100001
 """
+_CLIPS = _ENDPOINTS + """
+SELECT tick,ip,port FROM browser_clips
+WHERE app=:app AND tick BETWEEN :start AND :end
+  AND (mixed_host OR reason IN ('unknown','conflict'))
+  AND (ip,port) IN (SELECT ip,port FROM endpoints)
+LIMIT 100001
+"""
 _DELTAS = _ENDPOINTS + """
 SELECT d.t,d.session,c.remote,c.rport,d.rx,d.tx
 FROM socket_delta d JOIN detail_ticks v ON v.t=d.t JOIN connections c ON c.id=d.session
@@ -190,6 +197,11 @@ def _sockets(db, args, result, groups):
         dest = events[0][0]
         if dest and all(other == dest for other, _, _ in events):
             eligible[key] = dest
+    # A new helper can be paired with a database from before this table
+    # existed. A partial poll can only veto eligibility, never add a match.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='browser_clips'").fetchone():
+        for tick, ip, port in _bounded(db, _CLIPS, args, 100000):
+            eligible.pop((tick, ip, port), None)
     for t, sid, ip, port, rx, tx in _bounded(db, _DELTAS, args, 100000):
         key = t, canonical(ip), port
         if key not in buckets:

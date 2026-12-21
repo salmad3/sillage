@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS browser_events(
     tick INTEGER, t INTEGER, ip TEXT, port INTEGER, host TEXT, kind TEXT, source TEXT,
     app TEXT NOT NULL, PRIMARY KEY(tick,app,t,ip,port,host,kind,source)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS browser_clips(
+    tick INTEGER, app TEXT, ip TEXT, port INTEGER, reason TEXT, mixed_host INTEGER,
+    PRIMARY KEY(tick,app,ip,port)
+) WITHOUT ROWID;
 """
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
@@ -65,6 +69,35 @@ def initialize_schema(db):
     except sqlite3.Error:
         db.rollback()
         raise
+
+
+def poll_source(events):
+    """Resolve an initiator without turning a direct visit into a referrer."""
+    source = events[0][1]
+    if source[0] in ("site", "extension") and all(e[1] == source for e in events):
+        return source
+    # A direct main-frame visit to A and a reported request A → A in
+    # the same poll corroborate one another. A missing initiator, a second
+    # site or a different navigation target must still veto the session.
+    site = next((src for _, src, dest in events
+                 if src[0] == "site" and src[1] == dest[1]), None)
+    if site and all(src == site or (src == ("navigation", "") and dest[1] == site[1])
+                    for _, src, dest in events):
+        return site
+    return None
+
+
+def ambiguity(events):
+    """Summarize a complete endpoint poll without retaining any expired names."""
+    reason = ""
+    if poll_source(events) is None:
+        if any(e[1][0] == "unknown" for e in events):
+            reason = "unknown"
+        elif all(e[1][0] == "navigation" for e in events):
+            reason = "navigation"
+        else:
+            reason = "conflict"
+    return reason, any(e[2] != events[0][2] for e in events)
 
 
 def canonical(ip):
@@ -305,6 +338,7 @@ class Link:
             )
             if not value:
                 engine.db.execute("DELETE FROM browser_events")
+                engine.db.execute("DELETE FROM browser_clips")
                 engine.db.execute("DELETE FROM tab_requests")
                 import transport
 
@@ -462,12 +496,36 @@ class Link:
 
     @staticmethod
     def prune(db, cutoff):
-        db.execute("DELETE FROM browser_events WHERE tick < ?", (cutoff + 3,))
-        if db.execute("SELECT count(*) FROM browser_events").fetchone()[0] > CAP:
-            db.execute(
-                "DELETE FROM browser_events WHERE tick <= (SELECT tick FROM browser_events ORDER BY tick DESC LIMIT 1 OFFSET ?)",
-                (CAP,),
+        db.execute("DELETE FROM browser_events WHERE tick < ?", (cutoff,))
+        db.execute("DELETE FROM browser_clips WHERE tick < ?", (cutoff,))
+        # A response can precede the poll by up to three seconds. Keep the
+        # in-range observations (including evidence of later socket reuse),
+        # but never let removing a competitor create a unique owner.
+        boundary = {}
+        for tick, app, ip, port, t, kind, source, host in db.execute(
+            """SELECT tick,app,ip,port,t,kind,source,host FROM browser_events
+               WHERE tick BETWEEN ? AND ?""", (cutoff, cutoff + 3)
+        ):
+            boundary.setdefault((tick, app, ip, port), []).append(
+                (t, (kind, source), ("destination", host))
             )
+        for key, events in boundary.items():
+            if not any(e[0] < cutoff for e in events):
+                continue
+            if any(e[0] >= cutoff for e in events):
+                # Repeated pruning must preserve the original full-poll veto.
+                db.execute("INSERT OR IGNORE INTO browser_clips VALUES(?,?,?,?,?,?)",
+                           (*key, *ambiguity(events)))
+            else:
+                db.execute("DELETE FROM browser_clips WHERE (tick,app,ip,port)=(?,?,?,?)", key)
+        db.execute("DELETE FROM browser_events WHERE tick BETWEEN ? AND ? AND t < ?",
+                   (cutoff, cutoff + 3, cutoff))
+        if db.execute("SELECT count(*) FROM browser_events").fetchone()[0] > CAP:
+            through = db.execute(
+                "SELECT tick FROM browser_events ORDER BY tick DESC LIMIT 1 OFFSET ?", (CAP,)
+            ).fetchone()[0]
+            db.execute("DELETE FROM browser_events WHERE tick <= ?", (through,))
+            db.execute("DELETE FROM browser_clips WHERE tick <= ?", (through,))
 
     def matches(self, engine, note, peers, now=None):
         if note["app"] not in APPS:
@@ -478,34 +536,36 @@ class Link:
         # Nearby successful requests may belong to unrelated windows.
         if not self.enabled or dict(note).get("kind") == "transport":
             return out
-        by_ip = {
-            canonical(p["remote"]): p
-            for p in peers
-            if p["scope"] == "Internet" and (p["rx"] or p["tx"])
-        }
-        if not by_ip:
+        endpoints = {}
+        for peer in peers:
+            if peer["scope"] != "Internet" or not (peer["rx"] or peer["tx"]):
+                continue
+            ip = canonical(peer["remote"])
+            if ip:
+                ports = endpoints.setdefault(ip, {})
+                for port in peer["ports"]:
+                    ports[port] = ports.get(port, False) or bool(peer.get("arrived"))
+        if not endpoints:
             return out
         end = note["t"]
         floor = (end if now is None else now) - engine.retention
+        after = max(end - 60, floor - 1)
+        addresses = ",".join("?" for _ in endpoints)
         rows = engine.db.execute(
-            """SELECT ip,port,host,kind,source,min(b.t) AS first,max(b.t) AS last,
+            f"""SELECT ip,port,host,kind,source,min(b.t) AS first,max(b.t) AS last,
             count(*) AS observations,max(tick)=? AS atEvent FROM browser_events b
             JOIN detail_ticks d ON d.t=b.tick
             WHERE b.app=? AND tick>? AND tick<=? AND b.t>? AND b.t<=?
-            GROUP BY ip,port,host,kind,source ORDER BY atEvent DESC,last DESC,ip,host LIMIT 401""",
-            (end, note["app"], max(end - 60, floor - 1), end, max(end - 60, floor - 1), end),
+              AND ip IN ({addresses})
+            GROUP BY ip,port,host,kind,source ORDER BY atEvent DESC,last DESC,ip,host,port,kind,source""",
+            (end, note["app"], after, end, after, end, *endpoints),
         )
-        for index, r in enumerate(rows):
-            if index == 400:
-                out["truncated"] = True
-                break
-            p = by_ip.get(r["ip"])
-            if not p or r["port"] not in p["ports"]:
+        for r in rows:
+            ports = endpoints[r["ip"]]
+            if r["port"] not in ports:
                 continue
             if len(out["matches"]) == 100:
                 out["truncated"] = True
                 break
-            out["matches"].append(
-                dict(r, appeared=bool(p.get("arrived") and r["atEvent"]))
-            )
+            out["matches"].append(dict(r, appeared=bool(ports[r["port"]] and r["atEvent"])))
         return out

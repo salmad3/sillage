@@ -7,6 +7,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
+import browserlink
 import popup_site
 import transport
 
@@ -102,6 +103,19 @@ class PopupTest(unittest.TestCase):
         self.assertEqual((shared["connections"], shared["sharedConnections"]), (0, 1))
         self.assertEqual(shared["series"], [0] * 30)
         self.assertNotIn("competing.example", json.dumps(shared))
+
+    def test_clipped_endpoint_vetoes_only_its_own_browser_and_session(self):
+        self.db.executescript(browserlink.SCHEMA)
+        for app in (BRAVE, CHROME):
+            for at in (-3, 0):
+                self.sample(at, session=app, app=app)
+                self.event(at, app=app)
+        self.event(-3, source="old.example", age=1)
+        browserlink.Link.prune(self.db, NOW - 3)
+        result = self.query()
+        self.assertEqual((result["matches"], result["sharedConnections"], result["rx"]), (2, 1, 0))
+        self.assertNotIn("old.example", json.dumps(result))
+        self.assertEqual(self.query(app=CHROME)["rx"], 240)
 
     def test_no_fallback_to_another_browser(self):
         self.sample(app=CHROME)

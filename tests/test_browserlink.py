@@ -419,6 +419,64 @@ class BrowserLinkTests(unittest.TestCase):
         self.ask("retention", seconds=engine.WEEK)
         self.assertEqual(self.count(), 0)
 
+    def test_retention_keeps_surviving_observations_at_inclusive_cutoff(self):
+        cutoff = self.now
+        for tick, age, host, port, app in (
+            (-1, 0, "old.example", 443, CHROME),
+            (0, 0, "edge.example", 443, CHROME),
+            (1, 2, "expired.example", 443, CHROME),
+            (1, 0, "partial.example", 443, CHROME),
+            (1, 1, "other-port.example", 80, CHROME),
+            (1, 1, "other-browser.example", 443, link.LEGACY_APP),
+        ):
+            self.e.db.execute("INSERT INTO browser_events VALUES(?,?,?,?,?,?,?,?)", (
+                cutoff + tick, cutoff + tick - age, "8.8.8.8", port, host, "site", host, app,
+            ))
+        self.b.prune(self.e.db, cutoff)
+        self.assertEqual({r[0] for r in self.e.db.execute("SELECT host FROM browser_events")},
+                         {"edge.example", "partial.example", "other-port.example", "other-browser.example"})
+        clip, = self.e.db.execute("SELECT * FROM browser_clips")
+        self.assertEqual(tuple(clip), (cutoff + 1, CHROME, "8.8.8.8", 443, "conflict", 1))
+        self.b.prune(self.e.db, cutoff + 2)
+        self.assertEqual(self.e.val("SELECT count(*) FROM browser_clips"), 0)
+
+    def test_clipped_endpoint_flags_follow_cap_clear_and_disable(self):
+        self.ask("pause")
+        self.enable()
+        for action in ("clear", "disable", "cap"):
+            for tick, t in ((0, -1), (0, 0), (1, 1)):
+                self.e.db.execute("INSERT INTO browser_events VALUES(?,?,?,?,?,?,?,?)", (
+                    self.now + tick, self.now + t, "8.8.8.8", 443, "store.example", "site",
+                    "old.example" if t < 0 else "store.example", CHROME,
+                ))
+            self.b.prune(self.e.db, self.now)
+            self.assertEqual(self.e.val("SELECT count(*) FROM browser_clips"), 1)
+            if action == "cap":
+                with patch.object(link, "CAP", 1):
+                    self.b.prune(self.e.db, self.now)
+                self.assertEqual(self.count(), 1)
+            elif action == "clear":
+                self.ask("clear")
+            else:
+                self.ask("braveLink", enabled=False)
+            self.assertEqual(self.e.val("SELECT count(*) FROM browser_clips"), 0)
+
+    def test_unrelated_ports_cannot_displace_an_alert_endpoint(self):
+        self.enable()
+        self.tick()
+        for i in range(401):
+            self.queue(self.now + 2, host=f"h{i}.example", port=80)
+        self.queue(self.now + 2, host="z.example")
+        self.tick(flow(link.LEGACY_APP, port=80), dict(flow(link.LEGACY_APP), lport=12345))
+        self.assertEqual(self.count(), 402)
+        result = self.b.matches(self.e, dict(app=link.LEGACY_APP, t=self.now), [
+            dict(remote="8.8.8.8", ports=[80], scope="Internet", rx=0, tx=0),
+            dict(remote="::ffff:8.8.8.8", ports=[443], scope="Internet", rx=3, tx=0, arrived=True),
+            dict(remote="8.8.8.8", ports=[8443], scope="Internet", rx=1, tx=0),
+        ])
+        self.assertEqual([(m["host"], m["appeared"]) for m in result["matches"]], [("z.example", True)])
+        self.assertFalse(result["truncated"])
+
     def test_read_time_expiry_missing_detail_and_query_limits(self):
         self.enable()
         self.tick()
@@ -433,7 +491,7 @@ class BrowserLinkTests(unittest.TestCase):
         self.assertTrue(all(m["appeared"] for m in result["matches"]))
         filtered = self.b.matches(self.e, note, [dict(peer, ports=[80])], now=self.now)
         self.assertFalse(filtered["matches"])
-        self.assertTrue(filtered["truncated"])
+        self.assertFalse(filtered["truncated"])
         # The note tick is still retained but the browser timestamp already
         # expired. The reader must protect this interval before the next prune.
         cutoff = self.now + self.e.retention
