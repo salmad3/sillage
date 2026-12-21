@@ -10,6 +10,8 @@ import browserlink
 import transport
 
 PAGE = 60
+PEER_LIMIT = 5
+BIN_SECONDS = (6, 9, 12, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600, 900, 1200, 1800, 3600)
 SORTS = ("traffic", "connections", "rx", "tx", "matches", "peers", "name", "last")
 NAMES = {"navigation": "Page navigation", "unknown": "Unknown"}
 
@@ -64,7 +66,7 @@ class _Row(_Metric):
 
     def record(self, identifier):
         kind, name = identifier
-        unclear = {sid for samples in self.shared for sid, _, _ in samples}
+        unclear = {sample[0] for samples in self.shared for sample in samples}
         return dict(
             self.result(), kind=kind, name=NAMES.get(kind, name), key=kind + ":" + name,
             first=self.first, last=self.last, matches=self.matches, peers=len(self.peers),
@@ -97,9 +99,10 @@ def _read(engine, start, end, browser, public, unmatched):
     # c.scope is the scope saved by the sampler. Reuse the link's canonical
     # representation so IPv4-mapped and expanded IPv6 endpoints still match.
     normal = lru_cache(maxsize=8192)(browserlink.canonical)
-    for app, tick, sid, remote, port, rx, tx in engine.db.execute(
-        f"""SELECT c.app,d.t,d.session,c.remote,c.rport,d.rx,d.tx
+    for app, tick, sid, remote, port, rx, tx, first in engine.db.execute(
+        f"""SELECT c.app,d.t,d.session,c.remote,c.rport,d.rx,d.tx,c.first
             FROM socket_delta d JOIN detail_ticks k ON k.t=d.t
+            JOIN readings r ON r.t=d.t AND r.elapsed>0 AND r.elapsed<=15
             JOIN connections c ON c.id=d.session
             WHERE d.t BETWEEN ? AND ? AND c.app IN ({placeholders}) AND c.scope='Internet'
               AND (d.rx>0 OR d.tx>0) AND d.rx>=0 AND d.tx>=0""",
@@ -111,7 +114,7 @@ def _read(engine, start, end, browser, public, unmatched):
         if bucket is None:
             unmatched.add(sid, rx, tx)
         else:
-            bucket[1].append((sid, rx, tx))
+            bucket[1].append((sid, rx, tx, first == tick))
     origins, hosts = {}, {}
     for events, samples in buckets.values():
         if not samples:
@@ -121,10 +124,16 @@ def _read(engine, start, end, browser, public, unmatched):
             origin = None
         if any(e[2] != host for e in events):
             host = None
-        for sid, _, _ in samples:
+        for sid, _, _, _ in samples:
             _remember(origins, sid, origin)
             _remember(hosts, sid, host)
     return buckets, origins, hosts
+
+
+def _owner(samples, owners):
+    # A browser event cannot distinguish two concurrent sockets, even if
+    # the hostnames coincide. The same rule applies at every graph resolution.
+    return owners[samples[0][0]] if len(samples) == 1 else None
 
 
 def _rollup(buckets, owners, dimension, selected=None, other_owners=None):
@@ -145,20 +154,74 @@ def _rollup(buckets, owners, dimension, selected=None, other_owners=None):
             keys.add(key)
         if not keys:
             continue
-        # A single browser event cannot distinguish two concurrent sockets.
-        # Treat all their deltas as ambiguous even if the hostnames coincide.
-        sid, rx, tx = samples[0]
-        owner = owners[sid]
-        if (len(samples) == 1 and owner is not None and
-                (selected is None or other_owners[sid] == selected)):
+        sid, rx, tx, _ = samples[0]
+        owner = _owner(samples, owners)
+        if owner is not None and (selected is None or other_owners[sid] == selected):
             table[owner].add(sid, rx, tx)
             assigned.add(sid, rx, tx)
         else:
-            for sid, rx, tx in samples:
+            for sid, rx, tx, _ in samples:
                 shared.add(sid, rx, tx)
             for key in keys:
                 table[key].shared.append(samples)
     return table, assigned.result(), shared.result()
+
+
+def _counts(rows=()):
+    result = dict(rx=0, tx=0, newConnections=0)
+    for row in rows:
+        for key in result:
+            result[key] += row[key]
+    return result
+
+
+def _point(t, elapsed, groups):
+    """Keep small upload or connection spikes visible beside large downloads."""
+    point = _counts(groups.values())
+    unresolved = groups.pop(None, _counts())
+    ranked = sorted(groups, key=lambda k: (-(groups[k]["rx"] + groups[k]["tx"]), k))
+    if len(ranked) > PEER_LIMIT:
+        leaders = {max(ranked, key=lambda k: groups[k][metric]) for metric in point}
+        for key in ranked:
+            if len(leaders) == PEER_LIMIT:
+                break
+            leaders.add(key)
+        ranked = [k for k in ranked if k in leaders]
+    peers = [dict(key=kind + ":" + name, name=name, **groups.pop((kind, name)))
+             for kind, name in ranked]
+    return dict(t=t, elapsed=elapsed, peers=peers, unresolved=unresolved,
+                other=_counts(groups.values()), **point)
+
+
+def _timeline(engine, start, end, buckets, owners, others, selected):
+    # Individual polls carry the real timestamp, including scheduling jitter.
+    # Align longer periods to a fixed clock so bins survive a rolling refresh.
+    span = end - start
+    step = 3 if span <= 420 else next(s for s in BIN_SECONDS if s * 180 >= span)
+    width = 1 if step == 3 else step
+    bins = {}
+    for (_, tick, _, _), (_, samples) in buckets.items():
+        if _owner(samples, owners) != selected:
+            continue
+        sid, rx, tx, opened = samples[0]
+        groups = bins.setdefault(tick // width * width, {})
+        peer = others[sid]  # None if this socket had more than one counterpart.
+        if peer not in groups:
+            groups[peer] = _counts()
+        groups[peer]["rx"] += rx
+        groups[peer]["tx"] += tx
+        groups[peer]["newConnections"] += opened
+
+    # Count each measured interval once, including quiet polls, independent
+    # of socket and browser counts. Missing detail cannot represent a zero.
+    coverage = engine.db.execute(
+        """SELECT k.t/?*?, SUM(r.elapsed)
+           FROM detail_ticks k JOIN readings r ON r.t=k.t
+           WHERE k.t BETWEEN ? AND ? AND r.elapsed>0 AND r.elapsed<=15
+           GROUP BY 1 ORDER BY 1""",
+        (width, width, start, end),
+    )
+    return dict(step=step, points=[_point(t, elapsed, bins.get(t, {})) for t, elapsed in coverage])
 
 
 def _keys(table, sort, desc, term=""):
@@ -223,9 +286,11 @@ def report(engine, now, q):
     rows = [table[k].record(k) for k in page]
     selected = rows[ix] if ix is not None else None
     detail, links = {}, []
+    timeline = None
     if selected:
         detail, _, _ = _rollup(buckets, others, 3 - dimension, page[ix], owners)
         links = _keys(detail, "traffic", True)
+        timeline = _timeline(engine, start, end, buckets, owners, others, page[ix])
     sub = _page_offset(links, sub) if selection is not None else 0
     kinds = {e[1] for events, samples in buckets.values() if samples for e in events}
     destinations = {e[2] for events, samples in buckets.values() if samples for e in events}
@@ -241,7 +306,7 @@ def report(engine, now, q):
         browser=browser, browsers=list(browserlink.APPS),
         link=engine.browser.status(), live=engine.live, settings=transport.settings(engine),
         total=len(table), filtered=len(ids), offset=offset, hasMore=offset+len(rows)<len(ids),
-        rows=rows, selected=selected, detailTotal=len(links), detailOffset=sub,
+        rows=rows, selected=selected, timeline=timeline, detailTotal=len(links), detailOffset=sub,
         detailHasMore=sub+PAGE<len(links),
         details=[detail[k].record(k) for k in links[sub:sub + PAGE]],
     )

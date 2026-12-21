@@ -47,7 +47,7 @@ function stCurrent(c, id) {
   return transportState === c && c.tab === 'traffic' && id === c.serial;
 }
 function stChangeBrowser(st) {
-  st.data = st.back = st.inspected = null;
+  st.data = st.back = st.inspected = st.graph = null;
   st.query.offset = 0;
   delete st.query.select;
   delete st.query.detailOffset;
@@ -93,7 +93,7 @@ function stInteracting() {
   return (
     document.hasFocus() &&
     (['stStart', 'stEnd'].includes(document.activeElement?.id) ||
-      !!transportDialog.querySelector('button:active'))
+      !!transportDialog.querySelector('button:active, #stPlot:active'))
   );
 }
 
@@ -354,6 +354,7 @@ function stUpdate(st, parts) {
   const top = list.scrollTop,
     peers = detail.scrollTop;
   for (const [id, html] of Object.entries(parts)) if (st.parts[id] !== html) el(id).innerHTML = html;
+  sgRender(st);
   el('stStart').value = stLocal(st.data.start);
   el('stEnd').value = stLocal(st.data.end);
   list.scrollTop = top;
@@ -400,13 +401,15 @@ function stDraw(st, move) {
   st.anchor = null;
   st.parts = parts;
   body.innerHTML = `<div class="stView">
-    <div>${stToolbar(st)}<div id="stSummary">${parts.stSummary}</div></div>
+    <div>${stToolbar(st)}<div id="stSummary">${parts.stSummary}</div>
+      <section id="stGraph" aria-label="Selected traffic over time" hidden></section></div>
     <div class="stSplit"><section class="stMain">
       <div id="stList" role="group" aria-label="Estimated traffic by ${d.group === 'source' ? 'source' : 'destination'}">
       ${stHead(st)}<div id="stRows">${parts.stRows}</div></div>
       <div class="stFoot" id="stFoot">${parts.stFoot}</div></section>
       <section id="stDetail" aria-label="Selected group">${parts.stDetail}</section></div>
     <small class="stAbout">Connections count active socket sessions. Matches count observed responses. No content is stored. Peers count distinct ${d.group === 'source' ? 'destinations' : 'sources'}. Times are local.</small></div>`;
+  sgRender(st);
   el('stList').scrollTop = top;
   const target = el('stList').querySelector('.stRow[aria-pressed="true"]');
   if (move === 'select') target?.focus({ preventScroll: true });
@@ -427,6 +430,7 @@ function stQuery(c, patch, move = 'query') {
 
 function stPeriod(c, range) {
   const st = c.traffic;
+  st.graph = null;
   st.range = range;
   st.draft = st.back = null;
   return stQuery(c, { select: st.query.select }, 'range');

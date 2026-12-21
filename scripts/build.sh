@@ -54,8 +54,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleVersion</key><string>15</string>
-    <key>CFBundleShortVersionString</key><string>2.11.0</string>
+    <key>CFBundleVersion</key><string>16</string>
+    <key>CFBundleShortVersionString</key><string>2.12.0</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>

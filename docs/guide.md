@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
 
-[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.11.0 and Site Inspector 1.5.0.
+[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.12.0 and Site Inspector 1.5.0.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -171,6 +171,18 @@ Site traffic opens on the last seven minutes. The time under **Browser activity*
 2. Select a site to follow it, even if it moves to another page. If the site goes quiet and its last match drops out of the window, its name stays in the inspector. The figures return with the next match. You can also widen the period to see earlier activity.
 3. Select a name in the right pane to follow the other end of a request. Use **Back** to return. Search filters the list without changing the totals above it. **Find checks in retained history** looks for errors and protocol changes across the entire history.
 4. Use **Pause live updates** beside Refresh to hold the view while monitoring continues. **Resume live updates** catches up. For a fixed interval, choose **Custom**, enter both local times to the second and click **Apply**. Both endpoints are included. Choose a rolling period to follow traffic again.
+
+### Inspect a spike
+
+Select a site in **Sources**. The graph follows that site as you browse. The three tracks share a clock, and each has its own scale. A small upload can be easy to miss next to a large download.
+
+- Click **Peak** to find the highest combined transfer rate. Click **Download**, **Upload** or **New connections** to jump to the peak of that track.
+- Move across the graph to read the nearest sample. Click to pin its time while new readings arrive. Use the arrow keys to step between samples. **Latest** or the **End** key returns to the newest reading. The graph also returns to the latest reading when a pin leaves the window.
+- Read **Destinations** beside the graph for that sample’s estimated rates and new connections. When the latest sample is quiet, **Last active** identifies the earlier sample shown in this list. Click it to bring the graph to that time. Select a destination in the table below to see its sources instead.
+
+The graph shows up to five names per sample, including the leaders for both directions and for new connections. **Other** combines the remaining known names. **Unresolved** covers traffic attributable to the site when a shared socket makes the destination unclear. Traffic that can’t be assigned to the site stays out of its graph.
+
+The seven-minute view shows individual polls. Longer views group them into time intervals. Rates divide the bytes in each interval by the seconds actually sampled, including quiet polls. Stripes mark missing samples. **New connections** counts attributable socket sessions first observed in that sample. A session already open when its first site match arrives won’t count as new. Gaps in monitoring can make a continuing session appear new.
 
 ### How to read the numbers
 

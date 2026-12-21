@@ -10,11 +10,11 @@ WEB = ROOT / "web"
 ICONS = ROOT / "qa/node_modules/lucide-static"
 SCRIPTS = (
     "power", "timeline", "paths", "investigate", "instrument", "studio", "bench",
-    "tracks", "columns", "triage", "workspace", "cases", "transport", "traffic", "tabs",
+    "tracks", "columns", "triage", "workspace", "cases", "transport", "traffic", "sitegraph", "tabs",
 )
 STYLES = (
     "main", "power", "studio", "columns", "bench", "workspace", "triage",
-    "cases", "transport", "traffic", "tabs", "system",
+    "cases", "transport", "traffic", "sitegraph", "tabs", "system",
 )
 
 

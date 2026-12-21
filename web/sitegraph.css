@@ -1,0 +1,426 @@
+/* The trace and its contributor list share the same divider as the rows below. */
+.stView {
+  --sg-side: clamp(302px, 27%, 346px);
+}
+.stView.sgOpen .stSplit {
+  grid-template-columns: minmax(0, 1fr) var(--sg-side);
+}
+.sgOpen #stSummary .stOverview {
+  padding-block: 8px;
+  gap: 18px;
+}
+.sgOpen #stSummary .stScale,
+.sgOpen #stSummary .stGauge svg,
+.sgOpen #stSummary .stOverview[data-part=''] + .stNote {
+  display: none;
+}
+.sgOpen #stSummary .stBar {
+  height: 10px;
+  margin: 0;
+}
+.sgOpen #stSummary .stTotal,
+.sgOpen #stSummary button.stMetric {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.sgOpen #stSummary .stTotal strong,
+.sgOpen #stSummary button.stMetric strong {
+  font-size: 17px;
+  letter-spacing: -0.03em;
+}
+.sgOpen #stSummary .stTotal em {
+  font-size: 11px;
+}
+.sgOpen #stSummary button.stMetric {
+  min-height: 0;
+  padding-block: 3px;
+}
+.sgOpen #stSummary .stNote {
+  padding-bottom: 7px;
+}
+#stGraph {
+  color: var(--tr-readout);
+  background: var(--tr-face);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--sg-side);
+  --sg-height: clamp(96px, 14vh, 126px);
+  --sg-cap: 37px;
+  --sg-foot: 22px;
+  --sg-rx: #8ccabd;
+  --sg-tx: #ffc383;
+  --sg-new: #d7dfd2;
+}
+.sgTrace,
+.sgAside,
+.sgBody,
+#stPlot,
+.sgHead,
+#sgSite,
+#stContributors {
+  min-width: 0;
+}
+.sgTrace {
+  padding-inline: var(--edge) 18px;
+}
+.sgHead {
+  height: var(--sg-cap);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sgHead :is(h2, h3) {
+  font-weight: 465;
+  font-size: 16px;
+  letter-spacing: -0.025em;
+  color: var(--tr-readout);
+  margin: 0;
+}
+#sgSite {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#sgTime,
+#sgStep,
+#sgAxis,
+.sgEntry,
+.sgLabels strong,
+#sgLast {
+  font: 10.5px/1.25 var(--tr-type);
+  color: var(--tr-etch);
+  white-space: nowrap;
+}
+#stGraph[data-pinned='true'] #sgTime {
+  color: #ff986f;
+}
+.sgControls {
+  display: flex;
+  margin-left: auto;
+  gap: 4px;
+}
+#stGraph button {
+  min-height: 0;
+  color: var(--tr-etch);
+  background: none;
+  border: 1px solid transparent;
+  padding: 3px 7px;
+  gap: 5px;
+  font:
+    465 12px/15px Instrument,
+    sans-serif;
+}
+#stGraph button:hover:not(:disabled) {
+  background: #ffffff0d;
+  color: var(--tr-readout);
+}
+#stGraph button[aria-pressed='true'] {
+  border-color: var(--tr-edge);
+  color: var(--tr-readout);
+}
+#stGraph :focus-visible {
+  outline: 1px solid var(--tr-marker);
+  outline-offset: -1px;
+}
+#sgMaximum {
+  font: 11px var(--tr-type);
+  color: var(--tr-readout);
+}
+#sgDrawing i {
+  position: absolute;
+  inset-block: 0;
+  background: repeating-linear-gradient(-55deg, #ffffff0e 0 1px, transparent 1px 5px);
+}
+#stGraph .i {
+  width: 13px;
+  height: 13px;
+}
+.sgBody {
+  display: grid;
+  grid-template-rows: var(--sg-height) var(--sg-foot);
+  grid-template-columns: 120px minmax(0, 1fr);
+}
+.sgLabels {
+  display: grid;
+  grid-template-rows: repeat(3, 1fr);
+}
+#stGraph .sgLabels button {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 0;
+  border: 0;
+  gap: 1px;
+  font-size: 12px;
+  line-height: 1.1;
+  font-weight: 430;
+  color: var(--tr-etch);
+}
+.sgLabels span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sgLabels .i {
+  color: var(--series);
+}
+.sgLabels strong {
+  font-size: 13px;
+  color: var(--series);
+}
+.sg-rx {
+  --series: var(--sg-rx);
+}
+.sg-tx {
+  --series: var(--sg-tx);
+}
+.sg-newConnections {
+  --series: var(--sg-new);
+}
+#sgStep,
+#sgAxis {
+  padding-top: 3px;
+  font-size: 10px;
+}
+#sgAxis {
+  position: relative;
+}
+#sgAxis span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+#sgAxis span:first-child {
+  transform: none;
+}
+#sgAxis span:last-child {
+  transform: translateX(-100%);
+}
+#stPlot {
+  position: relative;
+  cursor: crosshair;
+  overflow: clip;
+  touch-action: pan-y;
+  user-select: none;
+  background-image:
+    linear-gradient(to right, #ffffff12 1px, transparent 1px),
+    linear-gradient(to top, #ffffff29 1px, transparent 1px);
+  background-size:
+    12.5% 100%,
+    100% calc(100% / 3);
+  box-shadow: inset -1px 0 #ffffff12;
+}
+#stPlot * {
+  pointer-events: none;
+}
+#sgDrawing,
+#sgDrawing svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#sgDrawing :is(path, polyline) {
+  stroke: var(--series);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  fill: none;
+}
+#sgDrawing polygon {
+  fill: var(--series);
+  fill-opacity: 0.15;
+}
+#sgDrawing rect {
+  fill: var(--series);
+}
+#sgCursor {
+  left: clamp(0px, var(--cursor), 100% - 1px);
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--tr-marker);
+}
+#stPlot::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: clamp(0px, var(--cursor) - 3px, 100% - 6px);
+  border: 3px solid transparent;
+  border-top: 5px solid var(--tr-marker);
+}
+.sgAside {
+  border-left: 1px solid var(--tr-edge);
+  padding-inline: 18px;
+}
+.sgAside .sgHead {
+  justify-content: space-between;
+  gap: 4px;
+}
+#stGraph #sgLast {
+  padding-inline: 0;
+  font: 10px/1.25 var(--tr-type);
+  border-bottom-color: var(--tr-edge);
+}
+#stContributors {
+  height: calc(var(--sg-height) + var(--sg-foot) - 6px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#stContributors p {
+  font-size: 13px;
+  margin-block: 12px;
+  color: var(--tr-etch);
+}
+.sgEntry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 77px 77px 25px;
+  gap: 4px;
+  align-items: center;
+  text-align: right;
+  border-bottom: 1px solid #ffffff17;
+  height: 24px;
+  letter-spacing: -0.025em;
+}
+.sgEntry span:first-child {
+  text-align: left;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--tr-readout);
+  font:
+    430 13px/1.3 Instrument,
+    sans-serif;
+  letter-spacing: -0.01em;
+}
+.sgEntry span:nth-child(2) {
+  color: var(--sg-rx);
+}
+.sgEntry span:nth-child(3) {
+  color: var(--sg-tx);
+}
+#stContributors:has(.sgEntry:nth-child(7)) .sgEntry:not(.sgKeys) {
+  height: max(20px, calc((var(--sg-height) + var(--sg-foot) - 27px) / 6));
+}
+#stContributors:has(.sgEntry:nth-child(8)) .sgEntry:not(.sgKeys) {
+  height: max(17px, calc((var(--sg-height) + var(--sg-foot) - 27px) / 7));
+}
+.sgKeys {
+  height: 20px;
+  position: sticky;
+  top: 0;
+  background: var(--tr-face);
+  text-transform: uppercase;
+}
+.sgKeys span:first-child,
+.sgKeys span {
+  color: var(--tr-etch);
+  font: 10px/1.2 var(--tr-type);
+  letter-spacing: 0.04em;
+}
+@media (max-width: 1175px) {
+  .sgOpen #stSummary .stOverview {
+    gap: 9px;
+  }
+  .sgOpen #stSummary .stGauge {
+    display: none;
+  }
+  .sgOpen #stSummary .stMeasures {
+    margin-left: auto;
+  }
+  .sgOpen #stSummary button.stMetric {
+    padding-inline: 10px;
+  }
+  .sgAside {
+    padding-inline: 12px;
+  }
+  #sgMaximum {
+    display: none;
+  }
+  .sgEntry {
+    grid-template-columns: minmax(0, 1fr) 71px 71px 22px;
+    font-size: 10px;
+  }
+  .sgBody {
+    grid-template-columns: 114px minmax(0, 1fr);
+  }
+}
+@media (max-width: 1025px) {
+  .stView.sgOpen .stSplit {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(103px, 1fr) minmax(97px, 36%);
+  }
+  #sgAxis span:nth-child(even) {
+    display: none;
+  }
+  .sgOpen #stSummary .stOverview {
+    padding-block: 5px;
+    justify-content: space-between;
+  }
+  .sgOpen #stSummary button.stMetric {
+    padding-inline: 7px;
+    gap: 5px;
+  }
+  .sgOpen #stSummary button.stMetric strong,
+  .sgOpen #stSummary .stTotal strong {
+    font-size: 15px;
+  }
+  .sgOpen #stSummary .stMetric span {
+    font-size: 11.5px;
+  }
+}
+@media (max-height: 710px), (max-width: 900px) {
+  #stGraph {
+    --sg-height: 97px;
+    --sg-foot: 18px;
+    --sg-cap: 31px;
+  }
+  .sgLabels strong {
+    font-size: 12px;
+  }
+  .sgEntry {
+    height: 22px;
+  }
+  .stView.sgOpen .stAbout {
+    display: none;
+  }
+  .stView.sgOpen {
+    grid-template-rows: auto minmax(200px, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .sgOpen #stSummary .stMetric small {
+    display: none;
+  }
+  #stGraph {
+    --sg-side: 284px;
+  }
+  .sgLabels span {
+    gap: 3px;
+  }
+  #stGraph .sgLabels button {
+    font-size: 11.5px;
+  }
+  .sgHead {
+    gap: 5px;
+  }
+  .sgHead :is(h2, h3) {
+    font-size: 14px;
+  }
+  .sgTrace {
+    padding-right: 10px;
+  }
+  #stGraph .sgControls button {
+    padding-inline: 5px;
+  }
+  #stGraph #sgLast {
+    font-size: 9px;
+  }
+  #sgTime {
+    font-size: 10px;
+  }
+  #sgAxis {
+    font-size: 9.5px;
+  }
+  #stGraph .sgControls svg {
+    display: none;
+  }
+}

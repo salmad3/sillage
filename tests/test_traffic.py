@@ -74,6 +74,20 @@ class SiteTrafficTests(unittest.TestCase):
         totals = [s[k] for k in ("assigned", "shared", "unmatched", "public")]
         for metric in totals + r["rows"] + r["details"]:
             self.assertEqual(metric["traffic"], metric["rx"] + metric["tx"])
+        if r["selected"] is None:
+            self.assertIsNone(r["timeline"])
+        else:
+            points = r["timeline"]["points"]
+            for key in ("rx", "tx"):
+                self.assertEqual(sum(p[key] for p in points), r["selected"][key])
+            self.assertLessEqual(sum(p["newConnections"] for p in points),
+                                 r["selected"]["connections"])
+            for point in points:
+                self.assertGreater(point["elapsed"], 0)
+                self.assertLessEqual(len(point["peers"]), 5)
+                parts = [*point["peers"], point["unresolved"], point["other"]]
+                for key in ("rx", "tx", "newConnections"):
+                    self.assertEqual(sum(p[key] for p in parts), point[key])
         if not r["hasMore"] and not r["offset"] and not query.get("search"):
             for key in ("rx", "tx", "connections"):
                 self.assertEqual(
@@ -84,6 +98,103 @@ class SiteTrafficTests(unittest.TestCase):
 
     def metric(self, row, connections, rx, tx):
         self.assertEqual((row["connections"], row["rx"], row["tx"]), (connections, rx, tx))
+
+    def test_timeline_uses_poll_time_elapsed_seconds_and_first_observed_session(self):
+        self.delta(-15, "old", 6, 1)
+        self.delta(-12, "old", 80, 20)
+        self.event(-12, age=1)
+        self.event(-12)
+        self.db.execute("UPDATE readings SET elapsed=2.5 WHERE t=?", (CLOCK - 12,))
+        self.db.execute("INSERT INTO readings(t,elapsed) VALUES(?,3)", (CLOCK - 9,))
+        self.db.execute("INSERT INTO detail_ticks VALUES(?)", (CLOCK - 9,))
+        self.delta(-6, "missing", 100, 20)
+        self.event(-6)
+        self.db.execute("DELETE FROM detail_ticks WHERE t=?", (CLOCK - 6,))
+        self.delta(-3, "new", 90, 60)
+        self.event(-3)
+        self.delta(0, "new", 15, 24)
+        self.event(0)
+        timeline = self.report(span=14)["timeline"]
+        self.assertEqual(timeline["step"], 3)
+        self.assertEqual([
+            (p["t"] - CLOCK, p["elapsed"], p["rx"], p["tx"], p["newConnections"])
+            for p in timeline["points"]
+        ], [(-12, 2.5, 80, 20, 0), (-9, 3, 0, 0, 0), (-3, 3, 90, 60, 1), (0, 3, 15, 24, 0)])
+        self.assertEqual(timeline["points"][1]["peers"], [])
+        self.assertEqual(timeline["points"][2]["peers"], [
+            dict(name=HOST, key="destination:" + HOST, rx=90, tx=60, newConnections=1)
+        ])
+
+    def test_timeline_missing_or_invalid_duration_is_not_a_rate_sample(self):
+        for i, duration in enumerate((None, 0, -2, 16, 4)):
+            tick = -12 + i * 3
+            self.delta(tick, str(i), 80, 4)
+            self.event(tick)
+            self.db.execute("UPDATE readings SET elapsed=? WHERE t=?", (duration, CLOCK + tick))
+        point, = self.report(span=420)["timeline"]["points"]
+        self.assertEqual((point["t"], point["elapsed"], point["rx"]), (CLOCK, 4, 80))
+
+    def test_timeline_rechecks_ownership_across_the_entire_window_and_per_browser(self):
+        self.delta(-3, "a", 800, 10)
+        self.event(-3)
+        self.delta(0, "a", 700, 35)
+        self.event(0, host="images.example")
+        self.delta(-3, "b", 70, 1, app=CHROME)
+        self.event(-3, host="store.example", app=CHROME)
+        self.delta(0, "parallel", 100, 20, app=CHROME)
+        self.delta(0, "b", 75, 20, app=CHROME)
+        self.event(0, host="store.example", app=CHROME)
+        before, after = self.report(span=420)["timeline"]["points"]
+        self.assertEqual(before["peers"], [
+            dict(name="store.example", key="destination:store.example",
+                 rx=70, tx=1, newConnections=1)
+        ])
+        self.assertEqual(before["unresolved"], dict(rx=800, tx=10, newConnections=1))
+        self.assertEqual(after["unresolved"], dict(rx=700, tx=35, newConnections=0))
+        self.assertEqual(after["peers"], [])
+        chrome = self.report(span=420, browser=CHROME)["timeline"]["points"]
+        self.assertEqual([p["rx"] for p in chrome], [70, 0])
+        reverse = self.report(span=420, group="destination", select="destination:store.example")
+        self.assertEqual(reverse["timeline"]["points"][0]["peers"][0]["key"], "site:" + SITE)
+        self.event(0, source="other.example", host="images.example")
+        blocked = self.report(span=420, browser=APP, select="site:" + SITE)
+        self.assertEqual([p["rx"] for p in blocked["timeline"]["points"]], [0, 0])
+
+    def test_timeline_retains_directional_and_connection_leaders_in_a_busy_poll(self):
+        for i in range(7):
+            port = 5000 + i
+            self.delta(0, str(i), 100, 90 - i, port=port)
+            self.event(0, host=f"large{i}.example", port=port)
+        for i, (name, rx, tx) in enumerate((
+            ("up", 1, 110), ("down", 120, 1), ("burst", 1, 1), ("burst", 1, 1),
+        )):
+            port = 6000 + i
+            self.delta(0, str(port), rx, tx, port=port)
+            self.event(0, host=name + ".example", port=port)
+        point, = self.report(span=420)["timeline"]["points"]
+        self.assertEqual([p["name"] for p in point["peers"]], [
+            "large0.example", "large1.example", "down.example", "up.example", "burst.example"
+        ])
+        self.assertEqual(point["peers"][-1]["newConnections"], 2)
+        self.assertEqual(point["newConnections"], 11)
+        self.assertEqual(point["other"], dict(rx=500, tx=430, newConnections=5))
+
+    def test_timeline_coalesces_by_wall_clock_with_a_single_denominator_per_poll(self):
+        for at in (-7, -5, -2, 0):
+            for port in (443, 8443):
+                self.delta(at, str(port), 18, 3, port=port)
+                self.event(at, port=port)
+        timeline = self.report(span=900)["timeline"]
+        self.assertEqual(timeline["step"], 6)
+        self.assertEqual([
+            (p["t"] - CLOCK, p["elapsed"], p["rx"], p["tx"], p["newConnections"])
+            for p in timeline["points"]
+        ], [(-12, 3, 36, 6, 2), (-6, 6, 72, 12, 0), (0, 3, 36, 6, 0)])
+        self.now += 2
+        self.assertEqual(self.report(span=900)["timeline"], timeline)
+        for span in (3600, 86400, 604800):
+            result = self.report(span=span)["timeline"]
+            self.assertLessEqual(span / result["step"], 180)
 
     def test_simultaneous_browsers_keep_distinct_sources_on_one_endpoint(self):
         self.delta(0, "brave", 10, 1)

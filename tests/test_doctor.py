@@ -71,7 +71,7 @@ class DoctorTests(unittest.TestCase):
     def install(self, receiver=True):
         self.put(doctor.APP / "Info.plist", plistlib.dumps({
             "CFBundleIdentifier": "local.macscope.desktop",
-            "CFBundleShortVersionString": "2.11.0",
+            "CFBundleShortVersionString": "2.12.0",
             "CFBundleExecutable": "Sillage",
         }))
         self.put(doctor.APP / "MacOS/Sillage", b"fixture", 0o755)

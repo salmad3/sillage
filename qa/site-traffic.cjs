@@ -17,12 +17,19 @@ if (process.argv.includes('--source')) {
     '\n' +
     load('web/traffic.js') +
     '\n' +
+    load('web/sitegraph.js') +
+    '\n' +
     load('web/tabs.js') +
     '\n' +
     html.slice(end);
   html = html.replace(
     '</style>',
-    () => load('web/transport.css') + load('web/traffic.css') + load('web/tabs.css') + '</style>',
+    () =>
+      load('web/transport.css') +
+      load('web/traffic.css') +
+      load('web/sitegraph.css') +
+      load('web/tabs.css') +
+      '</style>',
   );
 }
 const exe = path.join(
@@ -58,7 +65,7 @@ const exe = path.join(
         kind,
         name,
         first: now - 365 - i,
-        last: now - ((i * 53 + 7) % 349),
+        last: i ? now - ((i * 53 + 7) % 349) : now,
         matches: i < 9 ? 48 - i * 3 : i > 59 ? 82 + (i % 13) : 35 - (i % 9),
         peers: i > 59 ? 64 : 4 + (i % 7),
         connections: i === 7 ? 24 : 19 - ((i * 7) % 16),
@@ -108,6 +115,69 @@ const exe = path.join(
         ),
       );
       const count = (traffic) => ({ connections: 30, traffic, rx: traffic - 100, tx: 100 });
+      // Split integers without losing bytes to rounding. Both the graph and
+      // the peer table draw from the same synthetic transfers.
+      function distribute(total, rows, key, weight) {
+        let remaining = rows.reduce((s, r, i) => s + weight(r, i), 0);
+        rows.forEach((r, i) => {
+          const w = weight(r, i);
+          r[key] = remaining ? Math.round((total * w) / remaining) : 0;
+          remaining -= w;
+          total -= r[key];
+        });
+      }
+      function timeline(selected, peers, start, end) {
+        if (!selected) return null;
+        const steps = [6, 9, 12, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600, 900, 1200, 1800, 3600];
+        const span = end - start;
+        const step = span <= 420 ? 3 : steps.find((s) => 180 * s >= span);
+        const points = [];
+        const last = step === 3 ? end : Math.floor(end / step) * step;
+        const first = step === 3 ? last - Math.floor(span / step) * step : Math.floor(start / step) * step;
+        for (let t = first; t <= last; t += step) {
+          const age = (last - t) / step - (window.quiet ? 1 : 0);
+          if (age >= 62 && age < 70) continue; // No samples, distinct from a quiet poll.
+          const pulse = (at, width) => (age < 0 ? 0 : Math.max(0, width - Math.abs(age - at)));
+          const rx =
+            pulse(118, 3) +
+            pulse(89, 6) +
+            pulse(84, 2) +
+            pulse(43, 2) +
+            3 * pulse(30, 4) +
+            pulse(25, 3) +
+            pulse(2, 4);
+          const tx =
+            pulse(120, 1) + pulse(98, 2) + 3 * pulse(77, 3) + pulse(31, 2) + pulse(7, 3) + pulse(0, 2);
+          points.push({
+            t,
+            elapsed: age === 0 ? 2.5 : step,
+            rx,
+            tx,
+            newConnections: age === 89 ? 5 : [120, 98, 84, 77, 43, 31, 30, 7, 0].includes(age) ? 1 : 0,
+          });
+        }
+        const fields = ['rx', 'tx', 'newConnections'];
+        for (const k of fields)
+          distribute(k === 'newConnections' ? selected.connections : selected[k], points, k, (r) => r[k]);
+        for (const p of points) {
+          const items = peers.map(({ name, key }) => ({ name, key }));
+          p.unresolved = {};
+          p.other = {};
+          for (const k of fields) {
+            distribute(p[k], [...items, p.unresolved], k, (r, i) =>
+              r === p.unresolved ? 3 : i === (k === 'tx' ? 1 : 0) ? 14 : i < 3 ? 4 : 1,
+            );
+            items.forEach((r, i) => (peers[i][k] += r[k]));
+            p.other[k] = items.slice(5).reduce((s, r) => s + r[k], 0);
+          }
+          p.peers = items
+            .slice(0, 5)
+            .filter((r) => r.rx + r.tx)
+            .sort((a, b) => b.rx + b.tx - a.rx - a.tx);
+        }
+        for (const peer of peers) peer.traffic = peer.rx + peer.tx;
+        return { step, points };
+      }
       const pageStart = (items, offset) =>
         offset < items.length ? offset : Math.floor(Math.max(0, items.length - 1) / 60) * 60;
       const report = (q) => {
@@ -126,12 +196,14 @@ const exe = path.join(
         if (rank >= 0 && (rank < offset || rank >= offset + 60)) offset = Math.floor(rank / 60) * 60;
         const selected = rows[rank] || null;
         const peers = selected
-          ? (q.group === 'source' ? destinations : sources).slice(0, selected.peers).map((r, i) => {
-              const traffic = Math.floor(selected.traffic * (0.46 / (i + 1) ** 2));
-              const tx = Math.floor(traffic * 0.15);
-              return { ...r, traffic, tx, rx: traffic - tx, matches: 1 };
-            })
+          ? (q.group === 'source' ? destinations : sources)
+              .slice(0, selected.peers)
+              .map((r) => ({ ...r, tx: 0, rx: 0, newConnections: 0, matches: 1 }))
           : [];
+        const start = q.start ?? now - q.span,
+          end = q.end ?? now;
+        const series = timeline(selected, peers, start, end);
+        window.series = series;
         const detailOffset = q.select ? pageStart(peers, q.detailOffset || 0) : 0;
         const total = all.reduce((v, row) => v + row.traffic, 0);
         return {
@@ -140,8 +212,9 @@ const exe = path.join(
           link,
           live: true,
           group: q.group,
-          start: q.start ?? now - q.span,
-          end: q.end ?? now,
+          start,
+          end,
+          timeline: series,
           asOf: now,
           total: all.length,
           filtered: rows.length,
@@ -320,6 +393,27 @@ const exe = path.join(
         .first()
         .click();
     const latest = () => p.evaluate(() => window.observed.at(-1));
+    const graph = p.locator('#stGraph');
+    const checkSample = async (age = 0, pinned = false) => {
+      const expected = await p.evaluate((age) => {
+        const { points, step } = window.series;
+        const point = points.find((r) => r.t === points.at(-1).t - step * age);
+        return [
+          point.t,
+          rate(point.rx / point.elapsed),
+          rate(point.tx / point.elapsed),
+          N(point.newConnections),
+        ];
+      }, age);
+      assert.equal(await graph.getAttribute('data-pinned'), String(pinned));
+      assert.deepEqual(
+        await p.evaluate(() => [
+          +document.querySelector('#stGraph').dataset.time,
+          ...['#stDown', '#stUp', '#stNew'].map((id) => document.querySelector(id).textContent.trim()),
+        ]),
+        expected,
+      );
+    };
     const noPoll = async () => {
       const before = await p.evaluate(() => window.observed.length);
       await p.clock.runFor(6500);
@@ -331,7 +425,7 @@ const exe = path.join(
         await p.evaluate(() =>
           [
             ...document.querySelectorAll(
-              '#transportDialog,.trFrame,.trHead,.trCommands,.trTabs,#trBody,.stView,.stTools,.stDates,#stList,.stGrid,#stDetail',
+              '#transportDialog,.trFrame,.trHead,.trCommands,.trTabs,#trBody,.stView,.stTools,.stDates,#stList,.stGrid,#stDetail,#stGraph,.sgTrace,#stPlot,#stContributors',
             ),
           ]
             .filter((n) => n.scrollWidth > n.clientWidth + 1)
@@ -374,6 +468,50 @@ const exe = path.join(
     }
     assert.match(await p.innerText('#stDetail'), /shop\.example/);
     assert.match(await p.innerText('.stOverview'), /Matched estimate.*Shared.*Unmatched/s);
+    assert(await graph.isVisible());
+    await checkSample();
+    assert.equal(await p.locator('#sgDrawing i').count(), 1);
+    assert.equal(await p.locator('#sgDrawing .sg-rx polyline').count(), 2);
+    assert.equal(await p.evaluate(() => sgRate(0.25)), '<1 B/s');
+    assert.match(await p.innerText('#stContributors'), /images\.example/);
+    assert.match(await p.innerText('#stContributors'), /Unresolved/i);
+    const plot = await p.locator('#stPlot').boundingBox();
+    await p.mouse.move(plot.x + plot.width / 2, plot.y + plot.height / 2);
+    await checkSample(70);
+    await p.mouse.down();
+    await p.mouse.up();
+    await p.mouse.move(0, 0);
+    await checkSample(70, true);
+    await p.keyboard.press('ArrowRight');
+    await checkSample(61, true); // Skip the eight missing polls.
+    // Isolate each kind of peak. The last poll covers 2.5 seconds.
+    for (const [metric, age] of [
+      ['rx', 30],
+      ['tx', 77],
+      ['newConnections', 89],
+    ]) {
+      await p.click(`[data-peak="${metric}"]`);
+      await checkSample(age, true);
+      if (metric === 'tx')
+        assert.match(await p.innerText('#stContributors'), /assets\.example.*images\.example/s);
+    }
+    await p.click('#stLatest');
+    await checkSample();
+    if (process.argv.includes('--preview')) {
+      await p.click('#stPeak');
+      await p.mouse.move(0, 0);
+      await p.screenshot({ path: path.join(__dirname, 'site-traffic-spike.png') });
+      await p.click('#stLatest');
+    }
+    await p.focus('#stPlot');
+    await p.keyboard.press('ArrowLeft');
+    await checkSample(1, true);
+    await p.keyboard.press('Space');
+    await checkSample();
+    await p.keyboard.press('Enter');
+    await checkSample(0, true);
+    await p.keyboard.press('End');
+    await checkSample();
     for (const sort of ['tx', 'rx', 'peers', 'matches', 'traffic', 'connections']) {
       await click('SiteSort', sort);
       await ready();
@@ -408,10 +546,13 @@ const exe = path.join(
     await click('SiteGroup', 'destination');
     await ready();
     assert.equal((await latest()).group, 'destination');
+    await checkSample();
+    assert.match(await p.innerText('#stContributors'), /shop\.example/);
     await p.fill('#stSearch', 'missing');
     await p.waitForTimeout(250);
     await ready();
     assert.equal(await p.locator('.stRow').count(), 0);
+    assert(await graph.isHidden());
     await click('SiteClear');
     await ready();
     await p.selectOption('#stSpan', '420');
@@ -593,6 +734,8 @@ const exe = path.join(
     assert.match(await p.innerText('#stRow-0:focus[aria-pressed=true]'), /source-63\.example/);
     assert.match(await p.innerText('#stDetail'), /source-63\.example.*4\.00 MiB.*42 attributed/s);
     assert.equal(await p.locator('#stDetail').evaluate((n) => n.scrollTop), 120);
+    await checkSample();
+    assert.match(await p.innerText('#stContributors'), /Other/i);
 
     // A gap in activity leaves the same site pinned without showing stale numbers.
     await p.focus('#stSearch');
@@ -600,6 +743,7 @@ const exe = path.join(
     await p.clock.runFor(3300);
     assert.equal((await latest()).offset, 0);
     assert.equal(await p.locator('.stRow[aria-pressed=true], #stDetail .stPair').count(), 0);
+    assert(await graph.isHidden());
     assert.match(await p.innerText('#stDetail'), /source-63\.example/);
     assert.equal(await p.locator('#stSearch:focus').count(), 1);
     await p.selectOption('#stSpan', '900');
@@ -649,11 +793,46 @@ const exe = path.join(
     await p.clock.runFor(3300);
     assert.match(await p.innerText('#stDetail'), /source-63\.example.*45 attributed/s);
     await p.evaluate(() => delete document.hidden);
+
+    // A held observation follows its timestamp through a live update, then
+    // releases on a different site. Dropping the point retires the pin too.
+    await p.evaluate(() => openTransport('traffic'));
+    await ready();
+    await p.click('#stPeak');
+    await checkSample(30, true);
+    await p.evaluate(() => {
+      window.quiet = true;
+      window.changeSite(0, {});
+    });
+    await p.clock.runFor(3300);
+    await checkSample(31, true);
+    await p.click('#stLatest');
+    await checkSample();
+    assert.match(await p.innerText('#sgLast'), /Last active/);
+    await p.click('#sgLast');
+    await checkSample(1, true);
+    await p.locator('.stRow', { hasText: 'source-63.example' }).click();
+    await ready();
+    await checkSample();
+    await p.focus('#stPlot');
+    await p.keyboard.press('Home');
+    await checkSample(140, true);
+    await p.evaluate(() => window.changeSite(63, {}));
+    await p.clock.runFor(3300);
+    await checkSample();
+    // A busy interval can still have no defensibly assigned bytes.
+    await p.evaluate(() => {
+      window.changeSite(63, { rx: 0, tx: 0, connections: 0, sharedConnections: 4 });
+    });
+    await p.clock.runFor(3300);
+    assert.equal(await p.innerText('#stDown'), '—');
+    assert.match(await p.innerText('#stContributors'), /Only shared activity/);
+    assert(await p.isDisabled('#stPeak'));
     await p.keyboard.press('Escape');
     await noPoll();
     assert.deepEqual(errors, []);
     console.log(
-      'Site traffic passed. Verified live updates, pinned selection, pause and resume, browser selection, alert identity, tab and profile isolation, sorting, filters, keyboard, pivots, pagination, exact local dates, stale results and narrow layouts.',
+      'Site traffic passed. Verified per-site rates, peak contributors, pinned samples, live updates, pause and resume, browser selection, alert identity, tab and profile isolation, sorting, filters, keyboard, pivots, pagination, exact local dates, stale results and narrow layouts.',
     );
   } finally {
     await browser.close();

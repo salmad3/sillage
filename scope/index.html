@@ -7752,6 +7752,433 @@ button.stPeer :nth-child(2) {
   }
 }
 
+/* The trace and its contributor list share the same divider as the rows below. */
+.stView {
+  --sg-side: clamp(302px, 27%, 346px);
+}
+.stView.sgOpen .stSplit {
+  grid-template-columns: minmax(0, 1fr) var(--sg-side);
+}
+.sgOpen #stSummary .stOverview {
+  padding-block: 8px;
+  gap: 18px;
+}
+.sgOpen #stSummary .stScale,
+.sgOpen #stSummary .stGauge svg,
+.sgOpen #stSummary .stOverview[data-part=''] + .stNote {
+  display: none;
+}
+.sgOpen #stSummary .stBar {
+  height: 10px;
+  margin: 0;
+}
+.sgOpen #stSummary .stTotal,
+.sgOpen #stSummary button.stMetric {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.sgOpen #stSummary .stTotal strong,
+.sgOpen #stSummary button.stMetric strong {
+  font-size: 17px;
+  letter-spacing: -0.03em;
+}
+.sgOpen #stSummary .stTotal em {
+  font-size: 11px;
+}
+.sgOpen #stSummary button.stMetric {
+  min-height: 0;
+  padding-block: 3px;
+}
+.sgOpen #stSummary .stNote {
+  padding-bottom: 7px;
+}
+#stGraph {
+  color: var(--tr-readout);
+  background: var(--tr-face);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--sg-side);
+  --sg-height: clamp(96px, 14vh, 126px);
+  --sg-cap: 37px;
+  --sg-foot: 22px;
+  --sg-rx: #8ccabd;
+  --sg-tx: #ffc383;
+  --sg-new: #d7dfd2;
+}
+.sgTrace,
+.sgAside,
+.sgBody,
+#stPlot,
+.sgHead,
+#sgSite,
+#stContributors {
+  min-width: 0;
+}
+.sgTrace {
+  padding-inline: var(--edge) 18px;
+}
+.sgHead {
+  height: var(--sg-cap);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sgHead :is(h2, h3) {
+  font-weight: 465;
+  font-size: 16px;
+  letter-spacing: -0.025em;
+  color: var(--tr-readout);
+  margin: 0;
+}
+#sgSite {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#sgTime,
+#sgStep,
+#sgAxis,
+.sgEntry,
+.sgLabels strong,
+#sgLast {
+  font: 10.5px/1.25 var(--tr-type);
+  color: var(--tr-etch);
+  white-space: nowrap;
+}
+#stGraph[data-pinned='true'] #sgTime {
+  color: #ff986f;
+}
+.sgControls {
+  display: flex;
+  margin-left: auto;
+  gap: 4px;
+}
+#stGraph button {
+  min-height: 0;
+  color: var(--tr-etch);
+  background: none;
+  border: 1px solid transparent;
+  padding: 3px 7px;
+  gap: 5px;
+  font:
+    465 12px/15px Instrument,
+    sans-serif;
+}
+#stGraph button:hover:not(:disabled) {
+  background: #ffffff0d;
+  color: var(--tr-readout);
+}
+#stGraph button[aria-pressed='true'] {
+  border-color: var(--tr-edge);
+  color: var(--tr-readout);
+}
+#stGraph :focus-visible {
+  outline: 1px solid var(--tr-marker);
+  outline-offset: -1px;
+}
+#sgMaximum {
+  font: 11px var(--tr-type);
+  color: var(--tr-readout);
+}
+#sgDrawing i {
+  position: absolute;
+  inset-block: 0;
+  background: repeating-linear-gradient(-55deg, #ffffff0e 0 1px, transparent 1px 5px);
+}
+#stGraph .i {
+  width: 13px;
+  height: 13px;
+}
+.sgBody {
+  display: grid;
+  grid-template-rows: var(--sg-height) var(--sg-foot);
+  grid-template-columns: 120px minmax(0, 1fr);
+}
+.sgLabels {
+  display: grid;
+  grid-template-rows: repeat(3, 1fr);
+}
+#stGraph .sgLabels button {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 0;
+  border: 0;
+  gap: 1px;
+  font-size: 12px;
+  line-height: 1.1;
+  font-weight: 430;
+  color: var(--tr-etch);
+}
+.sgLabels span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sgLabels .i {
+  color: var(--series);
+}
+.sgLabels strong {
+  font-size: 13px;
+  color: var(--series);
+}
+.sg-rx {
+  --series: var(--sg-rx);
+}
+.sg-tx {
+  --series: var(--sg-tx);
+}
+.sg-newConnections {
+  --series: var(--sg-new);
+}
+#sgStep,
+#sgAxis {
+  padding-top: 3px;
+  font-size: 10px;
+}
+#sgAxis {
+  position: relative;
+}
+#sgAxis span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+#sgAxis span:first-child {
+  transform: none;
+}
+#sgAxis span:last-child {
+  transform: translateX(-100%);
+}
+#stPlot {
+  position: relative;
+  cursor: crosshair;
+  overflow: clip;
+  touch-action: pan-y;
+  user-select: none;
+  background-image:
+    linear-gradient(to right, #ffffff12 1px, transparent 1px),
+    linear-gradient(to top, #ffffff29 1px, transparent 1px);
+  background-size:
+    12.5% 100%,
+    100% calc(100% / 3);
+  box-shadow: inset -1px 0 #ffffff12;
+}
+#stPlot * {
+  pointer-events: none;
+}
+#sgDrawing,
+#sgDrawing svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#sgDrawing :is(path, polyline) {
+  stroke: var(--series);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  fill: none;
+}
+#sgDrawing polygon {
+  fill: var(--series);
+  fill-opacity: 0.15;
+}
+#sgDrawing rect {
+  fill: var(--series);
+}
+#sgCursor {
+  left: clamp(0px, var(--cursor), 100% - 1px);
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--tr-marker);
+}
+#stPlot::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: clamp(0px, var(--cursor) - 3px, 100% - 6px);
+  border: 3px solid transparent;
+  border-top: 5px solid var(--tr-marker);
+}
+.sgAside {
+  border-left: 1px solid var(--tr-edge);
+  padding-inline: 18px;
+}
+.sgAside .sgHead {
+  justify-content: space-between;
+  gap: 4px;
+}
+#stGraph #sgLast {
+  padding-inline: 0;
+  font: 10px/1.25 var(--tr-type);
+  border-bottom-color: var(--tr-edge);
+}
+#stContributors {
+  height: calc(var(--sg-height) + var(--sg-foot) - 6px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#stContributors p {
+  font-size: 13px;
+  margin-block: 12px;
+  color: var(--tr-etch);
+}
+.sgEntry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 77px 77px 25px;
+  gap: 4px;
+  align-items: center;
+  text-align: right;
+  border-bottom: 1px solid #ffffff17;
+  height: 24px;
+  letter-spacing: -0.025em;
+}
+.sgEntry span:first-child {
+  text-align: left;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--tr-readout);
+  font:
+    430 13px/1.3 Instrument,
+    sans-serif;
+  letter-spacing: -0.01em;
+}
+.sgEntry span:nth-child(2) {
+  color: var(--sg-rx);
+}
+.sgEntry span:nth-child(3) {
+  color: var(--sg-tx);
+}
+#stContributors:has(.sgEntry:nth-child(7)) .sgEntry:not(.sgKeys) {
+  height: max(20px, calc((var(--sg-height) + var(--sg-foot) - 27px) / 6));
+}
+#stContributors:has(.sgEntry:nth-child(8)) .sgEntry:not(.sgKeys) {
+  height: max(17px, calc((var(--sg-height) + var(--sg-foot) - 27px) / 7));
+}
+.sgKeys {
+  height: 20px;
+  position: sticky;
+  top: 0;
+  background: var(--tr-face);
+  text-transform: uppercase;
+}
+.sgKeys span:first-child,
+.sgKeys span {
+  color: var(--tr-etch);
+  font: 10px/1.2 var(--tr-type);
+  letter-spacing: 0.04em;
+}
+@media (max-width: 1175px) {
+  .sgOpen #stSummary .stOverview {
+    gap: 9px;
+  }
+  .sgOpen #stSummary .stGauge {
+    display: none;
+  }
+  .sgOpen #stSummary .stMeasures {
+    margin-left: auto;
+  }
+  .sgOpen #stSummary button.stMetric {
+    padding-inline: 10px;
+  }
+  .sgAside {
+    padding-inline: 12px;
+  }
+  #sgMaximum {
+    display: none;
+  }
+  .sgEntry {
+    grid-template-columns: minmax(0, 1fr) 71px 71px 22px;
+    font-size: 10px;
+  }
+  .sgBody {
+    grid-template-columns: 114px minmax(0, 1fr);
+  }
+}
+@media (max-width: 1025px) {
+  .stView.sgOpen .stSplit {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(103px, 1fr) minmax(97px, 36%);
+  }
+  #sgAxis span:nth-child(even) {
+    display: none;
+  }
+  .sgOpen #stSummary .stOverview {
+    padding-block: 5px;
+    justify-content: space-between;
+  }
+  .sgOpen #stSummary button.stMetric {
+    padding-inline: 7px;
+    gap: 5px;
+  }
+  .sgOpen #stSummary button.stMetric strong,
+  .sgOpen #stSummary .stTotal strong {
+    font-size: 15px;
+  }
+  .sgOpen #stSummary .stMetric span {
+    font-size: 11.5px;
+  }
+}
+@media (max-height: 710px), (max-width: 900px) {
+  #stGraph {
+    --sg-height: 97px;
+    --sg-foot: 18px;
+    --sg-cap: 31px;
+  }
+  .sgLabels strong {
+    font-size: 12px;
+  }
+  .sgEntry {
+    height: 22px;
+  }
+  .stView.sgOpen .stAbout {
+    display: none;
+  }
+  .stView.sgOpen {
+    grid-template-rows: auto minmax(200px, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .sgOpen #stSummary .stMetric small {
+    display: none;
+  }
+  #stGraph {
+    --sg-side: 284px;
+  }
+  .sgLabels span {
+    gap: 3px;
+  }
+  #stGraph .sgLabels button {
+    font-size: 11.5px;
+  }
+  .sgHead {
+    gap: 5px;
+  }
+  .sgHead :is(h2, h3) {
+    font-size: 14px;
+  }
+  .sgTrace {
+    padding-right: 10px;
+  }
+  #stGraph .sgControls button {
+    padding-inline: 5px;
+  }
+  #stGraph #sgLast {
+    font-size: 9px;
+  }
+  #sgTime {
+    font-size: 10px;
+  }
+  #sgAxis {
+    font-size: 9.5px;
+  }
+  #stGraph .sgControls svg {
+    display: none;
+  }
+}
+
 /* Received bytes come from the browser. The response and session counts
    share a baseline with the profile and period selectors. */
 .tmTools {
@@ -8374,7 +8801,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
  */
-const icons={"activity": " <path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\" /> ", "app-window": " <rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /> <path d=\"M14 4v4\" /> <path d=\"M18 4v4\" /> <path d=\"M2 8h20\" /> ", "arrow-down": " <path d=\"M12 5v14\" /> <path d=\"m19 12-7 7-7-7\" /> ", "arrow-down-left": " <path d=\"M17 7 7 17\" /> <path d=\"M17 17H7V7\" /> ", "arrow-left": " <path d=\"m12 19-7-7 7-7\" /> <path d=\"M19 12H5\" /> ", "arrow-right": " <path d=\"M5 12h14\" /> <path d=\"m12 5 7 7-7 7\" /> ", "arrow-up": " <path d=\"m5 12 7-7 7 7\" /> <path d=\"M12 19V5\" /> ", "arrow-up-right": " <path d=\"M7 7h10v10\" /> <path d=\"M7 17 17 7\" /> ", "bell": " <path d=\"M10.268 21a2 2 0 0 0 3.464 0\" /> <path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\" /> ", "bookmark": " <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" /> ", "bookmark-plus": " <path d=\"M12 7v6\" /> <path d=\"M15 10H9\" /> <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" /> ", "brush": " <path d=\"m11 10 3 3\" /> <path d=\"M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z\" /> <path d=\"M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031\" /> ", "calendar-check": " <path d=\"M8 2v3\" /> <path d=\"M16 2v3\" /> <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"m9 15 2 2 4-4\" /> ", "calendar-days": " <path d=\"M8 2v3\" /> <path d=\"M16 2v3\" /> <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M8 13h.01\" /> <path d=\"M12 13h.01\" /> <path d=\"M16 13h.01\" /> <path d=\"M8 17h.01\" /> <path d=\"M12 17h.01\" /> <path d=\"M16 17h.01\" /> ", "chart-no-axes-column": " <path d=\"M5 21v-6\" /> <path d=\"M12 21V3\" /> <path d=\"M19 21V9\" /> ", "chart-no-axes-combined": " <path d=\"M12 16v5\" /> <path d=\"M16 14.639V21\" /> <path d=\"M20 10.656V21\" /> <path d=\"m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15\" /> <path d=\"M4 18.463V21\" /> <path d=\"M8 14.656V21\" /> ", "check": " <path d=\"M20 6 9 17l-5-5\" /> ", "chevron-down": " <path d=\"m6 9 6 6 6-6\" /> ", "chevron-left": " <path d=\"m15 18-6-6 6-6\" /> ", "chevron-right": " <path d=\"m9 18 6-6-6-6\" /> ", "circle-question-mark": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5\" /> <path d=\"M12 17h.01\" /> ", "copy": " <rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" /> <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" /> ", "cpu": " <path d=\"M12 20v2\" /> <path d=\"M12 2v2\" /> <path d=\"M17 20v2\" /> <path d=\"M17 2v2\" /> <path d=\"M2 12h2\" /> <path d=\"M2 17h2\" /> <path d=\"M2 7h2\" /> <path d=\"M20 12h2\" /> <path d=\"M20 17h2\" /> <path d=\"M20 7h2\" /> <path d=\"M7 20v2\" /> <path d=\"M7 2v2\" /> <rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\" /> <rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\" /> ", "download": " <path d=\"M12 15V3\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> <path d=\"m7 10 5 5 5-5\" /> ", "fingerprint": " <path d=\"M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4\" /> <path d=\"M14 13.12c0 2.38 0 6.38-1 8.88\" /> <path d=\"M17.29 21.02c.12-.6.43-2.3.5-3.02\" /> <path d=\"M2 12a10 10 0 0 1 18-6\" /> <path d=\"M2 16h.01\" /> <path d=\"M21.8 16c.2-2 .131-5.354 0-6\" /> <path d=\"M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2\" /> <path d=\"M8.65 22c.21-.66.45-1.32.57-2\" /> <path d=\"M9 6.8a6 6 0 0 1 9 5.2v2\" /> ", "flag": " <path d=\"M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528\" /> ", "flask-conical": " <path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\" /> <path d=\"M6.453 15h11.094\" /> <path d=\"M8.5 2h7\" /> ", "folder-open": " <path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\" /> ", "ghost": " <path d=\"M15 10v1\" /> <path d=\"M7.528 20.472a1.6 1.6 0 0 1 2.277 0l1.057 1.056a1.6 1.6 0 0 0 2.276 0l1.057-1.056a1.6 1.6 0 0 1 2.277 0l1.114 1.114a1.4 1.4 0 0 0 2.414-1V10a8 8 0 0 0-16 0v10.586a1.4 1.4 0 0 0 2.414 1z\" /> <path d=\"M9 10v1\" /> ", "globe": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" /> <path d=\"M2 12h20\" /> ", "group": " <path d=\"M3 7V5c0-1.1.9-2 2-2h2\" /> <path d=\"M17 3h2c1.1 0 2 .9 2 2v2\" /> <path d=\"M21 17v2c0 1.1-.9 2-2 2h-2\" /> <path d=\"M7 21H5c-1.1 0-2-.9-2-2v-2\" /> <rect width=\"7\" height=\"5\" x=\"7\" y=\"7\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"10\" y=\"12\" rx=\"1\" /> ", "heading": " <path d=\"M18 20V4\" /> <path d=\"M6 12h12\" /> <path d=\"M6 20V4\" /> ", "history": " <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> <path d=\"M12 7v5l4 2\" /> ", "import": " <path d=\"M12 3v12\" /> <path d=\"m8 11 4 4 4-4\" /> <path d=\"M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4\" /> ", "inbox": " <polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" /> <path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11\" /> ", "info": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 16v-4\" /> <path d=\"M12 8h.01\" /> ", "inspect": " <path d=\"M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z\" /> <path d=\"M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6\" /> ", "key": " <path d=\"m2 21 9.6-9.6\" /> <path d=\"m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19\" /> <circle cx=\"15.5\" cy=\"7.5\" r=\"5.5\" /> ", "layers": " <path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" /> <path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" /> <path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" /> ", "layout": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M9 21V9\" /> ", "layout-dashboard": " <rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\" /> ", "link": " <path d=\"m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13\" /> <path d=\"m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11\" /> <path d=\"m9 15 6-6\" /> ", "list-filter": " <path d=\"M2 5h20\" /> <path d=\"M6 12h12\" /> <path d=\"M9 19h6\" /> ", "map": " <path d=\"M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z\" /> <path d=\"M15 5.764v15\" /> <path d=\"M9 3.236v15\" /> ", "maximize-2": " <path d=\"M15 3h6v6\" /> <path d=\"m21 3-7 7\" /> <path d=\"m3 21 7-7\" /> <path d=\"M9 21H3v-6\" /> ", "memory-stick": " <path d=\"M12 12v-2\" /> <path d=\"M12 18v-2\" /> <path d=\"M16 12v-2\" /> <path d=\"M16 18v-2\" /> <path d=\"M2 11h1.5\" /> <path d=\"M20 18v-2\" /> <path d=\"M20.5 11H22\" /> <path d=\"M4 18v-2\" /> <path d=\"M8 12v-2\" /> <path d=\"M8 18v-2\" /> <rect x=\"2\" y=\"6\" width=\"20\" height=\"10\" rx=\"2\" /> ", "menu": " <path d=\"M4 5h16\" /> <path d=\"M4 12h16\" /> <path d=\"M4 19h16\" /> ", "mouse-pointer-2": " <path d=\"M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z\" /> ", "navigation": " <path d=\"M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z\" /> ", "network": " <rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" /> <rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" /> <rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\" /> <path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\" /> <path d=\"M12 12V8\" /> ", "palette": " <path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\" /> <circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" /> ", "panel-right": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> ", "panel-right-close": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> <path d=\"m8 9 3 3-3 3\" /> ", "panel-right-open": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> <path d=\"m10 15-3-3 3-3\" /> ", "panel-top": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> ", "pause": " <rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" /> <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" /> ", "pin": " <path d=\"M12 17v5\" /> <path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\" /> ", "pin-off": " <path d=\"M12 17v5\" /> <path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\" /> <path d=\"m2 2 20 20\" /> <path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\" /> ", "play": " <path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" /> ", "presentation": " <path d=\"M2 3h20\" /> <path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\" /> <path d=\"m7 21 5-5 5 5\" /> ", "radio-tower": " <path d=\"M4.9 16.1C1 12.2 1 5.8 4.9 1.9\" /> <path d=\"M7.8 4.7a6.14 6.14 0 0 0-.8 7.5\" /> <circle cx=\"12\" cy=\"9\" r=\"2\" /> <path d=\"M16.2 4.8c2 2 2.26 5.11.8 7.47\" /> <path d=\"M19.1 1.9a9.96 9.96 0 0 1 0 14.1\" /> <path d=\"M9.5 18h5\" /> <path d=\"m8 22 4-11 4 11\" /> ", "refresh-cw": " <path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /> <path d=\"M21 3v5h-5\" /> <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /> <path d=\"M8 16H3v5\" /> ", "repeat": " <path d=\"m17 2 4 4-4 4\" /> <path d=\"M3 11v-1a4 4 0 0 1 4-4h14\" /> <path d=\"m7 22-4-4 4-4\" /> <path d=\"M21 13v1a4 4 0 0 1-4 4H3\" /> ", "ribbon": " <path d=\"M12 11.22C11 9.997 10 9 10 8a2 2 0 0 1 4 0c0 1-.998 2.002-2.01 3.22\" /> <path d=\"m12 18 2.57-3.5\" /> <path d=\"M6.243 9.016a7 7 0 0 1 11.507-.009\" /> <path d=\"M9.35 14.53 12 11.22\" /> <path d=\"M9.35 14.53C7.728 12.246 6 10.221 6 7a6 5 0 0 1 12 0c-.005 3.22-1.778 5.235-3.43 7.5l3.557 4.527a1 1 0 0 1-.203 1.43l-1.894 1.36a1 1 0 0 1-1.384-.215L12 18l-2.679 3.593a1 1 0 0 1-1.39.213l-1.865-1.353a1 1 0 0 1-.203-1.422z\" /> ", "rotate-ccw": " <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> ", "rss": " <path d=\"M4 11a9 9 0 0 1 9 9\" /> <path d=\"M4 4a16 16 0 0 1 16 16\" /> <circle cx=\"5\" cy=\"19\" r=\"1\" /> ", "scan-line": " <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <path d=\"M7 12h10\" /> ", "scan-search": " <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> <path d=\"m16 16-1.9-1.9\" /> ", "scroll": " <path d=\"M19 17V5a2 2 0 0 0-2-2H4\" /> <path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\" /> ", "search": " <path d=\"m21 21-4.34-4.34\" /> <circle cx=\"11\" cy=\"11\" r=\"8\" /> ", "section": " <path d=\"M16 5a4 3 0 0 0-8 0c0 4 8 3 8 7a4 3 0 0 1-8 0\" /> <path d=\"M8 19a4 3 0 0 0 8 0c0-4-8-3-8-7a4 3 0 0 1 8 0\" /> ", "settings": " <path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> ", "settings-2": " <path d=\"M14 17H5\" /> <path d=\"M19 7h-9\" /> <circle cx=\"17\" cy=\"17\" r=\"3\" /> <circle cx=\"7\" cy=\"7\" r=\"3\" /> ", "shield": " <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /> ", "shield-check": " <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /> <path d=\"m9 12 2 2 4-4\" /> ", "signal": " <path d=\"M2 20h.01\" /> <path d=\"M7 20v-4\" /> <path d=\"M12 20v-8\" /> <path d=\"M17 20V8\" /> <path d=\"M22 4v16\" /> ", "sliders-horizontal": " <path d=\"M10 5H3\" /> <path d=\"M12 19H3\" /> <path d=\"M14 3v4\" /> <path d=\"M16 17v4\" /> <path d=\"M21 12h-9\" /> <path d=\"M21 19h-5\" /> <path d=\"M21 5h-7\" /> <path d=\"M8 10v4\" /> <path d=\"M8 12H3\" /> ", "snowflake": " <path d=\"m10 20-1.25-2.5L6 18\" /> <path d=\"M10 4 8.75 6.5 6 6\" /> <path d=\"m14 20 1.25-2.5L18 18\" /> <path d=\"m14 4 1.25 2.5L18 6\" /> <path d=\"m17 21-3-6h-4\" /> <path d=\"m17 3-3 6 1.5 3\" /> <path d=\"M2 12h6.5L10 9\" /> <path d=\"m20 10-1.5 2 1.5 2\" /> <path d=\"M22 12h-6.5L14 15\" /> <path d=\"m4 10 1.5 2L4 14\" /> <path d=\"m7 21 3-6-1.5-3\" /> <path d=\"m7 3 3 6h4\" /> ", "split": " <path d=\"M16 3h5v5\" /> <path d=\"M8 3H3v5\" /> <path d=\"M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3\" /> <path d=\"m15 9 6-6\" /> ", "stamp": " <path d=\"M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13\" /> <path d=\"M20 15.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1z\" /> <path d=\"M5 22h14\" /> ", "summary": " <path d=\"M15 4H7\" /> <path d=\"m18 16 3 3-3 3\" /> <path d=\"M3 4v13a2 2 0 0 0 2 2h16\" /> <path d=\"M7 14h7\" /> <path d=\"M7 9h12\" /> ", "table": " <path d=\"M12 3v18\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M3 15h18\" /> ", "text": " <path d=\"M21 5H3\" /> <path d=\"M15 12H3\" /> <path d=\"M17 19H3\" /> ", "trash-2": " <path d=\"M10 11v6\" /> <path d=\"M14 11v6\" /> <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" /> <path d=\"M3 6h18\" /> <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" /> ", "trending-up": " <path d=\"M16 7h6v6\" /> <path d=\"m22 7-8.5 8.5-5-5L2 17\" /> ", "triangle-alert": " <path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /> <path d=\"M12 9v4\" /> <path d=\"M12 17h.01\" /> ", "undo-2": " <path d=\"M9 14 4 9l5-5\" /> <path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11\" /> ", "upload": " <path d=\"M12 3v12\" /> <path d=\"m17 8-5-5-5 5\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> ", "x": " <path d=\"M18 6 6 18\" /> <path d=\"m6 6 12 12\" /> "};
+const icons={"activity": " <path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\" /> ", "app-window": " <rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /> <path d=\"M14 4v4\" /> <path d=\"M18 4v4\" /> <path d=\"M2 8h20\" /> ", "arrow-down": " <path d=\"M12 5v14\" /> <path d=\"m19 12-7 7-7-7\" /> ", "arrow-down-left": " <path d=\"M17 7 7 17\" /> <path d=\"M17 17H7V7\" /> ", "arrow-left": " <path d=\"m12 19-7-7 7-7\" /> <path d=\"M19 12H5\" /> ", "arrow-right": " <path d=\"M5 12h14\" /> <path d=\"m12 5 7 7-7 7\" /> ", "arrow-up": " <path d=\"m5 12 7-7 7 7\" /> <path d=\"M12 19V5\" /> ", "arrow-up-right": " <path d=\"M7 7h10v10\" /> <path d=\"M7 17 17 7\" /> ", "bell": " <path d=\"M10.268 21a2 2 0 0 0 3.464 0\" /> <path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\" /> ", "bookmark": " <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" /> ", "bookmark-plus": " <path d=\"M12 7v6\" /> <path d=\"M15 10H9\" /> <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" /> ", "brush": " <path d=\"m11 10 3 3\" /> <path d=\"M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z\" /> <path d=\"M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031\" /> ", "calendar-check": " <path d=\"M8 2v3\" /> <path d=\"M16 2v3\" /> <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"m9 15 2 2 4-4\" /> ", "calendar-days": " <path d=\"M8 2v3\" /> <path d=\"M16 2v3\" /> <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M8 13h.01\" /> <path d=\"M12 13h.01\" /> <path d=\"M16 13h.01\" /> <path d=\"M8 17h.01\" /> <path d=\"M12 17h.01\" /> <path d=\"M16 17h.01\" /> ", "chart-no-axes-column": " <path d=\"M5 21v-6\" /> <path d=\"M12 21V3\" /> <path d=\"M19 21V9\" /> ", "chart-no-axes-combined": " <path d=\"M12 16v5\" /> <path d=\"M16 14.639V21\" /> <path d=\"M20 10.656V21\" /> <path d=\"m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15\" /> <path d=\"M4 18.463V21\" /> <path d=\"M8 14.656V21\" /> ", "check": " <path d=\"M20 6 9 17l-5-5\" /> ", "chevron-down": " <path d=\"m6 9 6 6 6-6\" /> ", "chevron-left": " <path d=\"m15 18-6-6 6-6\" /> ", "chevron-right": " <path d=\"m9 18 6-6-6-6\" /> ", "circle-question-mark": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5\" /> <path d=\"M12 17h.01\" /> ", "copy": " <rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" /> <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" /> ", "cpu": " <path d=\"M12 20v2\" /> <path d=\"M12 2v2\" /> <path d=\"M17 20v2\" /> <path d=\"M17 2v2\" /> <path d=\"M2 12h2\" /> <path d=\"M2 17h2\" /> <path d=\"M2 7h2\" /> <path d=\"M20 12h2\" /> <path d=\"M20 17h2\" /> <path d=\"M20 7h2\" /> <path d=\"M7 20v2\" /> <path d=\"M7 2v2\" /> <rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\" /> <rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\" /> ", "download": " <path d=\"M12 15V3\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> <path d=\"m7 10 5 5 5-5\" /> ", "fingerprint": " <path d=\"M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4\" /> <path d=\"M14 13.12c0 2.38 0 6.38-1 8.88\" /> <path d=\"M17.29 21.02c.12-.6.43-2.3.5-3.02\" /> <path d=\"M2 12a10 10 0 0 1 18-6\" /> <path d=\"M2 16h.01\" /> <path d=\"M21.8 16c.2-2 .131-5.354 0-6\" /> <path d=\"M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2\" /> <path d=\"M8.65 22c.21-.66.45-1.32.57-2\" /> <path d=\"M9 6.8a6 6 0 0 1 9 5.2v2\" /> ", "flag": " <path d=\"M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528\" /> ", "flask-conical": " <path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\" /> <path d=\"M6.453 15h11.094\" /> <path d=\"M8.5 2h7\" /> ", "folder-open": " <path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\" /> ", "ghost": " <path d=\"M15 10v1\" /> <path d=\"M7.528 20.472a1.6 1.6 0 0 1 2.277 0l1.057 1.056a1.6 1.6 0 0 0 2.276 0l1.057-1.056a1.6 1.6 0 0 1 2.277 0l1.114 1.114a1.4 1.4 0 0 0 2.414-1V10a8 8 0 0 0-16 0v10.586a1.4 1.4 0 0 0 2.414 1z\" /> <path d=\"M9 10v1\" /> ", "globe": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" /> <path d=\"M2 12h20\" /> ", "group": " <path d=\"M3 7V5c0-1.1.9-2 2-2h2\" /> <path d=\"M17 3h2c1.1 0 2 .9 2 2v2\" /> <path d=\"M21 17v2c0 1.1-.9 2-2 2h-2\" /> <path d=\"M7 21H5c-1.1 0-2-.9-2-2v-2\" /> <rect width=\"7\" height=\"5\" x=\"7\" y=\"7\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"10\" y=\"12\" rx=\"1\" /> ", "heading": " <path d=\"M18 20V4\" /> <path d=\"M6 12h12\" /> <path d=\"M6 20V4\" /> ", "history": " <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> <path d=\"M12 7v5l4 2\" /> ", "import": " <path d=\"M12 3v12\" /> <path d=\"m8 11 4 4 4-4\" /> <path d=\"M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4\" /> ", "inbox": " <polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" /> <path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11\" /> ", "info": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 16v-4\" /> <path d=\"M12 8h.01\" /> ", "inspect": " <path d=\"M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z\" /> <path d=\"M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6\" /> ", "key": " <path d=\"m2 21 9.6-9.6\" /> <path d=\"m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19\" /> <circle cx=\"15.5\" cy=\"7.5\" r=\"5.5\" /> ", "layers": " <path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" /> <path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" /> <path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" /> ", "layout": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M9 21V9\" /> ", "layout-dashboard": " <rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\" /> ", "link": " <path d=\"m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13\" /> <path d=\"m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11\" /> <path d=\"m9 15 6-6\" /> ", "list-filter": " <path d=\"M2 5h20\" /> <path d=\"M6 12h12\" /> <path d=\"M9 19h6\" /> ", "map": " <path d=\"M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z\" /> <path d=\"M15 5.764v15\" /> <path d=\"M9 3.236v15\" /> ", "maximize-2": " <path d=\"M15 3h6v6\" /> <path d=\"m21 3-7 7\" /> <path d=\"m3 21 7-7\" /> <path d=\"M9 21H3v-6\" /> ", "memory-stick": " <path d=\"M12 12v-2\" /> <path d=\"M12 18v-2\" /> <path d=\"M16 12v-2\" /> <path d=\"M16 18v-2\" /> <path d=\"M2 11h1.5\" /> <path d=\"M20 18v-2\" /> <path d=\"M20.5 11H22\" /> <path d=\"M4 18v-2\" /> <path d=\"M8 12v-2\" /> <path d=\"M8 18v-2\" /> <rect x=\"2\" y=\"6\" width=\"20\" height=\"10\" rx=\"2\" /> ", "menu": " <path d=\"M4 5h16\" /> <path d=\"M4 12h16\" /> <path d=\"M4 19h16\" /> ", "mouse-pointer-2": " <path d=\"M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z\" /> ", "navigation": " <path d=\"M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z\" /> ", "network": " <rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" /> <rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" /> <rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\" /> <path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\" /> <path d=\"M12 12V8\" /> ", "palette": " <path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\" /> <circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" /> ", "panel-right": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> ", "panel-right-close": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> <path d=\"m8 9 3 3-3 3\" /> ", "panel-right-open": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> <path d=\"m10 15-3-3 3-3\" /> ", "panel-top": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> ", "pause": " <rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" /> <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" /> ", "pin": " <path d=\"M12 17v5\" /> <path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\" /> ", "pin-off": " <path d=\"M12 17v5\" /> <path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\" /> <path d=\"m2 2 20 20\" /> <path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\" /> ", "play": " <path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" /> ", "plus": " <path d=\"M5 12h14\" /> <path d=\"M12 5v14\" /> ", "presentation": " <path d=\"M2 3h20\" /> <path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\" /> <path d=\"m7 21 5-5 5 5\" /> ", "radio-tower": " <path d=\"M4.9 16.1C1 12.2 1 5.8 4.9 1.9\" /> <path d=\"M7.8 4.7a6.14 6.14 0 0 0-.8 7.5\" /> <circle cx=\"12\" cy=\"9\" r=\"2\" /> <path d=\"M16.2 4.8c2 2 2.26 5.11.8 7.47\" /> <path d=\"M19.1 1.9a9.96 9.96 0 0 1 0 14.1\" /> <path d=\"M9.5 18h5\" /> <path d=\"m8 22 4-11 4 11\" /> ", "refresh-cw": " <path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /> <path d=\"M21 3v5h-5\" /> <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /> <path d=\"M8 16H3v5\" /> ", "repeat": " <path d=\"m17 2 4 4-4 4\" /> <path d=\"M3 11v-1a4 4 0 0 1 4-4h14\" /> <path d=\"m7 22-4-4 4-4\" /> <path d=\"M21 13v1a4 4 0 0 1-4 4H3\" /> ", "ribbon": " <path d=\"M12 11.22C11 9.997 10 9 10 8a2 2 0 0 1 4 0c0 1-.998 2.002-2.01 3.22\" /> <path d=\"m12 18 2.57-3.5\" /> <path d=\"M6.243 9.016a7 7 0 0 1 11.507-.009\" /> <path d=\"M9.35 14.53 12 11.22\" /> <path d=\"M9.35 14.53C7.728 12.246 6 10.221 6 7a6 5 0 0 1 12 0c-.005 3.22-1.778 5.235-3.43 7.5l3.557 4.527a1 1 0 0 1-.203 1.43l-1.894 1.36a1 1 0 0 1-1.384-.215L12 18l-2.679 3.593a1 1 0 0 1-1.39.213l-1.865-1.353a1 1 0 0 1-.203-1.422z\" /> ", "rotate-ccw": " <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> ", "rss": " <path d=\"M4 11a9 9 0 0 1 9 9\" /> <path d=\"M4 4a16 16 0 0 1 16 16\" /> <circle cx=\"5\" cy=\"19\" r=\"1\" /> ", "scan-line": " <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <path d=\"M7 12h10\" /> ", "scan-search": " <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> <path d=\"m16 16-1.9-1.9\" /> ", "scroll": " <path d=\"M19 17V5a2 2 0 0 0-2-2H4\" /> <path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\" /> ", "search": " <path d=\"m21 21-4.34-4.34\" /> <circle cx=\"11\" cy=\"11\" r=\"8\" /> ", "section": " <path d=\"M16 5a4 3 0 0 0-8 0c0 4 8 3 8 7a4 3 0 0 1-8 0\" /> <path d=\"M8 19a4 3 0 0 0 8 0c0-4-8-3-8-7a4 3 0 0 1 8 0\" /> ", "settings": " <path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> ", "settings-2": " <path d=\"M14 17H5\" /> <path d=\"M19 7h-9\" /> <circle cx=\"17\" cy=\"17\" r=\"3\" /> <circle cx=\"7\" cy=\"7\" r=\"3\" /> ", "shield": " <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /> ", "shield-check": " <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /> <path d=\"m9 12 2 2 4-4\" /> ", "signal": " <path d=\"M2 20h.01\" /> <path d=\"M7 20v-4\" /> <path d=\"M12 20v-8\" /> <path d=\"M17 20V8\" /> <path d=\"M22 4v16\" /> ", "sliders-horizontal": " <path d=\"M10 5H3\" /> <path d=\"M12 19H3\" /> <path d=\"M14 3v4\" /> <path d=\"M16 17v4\" /> <path d=\"M21 12h-9\" /> <path d=\"M21 19h-5\" /> <path d=\"M21 5h-7\" /> <path d=\"M8 10v4\" /> <path d=\"M8 12H3\" /> ", "snowflake": " <path d=\"m10 20-1.25-2.5L6 18\" /> <path d=\"M10 4 8.75 6.5 6 6\" /> <path d=\"m14 20 1.25-2.5L18 18\" /> <path d=\"m14 4 1.25 2.5L18 6\" /> <path d=\"m17 21-3-6h-4\" /> <path d=\"m17 3-3 6 1.5 3\" /> <path d=\"M2 12h6.5L10 9\" /> <path d=\"m20 10-1.5 2 1.5 2\" /> <path d=\"M22 12h-6.5L14 15\" /> <path d=\"m4 10 1.5 2L4 14\" /> <path d=\"m7 21 3-6-1.5-3\" /> <path d=\"m7 3 3 6h4\" /> ", "split": " <path d=\"M16 3h5v5\" /> <path d=\"M8 3H3v5\" /> <path d=\"M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3\" /> <path d=\"m15 9 6-6\" /> ", "stamp": " <path d=\"M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13\" /> <path d=\"M20 15.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1z\" /> <path d=\"M5 22h14\" /> ", "summary": " <path d=\"M15 4H7\" /> <path d=\"m18 16 3 3-3 3\" /> <path d=\"M3 4v13a2 2 0 0 0 2 2h16\" /> <path d=\"M7 14h7\" /> <path d=\"M7 9h12\" /> ", "table": " <path d=\"M12 3v18\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M3 15h18\" /> ", "text": " <path d=\"M21 5H3\" /> <path d=\"M15 12H3\" /> <path d=\"M17 19H3\" /> ", "trash-2": " <path d=\"M10 11v6\" /> <path d=\"M14 11v6\" /> <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" /> <path d=\"M3 6h18\" /> <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" /> ", "trending-up": " <path d=\"M16 7h6v6\" /> <path d=\"m22 7-8.5 8.5-5-5L2 17\" /> ", "triangle-alert": " <path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /> <path d=\"M12 9v4\" /> <path d=\"M12 17h.01\" /> ", "undo-2": " <path d=\"M9 14 4 9l5-5\" /> <path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11\" /> ", "upload": " <path d=\"M12 3v12\" /> <path d=\"m17 8-5-5-5 5\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> ", "x": " <path d=\"M18 6 6 18\" /> <path d=\"m6 6 12 12\" /> "};
 'use strict';
 const el = (id) => document.getElementById(id),
   esc = (v) =>
@@ -14520,7 +14947,7 @@ function stCurrent(c, id) {
   return transportState === c && c.tab === 'traffic' && id === c.serial;
 }
 function stChangeBrowser(st) {
-  st.data = st.back = st.inspected = null;
+  st.data = st.back = st.inspected = st.graph = null;
   st.query.offset = 0;
   delete st.query.select;
   delete st.query.detailOffset;
@@ -14566,7 +14993,7 @@ function stInteracting() {
   return (
     document.hasFocus() &&
     (['stStart', 'stEnd'].includes(document.activeElement?.id) ||
-      !!transportDialog.querySelector('button:active'))
+      !!transportDialog.querySelector('button:active, #stPlot:active'))
   );
 }
 
@@ -14827,6 +15254,7 @@ function stUpdate(st, parts) {
   const top = list.scrollTop,
     peers = detail.scrollTop;
   for (const [id, html] of Object.entries(parts)) if (st.parts[id] !== html) el(id).innerHTML = html;
+  sgRender(st);
   el('stStart').value = stLocal(st.data.start);
   el('stEnd').value = stLocal(st.data.end);
   list.scrollTop = top;
@@ -14873,13 +15301,15 @@ function stDraw(st, move) {
   st.anchor = null;
   st.parts = parts;
   body.innerHTML = `<div class="stView">
-    <div>${stToolbar(st)}<div id="stSummary">${parts.stSummary}</div></div>
+    <div>${stToolbar(st)}<div id="stSummary">${parts.stSummary}</div>
+      <section id="stGraph" aria-label="Selected traffic over time" hidden></section></div>
     <div class="stSplit"><section class="stMain">
       <div id="stList" role="group" aria-label="Estimated traffic by ${d.group === 'source' ? 'source' : 'destination'}">
       ${stHead(st)}<div id="stRows">${parts.stRows}</div></div>
       <div class="stFoot" id="stFoot">${parts.stFoot}</div></section>
       <section id="stDetail" aria-label="Selected group">${parts.stDetail}</section></div>
     <small class="stAbout">Connections count active socket sessions. Matches count observed responses. No content is stored. Peers count distinct ${d.group === 'source' ? 'destinations' : 'sources'}. Times are local.</small></div>`;
+  sgRender(st);
   el('stList').scrollTop = top;
   const target = el('stList').querySelector('.stRow[aria-pressed="true"]');
   if (move === 'select') target?.focus({ preventScroll: true });
@@ -14900,6 +15330,7 @@ function stQuery(c, patch, move = 'query') {
 
 function stPeriod(c, range) {
   const st = c.traffic;
+  st.graph = null;
   st.range = range;
   st.draft = st.back = null;
   return stQuery(c, { select: st.query.select }, 'range');
@@ -15048,6 +15479,296 @@ transportDialog.addEventListener('keydown', (e) => {
     e.preventDefault();
     siteTrafficAction(c, 'transportSiteRow', cl(index, 0, n - 1));
   }
+});
+
+// The selected group's rates and contributors come from the same report.
+// Only the cursor is local. Moving it never issues another history query.
+const sgLanes = [
+  ['rx', 'Download', 'stDown', 'arrow-down'],
+  ['tx', 'Upload', 'stUp', 'arrow-up'],
+  ['newConnections', 'New connections', 'stNew', 'plus'],
+];
+const sgValue = (p, key) =>
+  key === 'newConnections' ? p[key] : (key === 'total' ? p.rx + p.tx : p[key]) / p.elapsed;
+const sgRate = (n) => (n > 0 && n < 1 ? '<1 B/s' : rate(n));
+const sgPeak = (points, key) => points.reduce((a, b) => (sgValue(a, key) > sgValue(b, key) ? a : b));
+const sgStep = (step) => (step < 60 ? step + 's' : step < 3600 ? step / 60 + 'm' : step / 3600 + 'h');
+
+function sgMount(graph) {
+  graph.innerHTML = `<div class="sgTrace">
+    <div class="sgHead">
+      <h2 id="sgSite"></h2><span id="sgTime"></span>
+      <div class="sgControls">
+        <button id="stPeak" data-peak="total" title="Inspect peak combined download and upload rate">${icon('chart-no-axes-combined')}Peak<span id="sgMaximum"></span></button>
+        <button id="stLatest" title="Follow the latest sample">Latest</button>
+      </div>
+    </div>
+    <div class="sgBody">
+      <div class="sgLabels">${sgLanes
+        .map(
+          ([key, label, id, ic]) =>
+            `<button data-peak="${key}" class="sg-${key}"><span>${icon(ic)}${label}</span><strong id="${id}"></strong></button>`,
+        )
+        .join('')}</div>
+      <div id="stPlot" role="slider" tabindex="0" aria-valuemin="0"
+        title="Click to pin the nearest sample. Each track uses its own scale. Stripes mark gaps in sampling.">
+        <div id="sgDrawing" aria-hidden="true"></div><div id="sgCursor"></div>
+      </div>
+      <span id="sgStep"></span><div id="sgAxis" aria-hidden="true"></div>
+    </div>
+   </div>
+   <div class="sgAside">
+    <div class="sgHead"><h3 id="sgSide"></h3><button id="sgLast" title="Inspect the last active sample"></button></div>
+    <div id="stContributors" tabindex="0" role="group"></div>
+   </div>`;
+}
+
+// An individual reading belongs to its poll time. Wider bins cover the
+// intersection with the displayed window, including a partial first bin.
+function sgModel(d, prior) {
+  const { points, step } = d.timeline;
+  const span = Math.max(1, d.end - d.start);
+  const x = (t) => cl((t - d.start) / span, 0, 1);
+  const at = (p) => (step === 3 ? x(p.t) : (x(p.t) + x(p.t + step)) / 2);
+  const peaks = Object.fromEntries([...sgLanes.map((l) => l[0]), 'total'].map((k) => [k, sgPeak(points, k)]));
+  const pin =
+    prior?.key === d.selected.key && prior.step === step ? points.find((p) => p.t === prior.pin?.t) : null;
+  return {
+    key: d.selected.key,
+    points,
+    step,
+    start: d.start,
+    end: d.end,
+    span,
+    x,
+    at,
+    peaks,
+    pin,
+    metric: pin ? prior.metric : null,
+    sharedOnly: !d.selected.traffic && !!d.selected.sharedConnections,
+    side: d.group === 'source' ? 'Destinations' : 'Sources',
+  };
+}
+
+function sgStamp(g, p) {
+  const start = Math.max(p.t, g.start);
+  const day = g.span >= 86400;
+  const label = ts(start, day, g.step < 60);
+  if (g.step === 3) return label;
+  return label + '–' + ts(Math.min(g.end, p.t + g.step - 1), false, g.step < 60);
+}
+
+// Split paths at gaps in coverage. Stripes also distinguish missing polls
+// from periods with no new connections in the bar chart.
+function sgScales(g) {
+  const { points, span, step } = g;
+  const px = (p) => +(g.at(p) * 1000).toFixed(2);
+  const groups = [];
+  let last;
+  for (const p of points) {
+    if (!last || p.t - last.t > (step === 3 ? Math.max(4, p.elapsed + 1) : step)) groups.push([]);
+    groups.at(-1).push(p);
+    last = p;
+  }
+  const width = cl((660 * step) / span, 1.5, 13);
+  let svg = '';
+  for (const [i, [key]] of sgLanes.entries()) {
+    const base = 40 * i + 39;
+    const max = Math.max(1, sgValue(g.peaks[key], key));
+    const height = (p) => +((sgValue(p, key) / max) * 34).toFixed(2);
+    svg += `<g class="sg-${key}">`;
+    if (key === 'newConnections') {
+      for (const p of points)
+        if (p.newConnections) {
+          const h = Math.max(1, height(p));
+          svg += `<rect x="${cl(px(p) - width / 2, 0, 1000 - width)}" y="${base - h}" height="${h}" width="${width}"/>`;
+        }
+    } else {
+      for (const group of groups) {
+        const line = group.map((p) => px(p) + ',' + (base - height(p)).toFixed(2)).join(' ');
+        svg += `<polygon points="${px(group[0])},${base} ${line} ${px(group.at(-1))},${base}"/>
+          <polyline vector-effect="non-scaling-stroke" points="${line}"/>`;
+        if (group.length === 1)
+          svg += `<path vector-effect="non-scaling-stroke" d="M${px(group[0])} ${base}v-${Math.max(1, height(group[0]))}"/>`;
+      }
+    }
+    svg += '</g>';
+  }
+  const gaps = [];
+  let previous = g.start;
+  for (const group of groups) {
+    const t = group[0].t;
+    const from = step === 3 ? t - group[0].elapsed : t;
+    if (from - previous > 1) gaps.push([previous, from]);
+    previous = group.at(-1).t + (step === 3 ? 0 : step);
+  }
+  if (g.end - previous > (step === 3 ? 4 : 0)) gaps.push([previous, g.end]);
+  const stripes = gaps
+    .map(([a, b]) => `<i style="left:${g.x(a) * 100}%;right:${(1 - g.x(b)) * 100}%"></i>`)
+    .join('');
+  el('sgDrawing').innerHTML = stripes + `<svg viewBox="0 0 1000 120" preserveAspectRatio="none">${svg}</svg>`;
+  el('sgAxis').innerHTML = [0, 1, 2, 3, 4]
+    .map((i) => {
+      const t = Math.round(g.start + (span * i) / 4);
+      return `<span style="left:${25 * i}%">${ts(t, span >= 86400, span < 3600)}</span>`;
+    })
+    .join('');
+  for (const [key, label] of sgLanes) {
+    const p = g.peaks[key],
+      value = sgValue(p, key);
+    const b = el('stGraph').querySelector(`[data-peak="${key}"]`);
+    b.disabled = !value;
+    const peak = key === 'newConnections' ? N(value) : sgRate(value);
+    b.title = `Inspect peak ${label.toLowerCase()} · ${peak} · ${sgStamp(g, p)}`;
+    b.setAttribute('aria-label', b.title);
+  }
+  const max = sgValue(g.peaks.total, 'total');
+  el('stPeak').disabled = !max;
+  el('sgMaximum').textContent = g.sharedOnly ? '—' : sgRate(max);
+  el('sgStep').textContent = step === 3 ? 'Per poll' : sgStep(step) + ' intervals';
+  el('sgStep').title =
+    'Rates use measured seconds. Each track has its own scale. New connections count sessions first seen in that sample.';
+}
+
+function sgContributors(g, point, follow) {
+  // When the current sample is quiet, keep the last burst legible. Label it
+  // separately so its hosts and rates cannot be mistaken for current ones.
+  const p = follow && !(point.rx + point.tx) ? g.points.findLast((a) => a.rx + a.tx) || point : point;
+  const last = el('sgLast');
+  last.hidden = p === point;
+  if (!last.hidden) {
+    last.textContent = 'Last active · ' + ts(Math.max(g.start, p.t), g.span >= 86400, g.step < 60);
+    last.title = 'Inspect the last active sample · ' + sgStamp(g, p);
+    last.dataset.time = p.t;
+  }
+  const panel = el('stContributors');
+  panel.setAttribute('aria-label', g.side + ' · ' + sgStamp(g, p));
+  const rows = [...p.peers];
+  if (g.pin && g.metric && g.metric !== 'total') rows.sort((a, b) => b[g.metric] - a[g.metric]);
+  for (const [field, name] of [
+    ['other', 'Other'],
+    ['unresolved', 'Unresolved'],
+  ]) {
+    const entry = p[field];
+    if (entry && (entry.rx || entry.tx || entry.newConnections)) rows.push({ ...entry, name });
+  }
+  const label = `<div class="sgEntry sgKeys"><span>Estimated</span><span>↓ Down</span><span>↑ Up</span><span>New</span></div>`;
+  const empty = g.sharedOnly
+    ? 'Only shared activity. No rates can be assigned to this selection.'
+    : 'No traffic attributed to this sample.';
+  const html = rows.length
+    ? label +
+      rows
+        .map((r) => {
+          const title = `${r.name} · ${byte(r.rx)} received · ${byte(r.tx)} sent · ${N(r.newConnections)} new`;
+          return `<div class="sgEntry" title="${esc(title)}"><span>${esc(r.name)}</span><span>${esc(sgRate(r.rx / p.elapsed))}</span><span>${esc(sgRate(r.tx / p.elapsed))}</span><span>${N(r.newConnections)}</span></div>`;
+        })
+        .join('')
+    : `<p>${empty}</p>`;
+  if (g.detail !== html) {
+    panel.innerHTML = html;
+    if (panel.dataset.time !== String(p.t)) panel.scrollTop = 0;
+    g.detail = html;
+  }
+  panel.dataset.time = p.t;
+}
+
+function sgRead(g, preview) {
+  const graph = el('stGraph');
+  const p = g.pin || preview || g.points.at(-1);
+  const follow = !g.pin && !preview;
+  const stamp = sgStamp(g, p);
+  graph.dataset.time = p.t;
+  graph.dataset.pinned = !!g.pin;
+  el('stLatest').setAttribute('aria-pressed', follow);
+  el('stPeak').setAttribute('aria-pressed', g.pin === g.peaks.total);
+  const stale = follow && g.end - p.t > Math.max(7, g.step * 2);
+  el('sgTime').textContent = (g.pin ? 'Pinned · ' : stale ? 'Last sample · ' : '') + stamp;
+  el('sgTime').title = `${stLocal(Math.max(g.start, p.t))} · ${p.elapsed.toFixed(2)} seconds measured`;
+  for (const [key, , id] of sgLanes)
+    el(id).textContent = g.sharedOnly ? '—' : key === 'newConnections' ? N(p[key]) : sgRate(sgValue(p, key));
+  const plot = el('stPlot');
+  plot.style.setProperty('--cursor', 100 * g.at(p) + '%');
+  plot.setAttribute('aria-valuenow', g.points.indexOf(p));
+  plot.setAttribute(
+    'aria-valuetext',
+    `${stamp}, download ${el('stDown').textContent}, upload ${el('stUp').textContent}, ${N(p.newConnections)} new connections`,
+  );
+  sgContributors(g, p, follow);
+}
+
+function sgRender(st) {
+  const graph = el('stGraph'),
+    d = st.data;
+  graph.hidden = !d.selected || !d.timeline?.points.length;
+  graph.closest('.stView').classList.toggle('sgOpen', !graph.hidden);
+  if (graph.hidden) {
+    graph.replaceChildren();
+    st.graph = null;
+    return;
+  }
+  if (!graph.firstElementChild) sgMount(graph);
+  const g = sgModel(d, st.graph);
+  st.graph = g;
+  el('sgSite').textContent = el('sgSite').title = d.selected.name;
+  el('sgSide').textContent = g.side;
+  el('stPlot').setAttribute(
+    'aria-label',
+    d.selected.name + '. Use arrow keys to select a sample, End for the latest.',
+  );
+  el('stPlot').setAttribute('aria-valuemax', g.points.length - 1);
+  sgScales(g);
+  sgRead(g);
+}
+
+function sgPoint(g, x) {
+  const rect = el('stPlot').getBoundingClientRect();
+  const f = cl((x - rect.left) / rect.width, 0, 1);
+  return g.points.reduce((a, b) => (Math.abs(g.at(a) - f) < Math.abs(g.at(b) - f) ? a : b));
+}
+
+transportDialog.addEventListener('pointermove', (e) => {
+  const g = transportState?.traffic?.graph;
+  if (!g || g.pin || !e.target.closest('#stPlot')) return;
+  const p = sgPoint(g, e.clientX);
+  if (el('stGraph').dataset.time !== String(p.t)) sgRead(g, p);
+});
+transportDialog.addEventListener(
+  'pointerleave',
+  (e) => {
+    if (e.target.id !== 'stPlot') return;
+    const g = transportState?.traffic?.graph;
+    if (g && !g.pin && el('stPlot')) sgRead(g);
+  },
+  true,
+);
+
+transportDialog.addEventListener('click', (e) => {
+  const g = transportState?.traffic?.graph;
+  if (!g || !e.target.closest('#stGraph')) return;
+  const b = e.target.closest('button');
+  if (b?.dataset.peak) g.pin = g.peaks[b.dataset.peak];
+  else if (b?.id === 'stLatest') g.pin = null;
+  else if (b?.id === 'sgLast') g.pin = g.points.find((p) => p.t === +b.dataset.time);
+  else if (e.target.closest('#stPlot')) g.pin = sgPoint(g, e.clientX);
+  else return;
+  g.metric = b?.dataset.peak;
+  sgRead(g);
+});
+transportDialog.addEventListener('keydown', (e) => {
+  if (e.target.id !== 'stPlot') return;
+  const g = transportState.traffic.graph;
+  const i = g.pin ? g.points.indexOf(g.pin) : g.points.length - 1;
+  const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
+  if (Number.isInteger(delta)) g.pin = g.points[cl(i + delta, 0, g.points.length - 1)];
+  else if (e.key === 'Home') g.pin = g.points[0];
+  else if (e.key === 'End') g.pin = null;
+  else if (e.key === 'Enter' || e.key === ' ')
+    g.pin = g.pin ? null : g.points.find((p) => p.t === +el('stGraph').dataset.time);
+  else return;
+  e.preventDefault();
+  g.metric = null;
+  sgRead(g);
 });
 
 // Each row is a measurement the user started in a single tab. Only compare
