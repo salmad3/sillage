@@ -140,6 +140,7 @@ function measure({ review, scheme }) {
   requireBox('#scroll');
   requireBox('#pages [data-val="overview"]');
   requireBox('#pages [data-val="signals"]');
+  requireBox('#siteTraffic', 80, 28);
   requireBox('#toggle');
   requireBox('#freeze');
   fit('html,body,main,.topnav,#pages,.utilities,#scroll,#controls,.filters');
@@ -175,6 +176,7 @@ function measure({ review, scheme }) {
       'missing keyboard chart or resize control',
     );
   } else {
+    check(!all('#deskFoot').length, 'monitor footer visible in Review');
     requireBox('.rvListItems', 120, 90);
     requireBox('#rvDetail', 250, 120);
     requireBox('#rvDetail h1');
@@ -233,8 +235,10 @@ async function run(browser, width, height, scheme) {
     await page.keyboard.press('Escape');
     await page.locator('#content tbody tr').first().press('ArrowDown');
     await page.waitForSelector('#content tbody tr:nth-child(2).chosen');
-    await page.locator('#pages [data-val=signals]').click();
+    const review = page.locator('#pages [data-val=signals]');
+    await review.press('Enter');
     await page.waitForSelector('.cfFinding');
+    assert.ok(await review.evaluate((b) => b === document.activeElement), 'Review lost keyboard focus');
     await view(true);
     await page.click('#caseInline [data-val=nets]');
     await page.waitForSelector('#caseInline .cfNet');

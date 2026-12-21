@@ -191,6 +191,11 @@ async function render(browser, f, colorScheme) {
     }
     const foot = await page.locator('.sourceNote').boundingBox();
     assert.ok(foot && foot.y + foot.height <= page.viewportSize().height, 'Accounting notes clipped');
+    const tabs = page.locator('.analysisTabs .segments button');
+    const padded = await tabs.evaluateAll((buttons) =>
+      buttons.length > 0 && buttons.every((b) => parseFloat(getComputedStyle(b).paddingInlineStart) >= 6),
+    );
+    assert.ok(padded, 'Investigate tabs need room around their labels');
     await shot('investigate');
 
     await page.setViewportSize(viewport);
@@ -218,7 +223,7 @@ async function trafficFigures(page, { source, selected }, shot) {
   assert(peak.peers.find((p) => p.name === 'sync.example').tx > peak.tx / 2);
   const tab = selected.selectedTab;
   assert.deepEqual([size(selected.selected.rx), size(tab.rx), tab.matches], ['47.7MiB', '23.6MiB', 82]);
-  await page.evaluate(() => openTransport('traffic'));
+  await page.getByRole('button', { name: 'Site traffic', exact: true }).click();
   await page.click('#stPeak');
   assert.equal(await page.textContent('#trState'), 'Live · ' + time(source.end));
   assert.equal(await page.innerText('#sgSite'), source.selected.name);
@@ -254,6 +259,10 @@ async function trafficFigures(page, { source, selected }, shot) {
     selected.hosts.flatMap((row) => [row.name, size(row.rx)]),
   );
   await shot('measured', panel);
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'siteTraffic');
+  assert.equal(await page.locator('#pages [aria-current="page"]').getAttribute('data-val'), 'explore');
 }
 
 async function main() {

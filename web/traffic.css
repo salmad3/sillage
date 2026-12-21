@@ -19,30 +19,8 @@
 .stTools {
   padding: 13px var(--edge);
   gap: 12px;
-  background: var(--chrome);
-  border-bottom: 1px solid var(--stroke);
+  border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
-}
-.stTools .segments {
-  gap: 0;
-  border: 1px solid var(--stroke);
-  border-radius: 2px;
-  background: var(--bg);
-}
-.stTools .segments button {
-  padding: 6px 12px;
-  font-size: 13px;
-  font-weight: 465;
-  border: 0;
-  border-radius: 0;
-  min-height: 0;
-  line-height: 18px;
-}
-.stTools .segments button.selected,
-#stApply {
-  color: var(--tr-readout);
-  background: var(--tr-selected);
-  outline-color: var(--tr-marker);
 }
 .stTools label {
   min-width: 148px;
@@ -55,13 +33,29 @@
   min-width: 0;
 }
 #stApply {
-  border: 1px solid var(--tr-edge);
+  border: 0;
+  color: var(--bg);
+  background: var(--fg);
 }
 #stApply:hover {
-  background: var(--tr-edge);
+  background: var(--ink2);
 }
 .stDates {
   gap: 6px;
+}
+.stIntervalFields {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--r);
+  background: var(--wash);
+}
+.stIntervalFields :is(#stStart, #stEnd) {
+  background: none;
+  border-color: transparent;
+}
+.stIntervalFields :is(#stStart, #stEnd):hover {
+  background: var(--tint);
 }
 .stDates input {
   width: 154px;
@@ -149,6 +143,7 @@
   display: flex;
   margin-top: 3px;
   height: 15px;
+  border-radius: 3px;
   background: var(--track);
   overflow: hidden;
 }
@@ -217,7 +212,7 @@ button.stMetric {
   grid-template-columns: auto auto;
   align-items: baseline;
   border: 0;
-  border-left: 1px solid var(--stroke);
+  border-left: 1px solid var(--line);
   padding: 4px clamp(10px, 1.55vw, 24px);
   gap: 3px 9px;
   text-align: left;
@@ -270,7 +265,7 @@ button.stMetric:last-child {
 }
 .stAbout {
   padding-block: 9px;
-  border-top: 1px solid var(--stroke);
+  border-top: 1px solid var(--line);
 }
 .stSplit,
 .stMain,
@@ -282,7 +277,7 @@ button.stMetric:last-child {
 .stSplit {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(270px, 25.5%, 320px);
-  border-top: 1px solid var(--stroke);
+  border-top: 1px solid var(--line);
 }
 .stMain {
   display: grid;
@@ -311,7 +306,7 @@ button.stMetric:last-child {
   top: 0;
   z-index: 1;
   background: var(--chrome);
-  border-bottom: 1px solid var(--stroke);
+  border-bottom: 1px solid var(--line);
 }
 .stHead button {
   min-width: 0;
@@ -383,7 +378,7 @@ button.stRow {
   background: var(--tr-marker);
 }
 .stFoot {
-  border-top: 1px solid var(--stroke);
+  border-top: 1px solid var(--line);
   padding: 4px 12px 4px var(--edge);
   gap: 12px;
   color: var(--ink2);
@@ -401,8 +396,8 @@ button.stRow {
   min-height: 0;
 }
 #stDetail {
-  background: var(--chrome);
-  border-left: 1px solid var(--stroke);
+  background: var(--wash);
+  border-left: 1px solid var(--line);
   overflow-wrap: anywhere;
   color: var(--ink2);
   line-height: 1.45;
@@ -425,10 +420,10 @@ button.stRow {
   grid-template-columns: 1fr 1fr;
   margin: 14px 0 8px;
   padding: 10px 0;
-  border-block: 1px solid var(--stroke);
+  border-block: 1px solid var(--line);
 }
 .stPair > div + div {
-  border-left: 1px solid var(--stroke);
+  border-left: 1px solid var(--line);
   padding-left: 16px;
 }
 .stPair small {
@@ -448,7 +443,7 @@ button.stRow {
   justify-content: space-between;
   gap: 8px;
   padding-bottom: 7px;
-  border-bottom: 1px solid var(--stroke);
+  border-bottom: 1px solid var(--line);
 }
 button.stPeer {
   display: grid;
@@ -531,6 +526,7 @@ button.stPeer :nth-child(2) {
   .stDates {
     width: 100%;
   }
+  .stIntervalFields,
   .stDates input {
     flex: 1;
   }
@@ -546,7 +542,7 @@ button.stPeer :nth-child(2) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
     gap: 24px;
     border-left: 0;
-    border-top: 1px solid var(--stroke);
+    border-top: 1px solid var(--line);
     padding: 10px var(--edge);
   }
   .stItem h2 {
@@ -647,6 +643,9 @@ button.stPeer :nth-child(2) {
   .stMeasures {
     flex-wrap: wrap;
     row-gap: 4px;
+  }
+  .stIntervalFields {
+    flex: 0 0 auto;
   }
   .stDates input {
     min-width: 145px;

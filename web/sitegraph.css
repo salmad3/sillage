@@ -115,7 +115,7 @@
   color: var(--tr-readout);
 }
 #stGraph button[aria-pressed='true'] {
-  border-color: var(--tr-edge);
+  background: #ffffff17;
   color: var(--tr-readout);
 }
 #stGraph :focus-visible {

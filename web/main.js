@@ -180,32 +180,40 @@ async function getIcons() {
     getting = false;
   }
 }
-function sidebar() {
-  let nav = '';
-  for (const [key, [label, ic]] of Object.entries(pages)) {
-    if (key === 'settings') {
-      el('preferences').innerHTML = btn(
-        'nav',
-        '',
-        'settings-2',
-        key === view || (key === 'overview' && inDesk()) ? 'sel' : '',
-        key,
-        'title="Settings (⌘9)" aria-label="Settings"',
-      );
-      continue;
-    }
+function mountNavigation() {
+  for (const [i, key] of Object.keys(pages).entries()) {
     if (['apps', 'flows', 'links'].includes(key)) continue;
-    const ix = Object.keys(pages).indexOf(key) + 1;
-    nav += `<button data-act="nav" data-val="${key}" title="${label} (⌘${ix})" class="${key === view || (key === 'overview' && inDesk()) ? 'sel' : ''}" ${key === view || (key === 'overview' && inDesk()) ? 'aria-current="page"' : ''}>${label}${key === 'signals' ? reviewBadge() : ''}</button>`;
+    const [label, symbol] = pages[key];
+    const title = `title="${esc(label)} (⌘${i + 1})"`;
+    if (key === 'settings') {
+      el('preferences').innerHTML = btn('nav', '', symbol, '', key, title + ' aria-label="Settings"');
+    } else {
+      el('pages').insertAdjacentHTML('beforeend', btn('nav', label, '', '', key, title));
+    }
   }
-  if (el('pages').dataset.list !== nav) {
-    el('pages').innerHTML = nav;
-    el('pages').dataset.list = nav;
+  el('findIcon').innerHTML = icon('search');
+  el('bookmarks').innerHTML = icon('bookmark');
+  el('siteTraffic').insertAdjacentHTML('afterbegin', icon('panels-top-left'));
+}
+
+function sidebar() {
+  // Keep the buttons mounted so a new sample or a badge change leaves focus in place.
+  const current = inDesk() ? 'overview' : view;
+  for (const button of document.querySelectorAll('#pages button, #preferences button')) {
+    const key = button.dataset.val;
+    button.classList.toggle('sel', key === current);
+    if (key === current) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+    if (key === 'signals') {
+      const badge = reviewBadge();
+      if (badge !== (button.dataset.badge || '')) {
+        button.innerHTML = esc(pages[key][0]) + badge;
+        button.dataset.badge = badge;
+      }
+    }
   }
   document.body.classList.toggle('bench', inDesk());
   el('heading').textContent = view === 'overview' ? 'This Mac' : pages[view][0];
-  el('findIcon').innerHTML = icon('search');
-  el('bookmarks').innerHTML = icon('bookmark');
   applyInk();
 
   if (!S) return;
@@ -1355,6 +1363,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refresh();
 });
 installHotkeys();
+mountNavigation();
 sidebar();
 refresh();
 setInterval(() => {

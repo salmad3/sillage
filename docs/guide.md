@@ -171,7 +171,11 @@ Measurements and gap times follow your retention setting and survive a pause or 
 
 ## Rank sites and destinations
 
-Press **⌘7 → Browser activity → Site traffic**. This view combines matches from Site Inspector with the Mac’s public socket samples. Use the browser menu to focus on one app or see them together. If Chrome and Brave contact the same server at once, Sillage checks each browser’s sockets separately before adding their estimates.
+Choose **Site traffic** in the toolbar or press **⌘K** and search for it. Press **Esc** to return to the page you were on.
+
+Use **Tab** to reach the current Browser activity view, then **←** or **→** to switch views. The same keys move between **Sources**, **Destinations** and **Measured**. **Home** and **End** jump to the first or last choice in either group.
+
+Site traffic combines matches from Site Inspector with the Mac’s public socket samples. Use the browser menu to focus on one app or see them together. If Chrome and Brave contact the same server at once, Sillage checks each browser’s sockets separately before adding their estimates.
 
 Site traffic opens on the last seven minutes. The time under **Browser activity** advances about every three seconds, even when your browser covers the window. Minimizing Sillage holds the view until you restore it. Longer periods can take more time to update. As older samples leave the window, totals can fall.
 

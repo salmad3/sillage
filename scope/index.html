@@ -2605,8 +2605,7 @@ header {
   background: none;
 }
 .segments button,
-.plotCard .segments button,
-.analysisTabs .segments button {
+.plotCard .segments button {
   font-size: 13.5px;
   padding: 4px 0;
   border: 0;
@@ -3819,9 +3818,6 @@ aside nav {
   border-top: 1px solid var(--line);
   gap: 10px;
 }
-.bench #controls .segments {
-  gap: 11px;
-}
 .bench #controls .segments button {
   font-size: 12.5px;
 }
@@ -3945,7 +3941,7 @@ aside nav {
 #inspector .vitalList summary strong {
   font-size: 14px;
 }
-#scroll #deskFoot {
+.bench #scroll #deskFoot {
   grid-area: foot;
   display: flex;
   align-items: center;
@@ -3999,10 +3995,6 @@ aside nav {
 button.danger {
   background: none;
   color: var(--accent);
-}
-.analysisTabs .segments .selected {
-  color: var(--accent);
-  font-weight: 535;
 }
 .bench #notices {
   margin-bottom: 0;
@@ -4154,47 +4146,7 @@ button.danger {
 
 /* Shared workbench surfaces. The orange ink is reserved for selection and data. */
 :root {
-  --bg: #fff;
-  --fg: #171b22;
-  --dim: #5e6672;
-  --hint: #636d7b;
-  --ink2: #46505e;
-  --line: #e4e7ec;
-  --stroke: #d3d7de;
   --gutter: clamp(20px, 1.85vw, 39px);
-  --panel: var(--bg);
-  --accent: #ab461d;
-  --ae: #fbf0e8;
-  --chrome: #f7f8fa;
-  --grid: #e6eaf0;
-  --tint: #eef1f5;
-  --wash: #f4f6f8;
-  --track: #e4e8ed;
-  --live: #26805e;
-  --popover: 0 1px 4px #1620310b, 0 14px 42px #18233520;
-  --local: #437592;
-  --signal: #db6937;
-}
-:root[data-ink='dark'] {
-  --bg: #0e1218;
-  --fg: #eff3fa;
-  --ink2: #c4cbd6;
-  --dim: #aab5c2;
-  --hint: #97a4b5;
-  --line: #262e39;
-  --stroke: #384351;
-  --accent: #ffa472;
-  --ae: #30221b;
-  --wash: #181f29;
-  --faint: #1c2530;
-  --chrome: #131920;
-  --grid: #202833;
-  --tint: #202935;
-  --track: #303948;
-  --live: #5bcca2;
-  --local: #78b6d6;
-  --signal: #f7965d;
-  --popover: 0 1px 3px #0003, 0 17px 42px #0006;
 }
 body,
 button,
@@ -4209,12 +4161,8 @@ select,
 summary {
   -webkit-tap-highlight-color: transparent;
 }
-button,
-.command,
-.filters .segments button,
-.rvItem,
-.peerRow {
-  cursor: default;
+button {
+  cursor: pointer;
 }
 button:disabled {
   cursor: default;
@@ -4240,7 +4188,7 @@ select:focus-visible {
   padding: 8px 12px;
 }
 .topnav {
-  height: 53px;
+  height: 56px;
   gap: clamp(22px, 2.7vw, 58px);
   border-bottom: 1px solid var(--stroke);
 }
@@ -4277,12 +4225,12 @@ nav sup {
 .utilities #toggle,
 .utilities #freeze,
 .utilities #preferences button {
-  min-width: 28px;
-  height: 28px;
+  min-width: 31px;
+  height: 31px;
   border-radius: 6px;
 }
 .utilities .command {
-  height: 28px;
+  height: 31px;
   gap: 5px;
   padding: 0 7px;
   border-radius: 6px;
@@ -4333,53 +4281,47 @@ nav sup {
 #controls .filters > button:not(.highlight),
 #controls .filters input[type='search'] {
   background: var(--bg);
-  border-color: var(--stroke);
+  border-color: var(--line);
   height: 32px;
   border-radius: 6px;
 }
-#controls .filters button:hover:not(:disabled) {
+#controls .filters > button:hover:not(:disabled),
+#controls .filters select:hover {
   background: var(--wash);
 }
-#controls .filters .segments,
-#tape .segments,
-.linkedTabs .segments,
-.analysisTabs .segments {
+/* Use one continuous track for related choices, even inside a dark plot. */
+.filters .segments,
+.trackTools .segments,
+.analysisTabs .segments,
+.segments,
+.cfSwitch {
   gap: 2px;
   margin-inline: 0;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--chrome);
-  border: 1px solid var(--line);
+  padding: 3px;
+  border-radius: calc(var(--r) + 2px);
+  background: var(--well);
+  border: 0;
 }
-#controls .filters .segments button,
-#tape .segments button,
-.linkedTabs .segments button,
-.analysisTabs .segments button {
-  border: 1px solid transparent;
+.segments button,
+.cfSwitch button {
+  border: 0;
   color: var(--ink2);
   font-size: 13px;
   padding: 5px 10px;
   line-height: 16px;
-  border-radius: 5px;
+  border-radius: calc(var(--r) - 1px);
   min-height: 0;
+  font-weight: 465;
 }
-#controls .filters .segments button.selected,
-#tape .segments button.selected,
-.linkedTabs .segments button.selected,
-.analysisTabs .segments button.selected {
-  border-color: var(--stroke);
+.segments button.selected,
+.cfSwitch button[aria-pressed='true'] {
   color: var(--fg);
-  background: var(--bg);
-  box-shadow: 0 1px 2px #0000000a;
+  background: var(--raised);
+  box-shadow: var(--lift);
+  font-weight: 535;
 }
-#tape .segments button {
-  padding: 3px 10px;
-  font-size: 12.5px;
-}
-#controls .filters .segments button:not(.selected):hover,
-#tape .segments button:not(.selected):hover,
-.linkedTabs .segments button:not(.selected):hover,
-.analysisTabs .segments button:not(.selected):hover {
+.segments button:not(.selected):hover,
+.cfSwitch button[aria-pressed='false']:hover {
   background: var(--tint);
   color: var(--fg);
 }
@@ -4560,7 +4502,7 @@ nav sup {
 }
 .bench #content tr.chosen td,
 .bench #content tr.chosen:hover td {
-  background: var(--ae);
+  background: var(--selection);
 }
 .bench #content tr.acting td {
   background: var(--tint);
@@ -4698,8 +4640,8 @@ nav sup {
   flex-wrap: wrap;
 }
 .mixSelect button {
-  min-height: 0;
-  padding: 2px 3px;
+  min-height: 24px;
+  padding: 2px 6px;
   gap: 5px;
   font-size: 12px;
   border: 0;
@@ -4818,12 +4760,6 @@ nav sup {
 }
 .rvItem {
   padding: 14px 18px 14px 14px;
-}
-.rvItem.chosen {
-  background: var(--chrome);
-}
-.rvItem.chosen:has(.info) {
-  box-shadow: inset 2px 0 var(--dim);
 }
 .rvItem strong {
   font-size: 16px;
@@ -5072,27 +5008,6 @@ nav sup {
   color: var(--ink2);
   padding: 9px 4px;
 }
-.rvEHead .segments {
-  display: flex;
-  gap: 0;
-  background: var(--chrome);
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  padding: 2px;
-}
-.rvEHead .segments button {
-  padding: 4px 8px;
-  font-size: 12.5px;
-  line-height: 16px;
-  border: 1px solid transparent;
-  min-height: 0;
-}
-.rvEHead .segments button.selected {
-  background: var(--bg);
-  color: var(--fg);
-  border-color: var(--stroke);
-  border-radius: 4px;
-}
 @media (max-width: 1160px) {
   .rvTrend small {
     display: none;
@@ -5246,7 +5161,7 @@ button.rvFlag.rvFull {
 .rvBar {
   flex-wrap: wrap;
   gap: 0 12px;
-  border-block: 1px solid var(--stroke);
+  border-block: 1px solid var(--line);
 }
 .rvLevels {
   align-self: stretch;
@@ -5262,7 +5177,6 @@ button.rvFlag.rvFull {
   background: transparent;
 }
 .rvLevels button {
-  border-right: 1px solid var(--line);
   gap: clamp(8px, 1vw, 14px);
 }
 .rvLevels .rvRank {
@@ -5287,20 +5201,12 @@ button.rvFlag.rvFull {
   color: var(--fg);
 }
 .rvLevels button[aria-pressed='true'] {
-  color: var(--readout);
-  background: var(--screen);
-  border-color: var(--screen);
+  color: var(--fg);
+  background: var(--wash);
   box-shadow: inset 0 -2px var(--hot);
 }
-.rvLevels button[aria-pressed='true'] b,
-.rvLevels button[aria-pressed='true'] .rvRank.info {
-  color: var(--readout);
-}
-.rvLevels button[aria-pressed='true'] .urgent {
-  color: #ff9987;
-}
-.rvLevels button[aria-pressed='true'] .review {
-  color: #ffac80;
+.rvLevels button[aria-pressed='true'] b {
+  color: var(--fg);
 }
 .rvUtils {
   margin-left: auto;
@@ -5404,32 +5310,12 @@ button.rvFlag.rvFull {
   gap: 3px;
   flex-wrap: wrap;
 }
-.rvItem.chosen,
-.rvItem.chosen:has(.info) {
-  background: var(--screen);
+.rvItem.chosen {
+  background: var(--selection);
   box-shadow: inset 3px 0 var(--hot);
-  color: var(--readout);
-}
-.rvItem.chosen .rvTopic {
-  color: #d0d4cc;
-}
-.rvItem.chosen time,
-.rvItem.chosen .rvRank.info {
-  color: var(--phosphor);
 }
 .rvItem.chosen .rvSerial {
-  color: var(--hot);
-}
-.rvItem.chosen .rvRank.urgent {
-  color: #ff9888;
-}
-.rvItem.chosen .rvRank.review {
-  color: #ffaf80;
-}
-.rvItem.chosen:focus-visible,
-.rvLevels button[aria-pressed='true']:focus-visible {
-  outline: 2px solid var(--readout);
-  outline-offset: -4px;
+  color: var(--accent);
 }
 .rvFold {
   align-items: center;
@@ -5485,7 +5371,7 @@ button.rvFlag.rvFull {
   color: var(--bg);
   background: var(--fg);
   border-color: var(--fg);
-  border-radius: 2px;
+  border-radius: var(--r);
   padding: 7px 12px;
   font-size: 13.5px;
   font-weight: 535;
@@ -5526,24 +5412,9 @@ button.rvFlag.rvFull {
 }
 .rvLinks button {
   border: 1px solid var(--stroke);
-  border-radius: 2px;
+  border-radius: var(--r);
   padding: 6px 9px;
   color: var(--ink2);
-}
-.rvEHead .segments {
-  border: 1px solid var(--stroke);
-  border-radius: 1px;
-  padding: 0;
-}
-.rvEHead .segments button,
-.rvEHead .segments button.selected {
-  border-radius: 0;
-  border: none;
-  padding: 5px 8px;
-}
-.rvEHead .segments button.selected {
-  background: var(--fg);
-  color: var(--bg);
 }
 .rvLinks button:hover,
 .rvPeer button:hover {
@@ -5736,8 +5607,8 @@ button.rvFlag.rvFull {
   color: var(--fg);
   background: var(--bg);
   border: 1px solid var(--stroke);
-  border-radius: 2px;
-  box-shadow: 0 16px 55px #05090530;
+  border-radius: var(--r-panel);
+  box-shadow: var(--popover);
   padding: 0;
   margin: auto;
   width: min(884px, 94vw);
@@ -5788,7 +5659,7 @@ button.rvFlag.rvFull {
 }
 #caseDialog .cfDialogHead button {
   border: 1px solid var(--cal);
-  border-radius: 2px;
+  border-radius: var(--r);
   color: var(--readout);
   background: none;
 }
@@ -5825,44 +5696,14 @@ button.rvFlag.rvFull {
   color: var(--fg);
 }
 .cfSwitch {
+  width: fit-content;
   flex-wrap: wrap;
-  gap: 4px 0;
-  margin-bottom: 2px;
+  margin-bottom: 4px;
 }
 .cfSwitch button,
 .cfCaption .segments button {
   font-size: 12.5px;
-  border: 1px solid var(--stroke);
-  padding: 4px 10px;
-  color: var(--ink2);
-  min-height: 27px;
-  background: var(--bg);
-  border-radius: 0;
-  margin-left: -1px;
-}
-.cfSwitch button:first-child,
-.cfCaption .segments button:first-child {
-  margin-left: 0;
-}
-.cfCaption .segments {
-  padding: 0;
-  gap: 0;
-  border: 0;
-  background: none;
-  border-radius: 0;
-}
-.cf .cfSwitch button:hover,
-.cf .cfCaption .segments button:hover {
-  background: var(--chrome);
-  color: var(--fg);
-}
-.cf .cfSwitch button[aria-pressed='true'],
-.cf .cfCaption .segments button.selected {
-  border-color: var(--fg);
-  color: var(--bg);
-  background: var(--fg);
-  position: relative;
-  z-index: 1;
+  padding: 5px 9px;
 }
 .cfBar {
   border-bottom: 1px solid var(--stroke);
@@ -6005,7 +5846,8 @@ button.rvFlag.rvFull {
   --txLight: #ffc383;
   background: var(--screen);
   color: var(--readout);
-  border: 1px solid var(--cal);
+  border-radius: var(--r-panel);
+  overflow: hidden;
 }
 .cfMatrix .cfCols {
   grid-template-columns: 0.94fr 0.68fr 0.58fr 1.17fr 1.04fr 0.65fr 1.65fr;
@@ -6274,7 +6116,7 @@ button.cfNet > span:first-child small {
   max-width: 100%;
   padding: 4px 8px;
   border: 1px solid var(--stroke);
-  border-radius: 2px;
+  border-radius: var(--r);
   color: var(--fg);
   background: var(--bg);
 }
@@ -6400,15 +6242,14 @@ button.cfNet > span:first-child small {
   max-width: 95vw;
   height: min(760px, 92vh);
   max-height: 92vh;
-  border: 1px solid var(--tr-face);
-  border-radius: 3px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-panel);
   box-shadow: var(--popover);
   overflow: hidden;
   font-size: 14px;
 }
 :root[data-ink='dark'] #transportDialog {
   --tr-selected: var(--tr-edge);
-  border-color: var(--stroke);
 }
 #transportDialog::backdrop {
   background: rgba(12, 16, 14, 0.58);
@@ -6424,7 +6265,7 @@ button.cfNet > span:first-child small {
   margin: 0;
 }
 .trFrame :is(button, select, input) {
-  border-radius: 2px;
+  border-radius: var(--r);
 }
 .trHead,
 .trTabs,
@@ -6481,28 +6322,28 @@ button.cfNet > span:first-child small {
 }
 .trTabs {
   align-self: stretch;
-  gap: clamp(18px, 2vw, 31px);
+  gap: clamp(8px, 1.25vw, 21px);
 }
-.trTabs button[aria-pressed] {
+.trTabs button[aria-selected] {
   position: relative;
   height: 100%;
   background: transparent;
   border-radius: 0;
   border: 0;
-  padding: 0;
+  padding: 0 5px;
   font-size: 14px;
   font-weight: 465;
   color: var(--tr-etch);
 }
-.trTabs button[aria-pressed]:hover,
-.trTabs button[aria-pressed='true'] {
+.trTabs button[aria-selected]:hover,
+.trTabs button[aria-selected='true'] {
   color: var(--tr-readout);
 }
-.trTabs button[aria-pressed='true']::after {
+.trTabs button[aria-selected='true']::after {
   content: '';
   position: absolute;
   inset: auto 0 0;
-  height: 3px;
+  height: 2px;
   background: var(--tr-marker);
 }
 .trCommands {
@@ -6515,13 +6356,14 @@ button.cfNet > span:first-child small {
   font-size: 13px;
   height: 31px;
   min-width: 31px;
-  border: 1px solid var(--tr-edge);
+  border: 0;
   color: var(--tr-readout);
   padding: 0 7px;
   gap: 7px;
   background: none;
 }
 #trApp {
+  background: #ffffff12;
   color-scheme: dark;
   width: 146px;
   text-overflow: ellipsis;
@@ -6597,7 +6439,7 @@ button.cfNet > span:first-child small {
 #stEnd {
   border: 1px solid var(--stroke);
   height: 32px;
-  border-radius: 2px;
+  border-radius: var(--r);
   background: var(--bg);
   color: var(--fg);
   padding-block: 4px;
@@ -6692,13 +6534,12 @@ button.trColumns {
   font-weight: 465;
 }
 #transportDialog :is(button.trColumns, button.stRow)[aria-pressed='true'] {
-  background: var(--tr-selected);
+  background: var(--selection);
   box-shadow: inset 3px 0 var(--tr-marker);
-  color: var(--tr-readout);
-  outline-color: var(--tr-marker);
 }
-#transportDialog :is(button.trColumns, button.stRow)[aria-pressed='true'] :is(time, span, em) {
-  color: var(--tr-readout);
+#transportDialog :is(button.trColumns, button.stRow)[aria-pressed='true'] > :first-child {
+  color: var(--fg);
+  font-weight: 535;
 }
 #trRows,
 #trInspector,
@@ -6724,8 +6565,8 @@ button.trColumns {
   padding: 5px;
 }
 #trInspector {
-  border-left: 1px solid var(--stroke);
-  background: var(--chrome);
+  border-left: 1px solid var(--line);
+  background: var(--wash);
   padding: 22px var(--edge);
   overflow-wrap: anywhere;
   color: var(--ink2);
@@ -6865,7 +6706,7 @@ button.trColumns {
   background: var(--bg);
   color: var(--fg);
   border: 1px solid var(--stroke);
-  border-radius: 2px;
+  border-radius: var(--r);
   width: 78px;
   padding: 8px 6px;
   text-align: right;
@@ -6877,7 +6718,7 @@ button.trColumns {
   -webkit-appearance: none;
   position: relative;
   border: 1px solid var(--stroke);
-  border-radius: 2px;
+  border-radius: 12px;
   width: 53px;
   height: 24px;
   background: var(--bg);
@@ -6898,7 +6739,7 @@ button.trColumns {
   height: 16px;
   left: 3px;
   top: 3px;
-  border-radius: 1px;
+  border-radius: 50%;
   background: var(--dim);
 }
 #trFields .trOption input[role='switch']:checked {
@@ -6943,7 +6784,7 @@ button.trColumns {
 #trSave:not(:disabled),
 #trInspector button.primary {
   background: var(--tr-selected);
-  border: 1px solid var(--tr-edge);
+  border-color: var(--tr-edge);
   color: var(--tr-readout);
 }
 #trSave:not(:disabled):hover,
@@ -6978,7 +6819,7 @@ button.trColumns {
 .trCaseRow time {
   font-family: var(--mono);
 }
-@media (max-width: 1220px) {
+@media (max-width: 1280px) {
   .trCommands button:first-of-type {
     font-size: 0;
     gap: 0;
@@ -6988,7 +6829,7 @@ button.trColumns {
     gap: 17px;
   }
   .trTabs {
-    gap: 17px;
+    gap: 7px;
   }
 }
 @media (max-width: 1100px) {
@@ -7003,12 +6844,9 @@ button.trColumns {
     padding: 18px 16px;
   }
 }
-@media (max-width: 1000px) {
-  .trTabs button[aria-pressed] {
+@media (max-width: 1080px) {
+  .trTabs button[aria-selected] {
     font-size: 13px;
-  }
-  .trTabs {
-    gap: 12px;
   }
   .trIdentity {
     padding-block: 9px;
@@ -7052,7 +6890,7 @@ button.trColumns {
     grid-column: 1/-1;
     gap: 20px;
   }
-  .trTabs button[aria-pressed] {
+  .trTabs button[aria-selected] {
     padding-block: 6px 10px;
   }
 }
@@ -7083,7 +6921,7 @@ button.trColumns {
   .trTools {
     padding-top: 8px;
   }
-  .trTabs button[aria-pressed] {
+  .trTabs button[aria-selected] {
     font-size: 12.5px;
   }
   .trTools label {
@@ -7115,30 +6953,8 @@ button.trColumns {
 .stTools {
   padding: 13px var(--edge);
   gap: 12px;
-  background: var(--chrome);
-  border-bottom: 1px solid var(--stroke);
+  border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
-}
-.stTools .segments {
-  gap: 0;
-  border: 1px solid var(--stroke);
-  border-radius: 2px;
-  background: var(--bg);
-}
-.stTools .segments button {
-  padding: 6px 12px;
-  font-size: 13px;
-  font-weight: 465;
-  border: 0;
-  border-radius: 0;
-  min-height: 0;
-  line-height: 18px;
-}
-.stTools .segments button.selected,
-#stApply {
-  color: var(--tr-readout);
-  background: var(--tr-selected);
-  outline-color: var(--tr-marker);
 }
 .stTools label {
   min-width: 148px;
@@ -7151,13 +6967,29 @@ button.trColumns {
   min-width: 0;
 }
 #stApply {
-  border: 1px solid var(--tr-edge);
+  border: 0;
+  color: var(--bg);
+  background: var(--fg);
 }
 #stApply:hover {
-  background: var(--tr-edge);
+  background: var(--ink2);
 }
 .stDates {
   gap: 6px;
+}
+.stIntervalFields {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--r);
+  background: var(--wash);
+}
+.stIntervalFields :is(#stStart, #stEnd) {
+  background: none;
+  border-color: transparent;
+}
+.stIntervalFields :is(#stStart, #stEnd):hover {
+  background: var(--tint);
 }
 .stDates input {
   width: 154px;
@@ -7245,6 +7077,7 @@ button.trColumns {
   display: flex;
   margin-top: 3px;
   height: 15px;
+  border-radius: 3px;
   background: var(--track);
   overflow: hidden;
 }
@@ -7313,7 +7146,7 @@ button.stMetric {
   grid-template-columns: auto auto;
   align-items: baseline;
   border: 0;
-  border-left: 1px solid var(--stroke);
+  border-left: 1px solid var(--line);
   padding: 4px clamp(10px, 1.55vw, 24px);
   gap: 3px 9px;
   text-align: left;
@@ -7366,7 +7199,7 @@ button.stMetric:last-child {
 }
 .stAbout {
   padding-block: 9px;
-  border-top: 1px solid var(--stroke);
+  border-top: 1px solid var(--line);
 }
 .stSplit,
 .stMain,
@@ -7378,7 +7211,7 @@ button.stMetric:last-child {
 .stSplit {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(270px, 25.5%, 320px);
-  border-top: 1px solid var(--stroke);
+  border-top: 1px solid var(--line);
 }
 .stMain {
   display: grid;
@@ -7407,7 +7240,7 @@ button.stMetric:last-child {
   top: 0;
   z-index: 1;
   background: var(--chrome);
-  border-bottom: 1px solid var(--stroke);
+  border-bottom: 1px solid var(--line);
 }
 .stHead button {
   min-width: 0;
@@ -7479,7 +7312,7 @@ button.stRow {
   background: var(--tr-marker);
 }
 .stFoot {
-  border-top: 1px solid var(--stroke);
+  border-top: 1px solid var(--line);
   padding: 4px 12px 4px var(--edge);
   gap: 12px;
   color: var(--ink2);
@@ -7497,8 +7330,8 @@ button.stRow {
   min-height: 0;
 }
 #stDetail {
-  background: var(--chrome);
-  border-left: 1px solid var(--stroke);
+  background: var(--wash);
+  border-left: 1px solid var(--line);
   overflow-wrap: anywhere;
   color: var(--ink2);
   line-height: 1.45;
@@ -7521,10 +7354,10 @@ button.stRow {
   grid-template-columns: 1fr 1fr;
   margin: 14px 0 8px;
   padding: 10px 0;
-  border-block: 1px solid var(--stroke);
+  border-block: 1px solid var(--line);
 }
 .stPair > div + div {
-  border-left: 1px solid var(--stroke);
+  border-left: 1px solid var(--line);
   padding-left: 16px;
 }
 .stPair small {
@@ -7544,7 +7377,7 @@ button.stRow {
   justify-content: space-between;
   gap: 8px;
   padding-bottom: 7px;
-  border-bottom: 1px solid var(--stroke);
+  border-bottom: 1px solid var(--line);
 }
 button.stPeer {
   display: grid;
@@ -7627,6 +7460,7 @@ button.stPeer :nth-child(2) {
   .stDates {
     width: 100%;
   }
+  .stIntervalFields,
   .stDates input {
     flex: 1;
   }
@@ -7642,7 +7476,7 @@ button.stPeer :nth-child(2) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
     gap: 24px;
     border-left: 0;
-    border-top: 1px solid var(--stroke);
+    border-top: 1px solid var(--line);
     padding: 10px var(--edge);
   }
   .stItem h2 {
@@ -7743,6 +7577,9 @@ button.stPeer :nth-child(2) {
   .stMeasures {
     flex-wrap: wrap;
     row-gap: 4px;
+  }
+  .stIntervalFields {
+    flex: 0 0 auto;
   }
   .stDates input {
     min-width: 145px;
@@ -7900,7 +7737,7 @@ button.stPeer :nth-child(2) {
   color: var(--tr-readout);
 }
 #stGraph button[aria-pressed='true'] {
-  border-color: var(--tr-edge);
+  background: #ffffff17;
   color: var(--tr-readout);
 }
 #stGraph :focus-visible {
@@ -8271,8 +8108,8 @@ button.stPeer :nth-child(2) {
   color: var(--ink2);
 }
 #tmDetail {
-  background: var(--chrome);
-  border-left: 1px solid var(--stroke);
+  background: var(--wash);
+  border-left: 1px solid var(--line);
   overflow-wrap: anywhere;
   color: var(--ink2);
   line-height: 1.45;
@@ -8375,9 +8212,10 @@ button.msTab {
   position: relative;
   gap: 5px 8px;
   border: 0;
-  border-bottom: 1px solid var(--stroke);
+  margin-block: 3px;
   text-align: left;
-  border-radius: 0;
+  border-radius: var(--r);
+  overflow: hidden;
   line-height: 1.35;
   font: 12px var(--tr-type);
   background: none;
@@ -8398,19 +8236,17 @@ button.msTab {
 .msTab i {
   position: absolute;
   right: 0;
+  border-radius: 1px;
   bottom: 0;
   height: 2px;
   background: var(--ink2);
 }
 button.msTab:hover {
-  color: var(--accent);
+  background: var(--tint);
 }
 button.msTab[aria-pressed='true'] {
-  color: var(--tr-readout);
-  background: var(--tr-selected);
-}
-.msTab[aria-pressed='true'] small {
-  color: var(--tr-etch);
+  background: var(--raised);
+  box-shadow: var(--lift);
 }
 .msTab[aria-pressed='true'] i {
   background: var(--tr-marker);
@@ -8475,11 +8311,20 @@ button.msTab[aria-pressed='true'] {
   --mint: var(--live);
   --purple: var(--ink2);
   --amber: #904b07;
-  --r: 2px;
+  --r: 6px;
+  --r-panel: 10px;
+  --well: #e6e7de;
+  --raised: #fffef9;
+  --lift: 0 1px 3px #20251c20, 0 0 0 1px #20251c0a;
+  --selection: #fae8da;
   --popover: 0 2px 4px #131b1611, 0 12px 36px #141d1824;
 }
 :root[data-ink='dark'] {
   --screen: #111413;
+  --well: #1b1f1c;
+  --raised: #404841;
+  --lift: 0 1px 3px #0003, 0 0 0 1px #ffffff0d;
+  --selection: #49362d;
   --bg: #262927;
   --fg: #f6f5ed;
   --ink2: #d3d9d1;
@@ -8511,43 +8356,78 @@ button.msTab[aria-pressed='true'] {
   flex: none;
   color: var(--fg);
 }
-.topnav nav button.sel::after,
-.deskTabs button.active::after {
+/* Inset marks distinguish navigation from a selection in a data table. */
+.deskTabs > div:first-child button,
+.cfBar button:not(:last-child) {
+  padding-inline: 5px;
+  margin-inline: -5px;
+}
+.topnav nav {
+  gap: clamp(2px, 0.3vw, 6px);
+}
+.topnav nav button {
+  height: 33px;
+  align-self: center;
+  border-radius: var(--r);
+  padding-inline: clamp(6px, 0.75vw, 11px);
+}
+.topnav nav button:hover {
+  background: var(--wash);
+}
+.topnav nav button.sel {
+  background: var(--tint);
+  color: var(--fg);
+}
+.topnav nav button.sel::after {
+  content: none;
+}
+.deskTabs button.active::after,
+.trTabs button[aria-selected='true']::after,
+.cfBar button[aria-pressed='true']::after {
+  left: 5px;
+  right: 5px;
+  border-radius: 2px;
   background: var(--hot);
 }
 .topnav .utilities button,
 #preferences button,
 #toggle,
 #freeze,
-.topnav .utilities .command,
-#controls .filters :is(button, select, input[type='search']),
-#scroll .deskTabs button,
+#controls .filters > button,
 #inspector :is(.selectedName, .quickActions, .mix) button,
 #tape button,
 #tape #stamp,
-#controls .filters .segments,
-#tape .segments,
-#inspector .linkedTabs .segments,
-.analysisTabs .segments,
-#scroll .analysisTabs .segments button,
-.bookmenu,
 #toast,
-#drawer,
-#tip,
-#layoutMenu {
+#tip {
   border-radius: var(--r);
 }
-.topnav .utilities .command {
-  background: transparent;
-  border-color: var(--stroke);
+.bookmenu,
+#drawer,
+#layoutMenu,
+.analysisGrid .interval {
+  border-radius: var(--r-panel);
 }
+.topnav .utilities #bookmarks {
+  min-width: 31px;
+  height: 31px;
+}
+.topnav .utilities .command {
+  border-color: transparent;
+}
+.topnav .utilities #siteTraffic {
+  gap: 6px;
+  padding-inline: 9px;
+  font-size: 13.5px;
+  font-weight: 535;
+  color: var(--ink2);
+  background: var(--chrome);
+}
+.topnav .utilities #siteTraffic:hover,
 .topnav .utilities .command:hover {
-  background: var(--wash);
+  background: var(--tint);
 }
 #status::before {
-  border-radius: 0;
-  width: 7px;
-  height: 7px;
+  border-radius: 50%;
 }
 .bench #scroll #tape {
   margin-inline: calc(-1 * var(--gutter));
@@ -8568,6 +8448,9 @@ button.msTab[aria-pressed='true'] {
   --accent: #ff784e;
   --attention: #ff998f;
   --chrome: #242a26;
+  --well: #2b312e;
+  --raised: #f6f5ec;
+  --lift: none;
   --tint: #313933;
   --wash: #2d342f;
   --ae: #402a20;
@@ -8625,45 +8508,19 @@ button.msTab[aria-pressed='true'] {
 #tape #hair {
   background: var(--phosphor);
 }
-#controls .filters .segments,
-#tape .segments,
-#inspector .linkedTabs .segments,
-.analysisTabs .segments {
-  background: transparent;
-  padding: 0;
-  gap: 0;
-  border: 1px solid var(--stroke);
-  border-radius: 0;
-}
-#controls .filters .segments button,
-#tape .segments button,
-#inspector .linkedTabs .segments button,
-.analysisTabs .segments button {
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-#tape .segments {
-  border-color: #505951;
-}
 #tape .segments button {
   font: 11px/1.4 var(--mono);
   padding: 5px 11px;
   color: var(--phosphor);
 }
-#controls .filters .segments button.selected,
-#tape .segments button.selected,
-#inspector .linkedTabs .segments button.selected,
-.analysisTabs .segments button.selected {
-  background: var(--fg);
-  color: var(--bg);
-  box-shadow: none;
+#tape .segments button.selected {
+  color: var(--screen);
+}
+#tape .segments button:not(.selected):hover {
+  color: var(--readout);
 }
 .bench #scroll #timeSash::before {
   background: transparent;
-}
-.bench #scroll :is(#sash, #timeSash)::after {
-  border-radius: 0;
 }
 .bench #scroll #timeSash::after {
   height: 3px;
@@ -8678,7 +8535,7 @@ button.msTab[aria-pressed='true'] {
   color: var(--dim);
 }
 .bench #content thead th {
-  border-block: 1px solid var(--stroke);
+  border-block: 1px solid var(--line);
   height: 30px;
 }
 .bench #content thead th .i {
@@ -8694,19 +8551,14 @@ button.msTab[aria-pressed='true'] {
   letter-spacing: -0.035em;
 }
 #inspector .quickActions button {
-  border: 1px solid var(--stroke);
-  border-radius: 2px;
-  background: transparent;
+  border-color: transparent;
+  background: var(--chrome);
 }
 #inspector .quickActions button:hover {
-  background: var(--wash);
+  background: var(--tint);
 }
 #inspector .quickActions button:last-child {
   color: var(--accent);
-}
-#inspector .mixBar,
-#inspector .mixBar i {
-  border-radius: 0;
 }
 #scroll #deskFoot {
   border-color: var(--stroke);
@@ -8861,8 +8713,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  <button data-act="nav" data-val="overview" class="brand" aria-label="Sillage home">
   <svg id="mark" viewBox="0 0 44 26" fill="none" stroke="currentColor" stroke-width="2.7" aria-hidden="true" > <path d="M1 17h2Q6 17 8 12L11 5M5 21Q9 21 11 16L16 4M10 22Q14 22 16 17L21 4M18 22L23 9Q25 4 29 4M23 22L28 10Q30 5 34 5M28 21L31 14Q33 9 36 9H37.5" /> <circle cx="40.5" cy="9" r="2.7" fill="var(--hot)" stroke="none" /> </svg>Sillage
  </button>
- <nav id="pages"></nav>
+ <nav id="pages" aria-label="Workspace"></nav>
  <div class="utilities">
+ <button id="siteTraffic" data-act="transportOpen" data-val="traffic" aria-haspopup="dialog" aria-label="Site traffic" title="Site traffic in Browser activity">Site traffic</button>
  <button id="bookmarks" data-act="bookmarks" title="Saved views" aria-label="Saved views"></button>
  <button class="command" data-act="cmd" title="Search everything (⌘K)" aria-label="Search everything"><span id="findIcon"></span><kbd>⌘K</kbd></button>
  <div id="preferences"></div><div id="status"></div><button id="freeze" data-act="freeze" title="Freeze view" aria-label="Freeze view"></button><button id="toggle" data-act="pause" aria-label="Pause"></button>
@@ -8925,7 +8778,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
  */
-const icons={"activity": " <path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\" /> ", "app-window": " <rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /> <path d=\"M14 4v4\" /> <path d=\"M18 4v4\" /> <path d=\"M2 8h20\" /> ", "arrow-down": " <path d=\"M12 5v14\" /> <path d=\"m19 12-7 7-7-7\" /> ", "arrow-down-left": " <path d=\"M17 7 7 17\" /> <path d=\"M17 17H7V7\" /> ", "arrow-left": " <path d=\"m12 19-7-7 7-7\" /> <path d=\"M19 12H5\" /> ", "arrow-right": " <path d=\"M5 12h14\" /> <path d=\"m12 5 7 7-7 7\" /> ", "arrow-up": " <path d=\"m5 12 7-7 7 7\" /> <path d=\"M12 19V5\" /> ", "arrow-up-right": " <path d=\"M7 7h10v10\" /> <path d=\"M7 17 17 7\" /> ", "bell": " <path d=\"M10.268 21a2 2 0 0 0 3.464 0\" /> <path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\" /> ", "bookmark": " <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" /> ", "bookmark-plus": " <path d=\"M12 7v6\" /> <path d=\"M15 10H9\" /> <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" /> ", "brush": " <path d=\"m11 10 3 3\" /> <path d=\"M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z\" /> <path d=\"M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031\" /> ", "calendar-check": " <path d=\"M8 2v3\" /> <path d=\"M16 2v3\" /> <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"m9 15 2 2 4-4\" /> ", "calendar-days": " <path d=\"M8 2v3\" /> <path d=\"M16 2v3\" /> <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M8 13h.01\" /> <path d=\"M12 13h.01\" /> <path d=\"M16 13h.01\" /> <path d=\"M8 17h.01\" /> <path d=\"M12 17h.01\" /> <path d=\"M16 17h.01\" /> ", "chart-no-axes-column": " <path d=\"M5 21v-6\" /> <path d=\"M12 21V3\" /> <path d=\"M19 21V9\" /> ", "chart-no-axes-combined": " <path d=\"M12 16v5\" /> <path d=\"M16 14.639V21\" /> <path d=\"M20 10.656V21\" /> <path d=\"m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15\" /> <path d=\"M4 18.463V21\" /> <path d=\"M8 14.656V21\" /> ", "check": " <path d=\"M20 6 9 17l-5-5\" /> ", "chevron-down": " <path d=\"m6 9 6 6 6-6\" /> ", "chevron-left": " <path d=\"m15 18-6-6 6-6\" /> ", "chevron-right": " <path d=\"m9 18 6-6-6-6\" /> ", "circle-question-mark": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5\" /> <path d=\"M12 17h.01\" /> ", "copy": " <rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" /> <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" /> ", "cpu": " <path d=\"M12 20v2\" /> <path d=\"M12 2v2\" /> <path d=\"M17 20v2\" /> <path d=\"M17 2v2\" /> <path d=\"M2 12h2\" /> <path d=\"M2 17h2\" /> <path d=\"M2 7h2\" /> <path d=\"M20 12h2\" /> <path d=\"M20 17h2\" /> <path d=\"M20 7h2\" /> <path d=\"M7 20v2\" /> <path d=\"M7 2v2\" /> <rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\" /> <rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\" /> ", "download": " <path d=\"M12 15V3\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> <path d=\"m7 10 5 5 5-5\" /> ", "fingerprint": " <path d=\"M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4\" /> <path d=\"M14 13.12c0 2.38 0 6.38-1 8.88\" /> <path d=\"M17.29 21.02c.12-.6.43-2.3.5-3.02\" /> <path d=\"M2 12a10 10 0 0 1 18-6\" /> <path d=\"M2 16h.01\" /> <path d=\"M21.8 16c.2-2 .131-5.354 0-6\" /> <path d=\"M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2\" /> <path d=\"M8.65 22c.21-.66.45-1.32.57-2\" /> <path d=\"M9 6.8a6 6 0 0 1 9 5.2v2\" /> ", "flag": " <path d=\"M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528\" /> ", "flask-conical": " <path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\" /> <path d=\"M6.453 15h11.094\" /> <path d=\"M8.5 2h7\" /> ", "folder-open": " <path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\" /> ", "ghost": " <path d=\"M15 10v1\" /> <path d=\"M7.528 20.472a1.6 1.6 0 0 1 2.277 0l1.057 1.056a1.6 1.6 0 0 0 2.276 0l1.057-1.056a1.6 1.6 0 0 1 2.277 0l1.114 1.114a1.4 1.4 0 0 0 2.414-1V10a8 8 0 0 0-16 0v10.586a1.4 1.4 0 0 0 2.414 1z\" /> <path d=\"M9 10v1\" /> ", "globe": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" /> <path d=\"M2 12h20\" /> ", "group": " <path d=\"M3 7V5c0-1.1.9-2 2-2h2\" /> <path d=\"M17 3h2c1.1 0 2 .9 2 2v2\" /> <path d=\"M21 17v2c0 1.1-.9 2-2 2h-2\" /> <path d=\"M7 21H5c-1.1 0-2-.9-2-2v-2\" /> <rect width=\"7\" height=\"5\" x=\"7\" y=\"7\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"10\" y=\"12\" rx=\"1\" /> ", "heading": " <path d=\"M18 20V4\" /> <path d=\"M6 12h12\" /> <path d=\"M6 20V4\" /> ", "history": " <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> <path d=\"M12 7v5l4 2\" /> ", "import": " <path d=\"M12 3v12\" /> <path d=\"m8 11 4 4 4-4\" /> <path d=\"M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4\" /> ", "inbox": " <polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" /> <path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11\" /> ", "info": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 16v-4\" /> <path d=\"M12 8h.01\" /> ", "inspect": " <path d=\"M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z\" /> <path d=\"M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6\" /> ", "key": " <path d=\"m2 21 9.6-9.6\" /> <path d=\"m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19\" /> <circle cx=\"15.5\" cy=\"7.5\" r=\"5.5\" /> ", "layers": " <path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" /> <path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" /> <path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" /> ", "layout": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M9 21V9\" /> ", "layout-dashboard": " <rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\" /> ", "link": " <path d=\"m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13\" /> <path d=\"m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11\" /> <path d=\"m9 15 6-6\" /> ", "list-filter": " <path d=\"M2 5h20\" /> <path d=\"M6 12h12\" /> <path d=\"M9 19h6\" /> ", "map": " <path d=\"M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z\" /> <path d=\"M15 5.764v15\" /> <path d=\"M9 3.236v15\" /> ", "maximize-2": " <path d=\"M15 3h6v6\" /> <path d=\"m21 3-7 7\" /> <path d=\"m3 21 7-7\" /> <path d=\"M9 21H3v-6\" /> ", "memory-stick": " <path d=\"M12 12v-2\" /> <path d=\"M12 18v-2\" /> <path d=\"M16 12v-2\" /> <path d=\"M16 18v-2\" /> <path d=\"M2 11h1.5\" /> <path d=\"M20 18v-2\" /> <path d=\"M20.5 11H22\" /> <path d=\"M4 18v-2\" /> <path d=\"M8 12v-2\" /> <path d=\"M8 18v-2\" /> <rect x=\"2\" y=\"6\" width=\"20\" height=\"10\" rx=\"2\" /> ", "menu": " <path d=\"M4 5h16\" /> <path d=\"M4 12h16\" /> <path d=\"M4 19h16\" /> ", "mouse-pointer-2": " <path d=\"M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z\" /> ", "navigation": " <path d=\"M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z\" /> ", "network": " <rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" /> <rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" /> <rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\" /> <path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\" /> <path d=\"M12 12V8\" /> ", "palette": " <path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\" /> <circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" /> ", "panel-right": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> ", "panel-right-close": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> <path d=\"m8 9 3 3-3 3\" /> ", "panel-right-open": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> <path d=\"m10 15-3-3 3-3\" /> ", "panel-top": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> ", "pause": " <rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" /> <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" /> ", "pin": " <path d=\"M12 17v5\" /> <path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\" /> ", "pin-off": " <path d=\"M12 17v5\" /> <path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\" /> <path d=\"m2 2 20 20\" /> <path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\" /> ", "play": " <path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" /> ", "plus": " <path d=\"M5 12h14\" /> <path d=\"M12 5v14\" /> ", "presentation": " <path d=\"M2 3h20\" /> <path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\" /> <path d=\"m7 21 5-5 5 5\" /> ", "radio-tower": " <path d=\"M4.9 16.1C1 12.2 1 5.8 4.9 1.9\" /> <path d=\"M7.8 4.7a6.14 6.14 0 0 0-.8 7.5\" /> <circle cx=\"12\" cy=\"9\" r=\"2\" /> <path d=\"M16.2 4.8c2 2 2.26 5.11.8 7.47\" /> <path d=\"M19.1 1.9a9.96 9.96 0 0 1 0 14.1\" /> <path d=\"M9.5 18h5\" /> <path d=\"m8 22 4-11 4 11\" /> ", "refresh-cw": " <path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /> <path d=\"M21 3v5h-5\" /> <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /> <path d=\"M8 16H3v5\" /> ", "repeat": " <path d=\"m17 2 4 4-4 4\" /> <path d=\"M3 11v-1a4 4 0 0 1 4-4h14\" /> <path d=\"m7 22-4-4 4-4\" /> <path d=\"M21 13v1a4 4 0 0 1-4 4H3\" /> ", "ribbon": " <path d=\"M12 11.22C11 9.997 10 9 10 8a2 2 0 0 1 4 0c0 1-.998 2.002-2.01 3.22\" /> <path d=\"m12 18 2.57-3.5\" /> <path d=\"M6.243 9.016a7 7 0 0 1 11.507-.009\" /> <path d=\"M9.35 14.53 12 11.22\" /> <path d=\"M9.35 14.53C7.728 12.246 6 10.221 6 7a6 5 0 0 1 12 0c-.005 3.22-1.778 5.235-3.43 7.5l3.557 4.527a1 1 0 0 1-.203 1.43l-1.894 1.36a1 1 0 0 1-1.384-.215L12 18l-2.679 3.593a1 1 0 0 1-1.39.213l-1.865-1.353a1 1 0 0 1-.203-1.422z\" /> ", "rotate-ccw": " <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> ", "rss": " <path d=\"M4 11a9 9 0 0 1 9 9\" /> <path d=\"M4 4a16 16 0 0 1 16 16\" /> <circle cx=\"5\" cy=\"19\" r=\"1\" /> ", "scan-line": " <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <path d=\"M7 12h10\" /> ", "scan-search": " <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> <path d=\"m16 16-1.9-1.9\" /> ", "scroll": " <path d=\"M19 17V5a2 2 0 0 0-2-2H4\" /> <path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\" /> ", "search": " <path d=\"m21 21-4.34-4.34\" /> <circle cx=\"11\" cy=\"11\" r=\"8\" /> ", "section": " <path d=\"M16 5a4 3 0 0 0-8 0c0 4 8 3 8 7a4 3 0 0 1-8 0\" /> <path d=\"M8 19a4 3 0 0 0 8 0c0-4-8-3-8-7a4 3 0 0 1 8 0\" /> ", "settings": " <path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> ", "settings-2": " <path d=\"M14 17H5\" /> <path d=\"M19 7h-9\" /> <circle cx=\"17\" cy=\"17\" r=\"3\" /> <circle cx=\"7\" cy=\"7\" r=\"3\" /> ", "shield": " <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /> ", "shield-check": " <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /> <path d=\"m9 12 2 2 4-4\" /> ", "signal": " <path d=\"M2 20h.01\" /> <path d=\"M7 20v-4\" /> <path d=\"M12 20v-8\" /> <path d=\"M17 20V8\" /> <path d=\"M22 4v16\" /> ", "sliders-horizontal": " <path d=\"M10 5H3\" /> <path d=\"M12 19H3\" /> <path d=\"M14 3v4\" /> <path d=\"M16 17v4\" /> <path d=\"M21 12h-9\" /> <path d=\"M21 19h-5\" /> <path d=\"M21 5h-7\" /> <path d=\"M8 10v4\" /> <path d=\"M8 12H3\" /> ", "snowflake": " <path d=\"m10 20-1.25-2.5L6 18\" /> <path d=\"M10 4 8.75 6.5 6 6\" /> <path d=\"m14 20 1.25-2.5L18 18\" /> <path d=\"m14 4 1.25 2.5L18 6\" /> <path d=\"m17 21-3-6h-4\" /> <path d=\"m17 3-3 6 1.5 3\" /> <path d=\"M2 12h6.5L10 9\" /> <path d=\"m20 10-1.5 2 1.5 2\" /> <path d=\"M22 12h-6.5L14 15\" /> <path d=\"m4 10 1.5 2L4 14\" /> <path d=\"m7 21 3-6-1.5-3\" /> <path d=\"m7 3 3 6h4\" /> ", "split": " <path d=\"M16 3h5v5\" /> <path d=\"M8 3H3v5\" /> <path d=\"M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3\" /> <path d=\"m15 9 6-6\" /> ", "stamp": " <path d=\"M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13\" /> <path d=\"M20 15.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1z\" /> <path d=\"M5 22h14\" /> ", "summary": " <path d=\"M15 4H7\" /> <path d=\"m18 16 3 3-3 3\" /> <path d=\"M3 4v13a2 2 0 0 0 2 2h16\" /> <path d=\"M7 14h7\" /> <path d=\"M7 9h12\" /> ", "table": " <path d=\"M12 3v18\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M3 15h18\" /> ", "text": " <path d=\"M21 5H3\" /> <path d=\"M15 12H3\" /> <path d=\"M17 19H3\" /> ", "trash-2": " <path d=\"M10 11v6\" /> <path d=\"M14 11v6\" /> <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" /> <path d=\"M3 6h18\" /> <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" /> ", "trending-up": " <path d=\"M16 7h6v6\" /> <path d=\"m22 7-8.5 8.5-5-5L2 17\" /> ", "triangle-alert": " <path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /> <path d=\"M12 9v4\" /> <path d=\"M12 17h.01\" /> ", "undo-2": " <path d=\"M9 14 4 9l5-5\" /> <path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11\" /> ", "upload": " <path d=\"M12 3v12\" /> <path d=\"m17 8-5-5-5 5\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> ", "x": " <path d=\"M18 6 6 18\" /> <path d=\"m6 6 12 12\" /> "};
+const icons={"activity": " <path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\" /> ", "app-window": " <rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /> <path d=\"M14 4v4\" /> <path d=\"M18 4v4\" /> <path d=\"M2 8h20\" /> ", "arrow-down": " <path d=\"M12 5v14\" /> <path d=\"m19 12-7 7-7-7\" /> ", "arrow-down-left": " <path d=\"M17 7 7 17\" /> <path d=\"M17 17H7V7\" /> ", "arrow-left": " <path d=\"m12 19-7-7 7-7\" /> <path d=\"M19 12H5\" /> ", "arrow-right": " <path d=\"M5 12h14\" /> <path d=\"m12 5 7 7-7 7\" /> ", "arrow-up": " <path d=\"m5 12 7-7 7 7\" /> <path d=\"M12 19V5\" /> ", "arrow-up-right": " <path d=\"M7 7h10v10\" /> <path d=\"M7 17 17 7\" /> ", "bell": " <path d=\"M10.268 21a2 2 0 0 0 3.464 0\" /> <path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\" /> ", "bookmark": " <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" /> ", "bookmark-plus": " <path d=\"M12 7v6\" /> <path d=\"M15 10H9\" /> <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" /> ", "brush": " <path d=\"m11 10 3 3\" /> <path d=\"M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z\" /> <path d=\"M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031\" /> ", "calendar-check": " <path d=\"M8 2v3\" /> <path d=\"M16 2v3\" /> <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"m9 15 2 2 4-4\" /> ", "calendar-days": " <path d=\"M8 2v3\" /> <path d=\"M16 2v3\" /> <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M8 13h.01\" /> <path d=\"M12 13h.01\" /> <path d=\"M16 13h.01\" /> <path d=\"M8 17h.01\" /> <path d=\"M12 17h.01\" /> <path d=\"M16 17h.01\" /> ", "chart-no-axes-column": " <path d=\"M5 21v-6\" /> <path d=\"M12 21V3\" /> <path d=\"M19 21V9\" /> ", "chart-no-axes-combined": " <path d=\"M12 16v5\" /> <path d=\"M16 14.639V21\" /> <path d=\"M20 10.656V21\" /> <path d=\"m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15\" /> <path d=\"M4 18.463V21\" /> <path d=\"M8 14.656V21\" /> ", "check": " <path d=\"M20 6 9 17l-5-5\" /> ", "chevron-down": " <path d=\"m6 9 6 6 6-6\" /> ", "chevron-left": " <path d=\"m15 18-6-6 6-6\" /> ", "chevron-right": " <path d=\"m9 18 6-6-6-6\" /> ", "circle-question-mark": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5\" /> <path d=\"M12 17h.01\" /> ", "copy": " <rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" /> <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" /> ", "cpu": " <path d=\"M12 20v2\" /> <path d=\"M12 2v2\" /> <path d=\"M17 20v2\" /> <path d=\"M17 2v2\" /> <path d=\"M2 12h2\" /> <path d=\"M2 17h2\" /> <path d=\"M2 7h2\" /> <path d=\"M20 12h2\" /> <path d=\"M20 17h2\" /> <path d=\"M20 7h2\" /> <path d=\"M7 20v2\" /> <path d=\"M7 2v2\" /> <rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\" /> <rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\" /> ", "download": " <path d=\"M12 15V3\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> <path d=\"m7 10 5 5 5-5\" /> ", "fingerprint": " <path d=\"M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4\" /> <path d=\"M14 13.12c0 2.38 0 6.38-1 8.88\" /> <path d=\"M17.29 21.02c.12-.6.43-2.3.5-3.02\" /> <path d=\"M2 12a10 10 0 0 1 18-6\" /> <path d=\"M2 16h.01\" /> <path d=\"M21.8 16c.2-2 .131-5.354 0-6\" /> <path d=\"M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2\" /> <path d=\"M8.65 22c.21-.66.45-1.32.57-2\" /> <path d=\"M9 6.8a6 6 0 0 1 9 5.2v2\" /> ", "flag": " <path d=\"M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528\" /> ", "flask-conical": " <path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\" /> <path d=\"M6.453 15h11.094\" /> <path d=\"M8.5 2h7\" /> ", "folder-open": " <path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\" /> ", "ghost": " <path d=\"M15 10v1\" /> <path d=\"M7.528 20.472a1.6 1.6 0 0 1 2.277 0l1.057 1.056a1.6 1.6 0 0 0 2.276 0l1.057-1.056a1.6 1.6 0 0 1 2.277 0l1.114 1.114a1.4 1.4 0 0 0 2.414-1V10a8 8 0 0 0-16 0v10.586a1.4 1.4 0 0 0 2.414 1z\" /> <path d=\"M9 10v1\" /> ", "globe": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" /> <path d=\"M2 12h20\" /> ", "group": " <path d=\"M3 7V5c0-1.1.9-2 2-2h2\" /> <path d=\"M17 3h2c1.1 0 2 .9 2 2v2\" /> <path d=\"M21 17v2c0 1.1-.9 2-2 2h-2\" /> <path d=\"M7 21H5c-1.1 0-2-.9-2-2v-2\" /> <rect width=\"7\" height=\"5\" x=\"7\" y=\"7\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"10\" y=\"12\" rx=\"1\" /> ", "heading": " <path d=\"M18 20V4\" /> <path d=\"M6 12h12\" /> <path d=\"M6 20V4\" /> ", "history": " <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> <path d=\"M12 7v5l4 2\" /> ", "import": " <path d=\"M12 3v12\" /> <path d=\"m8 11 4 4 4-4\" /> <path d=\"M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4\" /> ", "inbox": " <polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" /> <path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11\" /> ", "info": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 16v-4\" /> <path d=\"M12 8h.01\" /> ", "inspect": " <path d=\"M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z\" /> <path d=\"M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6\" /> ", "key": " <path d=\"m2 21 9.6-9.6\" /> <path d=\"m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19\" /> <circle cx=\"15.5\" cy=\"7.5\" r=\"5.5\" /> ", "layers": " <path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" /> <path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" /> <path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" /> ", "layout": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M9 21V9\" /> ", "layout-dashboard": " <rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\" /> ", "link": " <path d=\"m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13\" /> <path d=\"m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11\" /> <path d=\"m9 15 6-6\" /> ", "list-filter": " <path d=\"M2 5h20\" /> <path d=\"M6 12h12\" /> <path d=\"M9 19h6\" /> ", "map": " <path d=\"M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z\" /> <path d=\"M15 5.764v15\" /> <path d=\"M9 3.236v15\" /> ", "maximize-2": " <path d=\"M15 3h6v6\" /> <path d=\"m21 3-7 7\" /> <path d=\"m3 21 7-7\" /> <path d=\"M9 21H3v-6\" /> ", "memory-stick": " <path d=\"M12 12v-2\" /> <path d=\"M12 18v-2\" /> <path d=\"M16 12v-2\" /> <path d=\"M16 18v-2\" /> <path d=\"M2 11h1.5\" /> <path d=\"M20 18v-2\" /> <path d=\"M20.5 11H22\" /> <path d=\"M4 18v-2\" /> <path d=\"M8 12v-2\" /> <path d=\"M8 18v-2\" /> <rect x=\"2\" y=\"6\" width=\"20\" height=\"10\" rx=\"2\" /> ", "menu": " <path d=\"M4 5h16\" /> <path d=\"M4 12h16\" /> <path d=\"M4 19h16\" /> ", "mouse-pointer-2": " <path d=\"M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z\" /> ", "navigation": " <path d=\"M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z\" /> ", "network": " <rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" /> <rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" /> <rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\" /> <path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\" /> <path d=\"M12 12V8\" /> ", "palette": " <path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\" /> <circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" /> ", "panel-right": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> ", "panel-right-close": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> <path d=\"m8 9 3 3-3 3\" /> ", "panel-right-open": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> <path d=\"m10 15-3-3 3-3\" /> ", "panel-top": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> ", "panels-top-left": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M9 21V9\" /> ", "pause": " <rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" /> <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" /> ", "pin": " <path d=\"M12 17v5\" /> <path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\" /> ", "pin-off": " <path d=\"M12 17v5\" /> <path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\" /> <path d=\"m2 2 20 20\" /> <path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\" /> ", "play": " <path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" /> ", "plus": " <path d=\"M5 12h14\" /> <path d=\"M12 5v14\" /> ", "presentation": " <path d=\"M2 3h20\" /> <path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\" /> <path d=\"m7 21 5-5 5 5\" /> ", "radio": " <path d=\"M16.247 7.761a6 6 0 0 1 0 8.478\" /> <path d=\"M19.075 4.933a10 10 0 0 1 0 14.134\" /> <path d=\"M4.925 19.067a10 10 0 0 1 0-14.134\" /> <path d=\"M7.753 16.239a6 6 0 0 1 0-8.478\" /> <circle cx=\"12\" cy=\"12\" r=\"2\" /> ", "radio-tower": " <path d=\"M4.9 16.1C1 12.2 1 5.8 4.9 1.9\" /> <path d=\"M7.8 4.7a6.14 6.14 0 0 0-.8 7.5\" /> <circle cx=\"12\" cy=\"9\" r=\"2\" /> <path d=\"M16.2 4.8c2 2 2.26 5.11.8 7.47\" /> <path d=\"M19.1 1.9a9.96 9.96 0 0 1 0 14.1\" /> <path d=\"M9.5 18h5\" /> <path d=\"m8 22 4-11 4 11\" /> ", "refresh-cw": " <path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /> <path d=\"M21 3v5h-5\" /> <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /> <path d=\"M8 16H3v5\" /> ", "repeat": " <path d=\"m17 2 4 4-4 4\" /> <path d=\"M3 11v-1a4 4 0 0 1 4-4h14\" /> <path d=\"m7 22-4-4 4-4\" /> <path d=\"M21 13v1a4 4 0 0 1-4 4H3\" /> ", "ribbon": " <path d=\"M12 11.22C11 9.997 10 9 10 8a2 2 0 0 1 4 0c0 1-.998 2.002-2.01 3.22\" /> <path d=\"m12 18 2.57-3.5\" /> <path d=\"M6.243 9.016a7 7 0 0 1 11.507-.009\" /> <path d=\"M9.35 14.53 12 11.22\" /> <path d=\"M9.35 14.53C7.728 12.246 6 10.221 6 7a6 5 0 0 1 12 0c-.005 3.22-1.778 5.235-3.43 7.5l3.557 4.527a1 1 0 0 1-.203 1.43l-1.894 1.36a1 1 0 0 1-1.384-.215L12 18l-2.679 3.593a1 1 0 0 1-1.39.213l-1.865-1.353a1 1 0 0 1-.203-1.422z\" /> ", "rotate-ccw": " <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> ", "rss": " <path d=\"M4 11a9 9 0 0 1 9 9\" /> <path d=\"M4 4a16 16 0 0 1 16 16\" /> <circle cx=\"5\" cy=\"19\" r=\"1\" /> ", "scan-line": " <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <path d=\"M7 12h10\" /> ", "scan-search": " <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> <path d=\"m16 16-1.9-1.9\" /> ", "scroll": " <path d=\"M19 17V5a2 2 0 0 0-2-2H4\" /> <path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\" /> ", "search": " <path d=\"m21 21-4.34-4.34\" /> <circle cx=\"11\" cy=\"11\" r=\"8\" /> ", "section": " <path d=\"M16 5a4 3 0 0 0-8 0c0 4 8 3 8 7a4 3 0 0 1-8 0\" /> <path d=\"M8 19a4 3 0 0 0 8 0c0-4-8-3-8-7a4 3 0 0 1 8 0\" /> ", "settings": " <path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> ", "settings-2": " <path d=\"M14 17H5\" /> <path d=\"M19 7h-9\" /> <circle cx=\"17\" cy=\"17\" r=\"3\" /> <circle cx=\"7\" cy=\"7\" r=\"3\" /> ", "shield": " <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /> ", "shield-check": " <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /> <path d=\"m9 12 2 2 4-4\" /> ", "signal": " <path d=\"M2 20h.01\" /> <path d=\"M7 20v-4\" /> <path d=\"M12 20v-8\" /> <path d=\"M17 20V8\" /> <path d=\"M22 4v16\" /> ", "sliders-horizontal": " <path d=\"M10 5H3\" /> <path d=\"M12 19H3\" /> <path d=\"M14 3v4\" /> <path d=\"M16 17v4\" /> <path d=\"M21 12h-9\" /> <path d=\"M21 19h-5\" /> <path d=\"M21 5h-7\" /> <path d=\"M8 10v4\" /> <path d=\"M8 12H3\" /> ", "snowflake": " <path d=\"m10 20-1.25-2.5L6 18\" /> <path d=\"M10 4 8.75 6.5 6 6\" /> <path d=\"m14 20 1.25-2.5L18 18\" /> <path d=\"m14 4 1.25 2.5L18 6\" /> <path d=\"m17 21-3-6h-4\" /> <path d=\"m17 3-3 6 1.5 3\" /> <path d=\"M2 12h6.5L10 9\" /> <path d=\"m20 10-1.5 2 1.5 2\" /> <path d=\"M22 12h-6.5L14 15\" /> <path d=\"m4 10 1.5 2L4 14\" /> <path d=\"m7 21 3-6-1.5-3\" /> <path d=\"m7 3 3 6h4\" /> ", "split": " <path d=\"M16 3h5v5\" /> <path d=\"M8 3H3v5\" /> <path d=\"M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3\" /> <path d=\"m15 9 6-6\" /> ", "stamp": " <path d=\"M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13\" /> <path d=\"M20 15.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1z\" /> <path d=\"M5 22h14\" /> ", "summary": " <path d=\"M15 4H7\" /> <path d=\"m18 16 3 3-3 3\" /> <path d=\"M3 4v13a2 2 0 0 0 2 2h16\" /> <path d=\"M7 14h7\" /> <path d=\"M7 9h12\" /> ", "table": " <path d=\"M12 3v18\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M3 15h18\" /> ", "text": " <path d=\"M21 5H3\" /> <path d=\"M15 12H3\" /> <path d=\"M17 19H3\" /> ", "trash-2": " <path d=\"M10 11v6\" /> <path d=\"M14 11v6\" /> <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" /> <path d=\"M3 6h18\" /> <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" /> ", "trending-up": " <path d=\"M16 7h6v6\" /> <path d=\"m22 7-8.5 8.5-5-5L2 17\" /> ", "triangle-alert": " <path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /> <path d=\"M12 9v4\" /> <path d=\"M12 17h.01\" /> ", "undo-2": " <path d=\"M9 14 4 9l5-5\" /> <path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11\" /> ", "upload": " <path d=\"M12 3v12\" /> <path d=\"m17 8-5-5-5 5\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> ", "x": " <path d=\"M18 6 6 18\" /> <path d=\"m6 6 12 12\" /> "};
 'use strict';
 const el = (id) => document.getElementById(id),
   esc = (v) =>
@@ -9108,32 +8961,40 @@ async function getIcons() {
     getting = false;
   }
 }
-function sidebar() {
-  let nav = '';
-  for (const [key, [label, ic]] of Object.entries(pages)) {
-    if (key === 'settings') {
-      el('preferences').innerHTML = btn(
-        'nav',
-        '',
-        'settings-2',
-        key === view || (key === 'overview' && inDesk()) ? 'sel' : '',
-        key,
-        'title="Settings (⌘9)" aria-label="Settings"',
-      );
-      continue;
-    }
+function mountNavigation() {
+  for (const [i, key] of Object.keys(pages).entries()) {
     if (['apps', 'flows', 'links'].includes(key)) continue;
-    const ix = Object.keys(pages).indexOf(key) + 1;
-    nav += `<button data-act="nav" data-val="${key}" title="${label} (⌘${ix})" class="${key === view || (key === 'overview' && inDesk()) ? 'sel' : ''}" ${key === view || (key === 'overview' && inDesk()) ? 'aria-current="page"' : ''}>${label}${key === 'signals' ? reviewBadge() : ''}</button>`;
+    const [label, symbol] = pages[key];
+    const title = `title="${esc(label)} (⌘${i + 1})"`;
+    if (key === 'settings') {
+      el('preferences').innerHTML = btn('nav', '', symbol, '', key, title + ' aria-label="Settings"');
+    } else {
+      el('pages').insertAdjacentHTML('beforeend', btn('nav', label, '', '', key, title));
+    }
   }
-  if (el('pages').dataset.list !== nav) {
-    el('pages').innerHTML = nav;
-    el('pages').dataset.list = nav;
+  el('findIcon').innerHTML = icon('search');
+  el('bookmarks').innerHTML = icon('bookmark');
+  el('siteTraffic').insertAdjacentHTML('afterbegin', icon('panels-top-left'));
+}
+
+function sidebar() {
+  // Keep the buttons mounted so a new sample or a badge change leaves focus in place.
+  const current = inDesk() ? 'overview' : view;
+  for (const button of document.querySelectorAll('#pages button, #preferences button')) {
+    const key = button.dataset.val;
+    button.classList.toggle('sel', key === current);
+    if (key === current) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+    if (key === 'signals') {
+      const badge = reviewBadge();
+      if (badge !== (button.dataset.badge || '')) {
+        button.innerHTML = esc(pages[key][0]) + badge;
+        button.dataset.badge = badge;
+      }
+    }
   }
   document.body.classList.toggle('bench', inDesk());
   el('heading').textContent = view === 'overview' ? 'This Mac' : pages[view][0];
-  el('findIcon').innerHTML = icon('search');
-  el('bookmarks').innerHTML = icon('bookmark');
   applyInk();
 
   if (!S) return;
@@ -10505,6 +10366,7 @@ function searchCommands() {
   }
   for (const [k, [label, ic]] of Object.entries(pages))
     add(label, '⌘ ' + (1 + Object.keys(pages).indexOf(k)), ic, () => go(k));
+  add('Site traffic', 'Browser activity', 'panels-top-left', () => openTransport('traffic'));
   savedViews().forEach((s, i) => add(s.label, 'Saved view', 'bookmark', () => openSaved(i)));
   add('Inspect download peak', 'Current timeline', 'chart-no-axes-combined', () => inspectTrack('down'));
   add('Inspect upload peak', 'Current timeline', 'chart-no-axes-combined', () => inspectTrack('up'));
@@ -14508,8 +14370,8 @@ function openTransport(tab = 'events', range = null, browser = '') {
   transportDialog.innerHTML = `<div class="trFrame">
    <div class="trHead">
      <div class="trIdentity"><h1 id="trTitle" tabindex="-1" autofocus>Browser activity</h1><span id="trState"></span></div>
-     <div class="trTabs" role="group" aria-label="Browser activity views">${Object.entries(trTabs)
-       .map(([k, label]) => btn('transportTab', label, '', '', k, `aria-pressed="${c.tab === k}"`))
+     <div class="trTabs" role="tablist" aria-label="Browser activity views">${Object.entries(trTabs)
+       .map(([k, label]) => btn('transportTab', label, '', '', k, `id="trTab-${k}" role="tab" aria-controls="trBody"`))
        .join('')}</div>
      <div class="trCommands">
        <select id="trApp" aria-label="Filter by browser" disabled><option value="${esc(browser)}">${esc(browser || 'All browsers')}</option></select>
@@ -14519,7 +14381,7 @@ function openTransport(tab = 'events', range = null, browser = '') {
        ${btn('transportClose', '', 'x', '', '', 'title="Close" aria-label="Close Browser activity"')}
      </div>
    </div>
-   <div id="trBody"><p class="trMessage" role="status">Reading local activity…</p></div>
+   <div id="trBody" role="tabpanel"><p class="trMessage" role="status">Reading local activity…</p></div>
    </div>`;
   transportDialog.showModal();
   return trFetch(c);
@@ -14529,8 +14391,11 @@ function trHeader(c) {
   const picker = el('trApp');
   picker.disabled = c.tab === 'controls' || picker.length < 2;
   picker.value = c.tab === 'controls' ? '' : c.browser;
-  for (const b of transportDialog.querySelectorAll('[data-act="transportTab"]')) {
-    b.setAttribute('aria-pressed', b.dataset.val === c.tab);
+  el('trBody').setAttribute('aria-labelledby', 'trTab-' + c.tab);
+  for (const b of transportDialog.querySelectorAll('[role="tab"]')) {
+    const selected = b.dataset.val === c.tab;
+    b.setAttribute('aria-selected', selected);
+    b.tabIndex = selected ? 0 : -1;
     b.disabled = c.saving;
   }
 }
@@ -14572,6 +14437,7 @@ function trLoad(c, browser = c.browser, profile = '') {
 
 function trFindChecks(c, host, browser) {
   c.tab = 'events';
+  el('trTab-events').focus();
   c.filter = 'all';
   c.search = host;
   c.page = 0;
@@ -14922,6 +14788,26 @@ transportDialog.addEventListener('keydown', (e) => {
     el('trSearch').select();
     return;
   }
+  const group = e.target.closest('[role="tablist"], [role="radiogroup"]');
+  if (group) {
+    if (c.saving || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
+    const buttons = [...group.querySelectorAll('button:enabled')];
+    const i = buttons.indexOf(e.target);
+    if (i < 0) return;
+    const keys = { Home: 0, End: buttons.length - 1, ArrowLeft: i - 1, ArrowRight: i + 1 };
+    if (group.matches('[role="radiogroup"]')) {
+      keys.ArrowUp = i - 1;
+      keys.ArrowDown = i + 1;
+    }
+    if (!Number.isInteger(keys[e.key])) return;
+    e.preventDefault();
+    const next = buttons[(keys[e.key] + buttons.length) % buttons.length];
+    if (next !== e.target) {
+      next.focus();
+      next.click();
+    }
+    return;
+  }
   if (e.target.dataset.act !== 'transportRow') return;
   const n = trRows(c).length;
   const target = { Home: 0, End: n - 1, ArrowUp: c.selected - 1, ArrowDown: c.selected + 1 }[e.key];
@@ -14975,8 +14861,10 @@ async function transportAction(a, v, b) {
   }
   if (a === 'transportReload') return trFetch(c);
   if (a === 'transportTab' && Object.hasOwn(trTabs, v)) {
+    if (v === c.tab) return;
     const changeTraffic = ['traffic', 'tabs'].includes(c.tab) || ['traffic', 'tabs'].includes(v);
     c.tab = v;
+    if (el('trBody').contains(b)) el('trTab-' + v).focus();
     c.selected = 0;
     if (changeTraffic || !c.report) return trLoad(c);
     trDraw(c);
@@ -15198,6 +15086,15 @@ async function siteTrafficFetch(c, move = 'refresh') {
   stSchedule(c, Math.max(3000, (performance.now() - started) * 10));
 }
 
+function stSetMode(mode) {
+  for (const b of el('stModes').children) {
+    const selected = b.dataset.val === mode;
+    b.setAttribute('aria-checked', selected);
+    b.classList.toggle('selected', selected);
+    b.tabIndex = selected ? 0 : -1;
+  }
+}
+
 function stToolbar(st) {
   const d = st.data,
     q = st.query;
@@ -15216,10 +15113,13 @@ function stToolbar(st) {
     .join('');
   const dateField = (key, label) =>
     `<input type="text" id="st${key}" aria-label="${label} local date and time" title="${label} · Local time · YYYY-MM-DD HH:MM:SS" placeholder="YYYY-MM-DD HH:MM:SS" maxlength="19" spellcheck="false" autocomplete="off" value="${esc(st.draft?.[key] ?? stLocal(d[key.toLowerCase()]))}">`;
-  return `<div class="stTools">${segments('transportSiteGroup', stModes, q.group)}
+  const modes = Object.entries(stModes)
+    .map(([k, label]) => btn('transportSiteGroup', label, '', '', k, `id="stMode-${k}" role="radio"`))
+    .join('');
+  return `<div class="stTools"><div id="stModes" class="segments" role="radiogroup" aria-label="Site traffic view">${modes}</div>
     <label>${icon('search')}<input id="stSearch" type="search" maxlength="253" aria-label="Search site traffic" placeholder="Search ${q.group === 'measured' ? 'sites' : stModes[q.group].toLowerCase()}" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" value="${esc(q.search)}"></label>
     <div class="stDates"><select id="stSpan" aria-label="Traffic period">${period}</select>
-    <small>Local</small>${dateField('Start', 'Start')}${icon('arrow-right')}${dateField('End', 'End')}${btn('transportSiteApply', 'Apply', '', 'primary', '', 'id="stApply"')}</div>
+    <small>Local</small><div class="stIntervalFields">${dateField('Start', 'Start')}${icon('arrow-right')}${dateField('End', 'End')}</div>${btn('transportSiteApply', 'Apply', '', 'primary', '', 'id="stApply"')}</div>
    </div>
    <div id="stError" role="alert" ${st.draft ? '' : 'hidden'}>Apply the dates to update this report. Times use YYYY-MM-DD HH:MM:SS.</div>`;
 }
@@ -15497,6 +15397,7 @@ function stDraw(st, move) {
       <div class="stFoot" id="stFoot">${parts.stFoot}</div></section>
       <section id="stDetail" aria-label="Selected group">${parts.stDetail}</section></div>
     <small class="stAbout">${measured ? 'Precision measures completed downloads in the tabs you choose. Uploads and connection overhead remain with the browser.' : `Connections count active socket sessions. Matches count observed responses. No content is stored. Peers count distinct ${d.group === 'source' ? 'destinations' : 'sources'}. Times are local.`}</small></div>`;
+  stSetMode(d.group);
   sgRender(st);
   el('stList').scrollTop = top;
   const target = el('stList').querySelector('.stRow[aria-pressed="true"]');
@@ -15568,6 +15469,8 @@ function siteTrafficAction(c, a, v) {
     }
     case 'transportSiteGroup':
       if (v === q.group || !Object.hasOwn(stModes, v)) return;
+      // Move the tab stop immediately, even if the report takes a moment.
+      stSetMode(v);
       st.back = null;
       st.measure = '';
       return stQuery(c, {
@@ -16314,6 +16217,7 @@ function msScope(d, q) {
 }
 
 installHotkeys();
+mountNavigation();
 sidebar();
 refresh();
 setInterval(() => {

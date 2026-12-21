@@ -103,7 +103,7 @@ button.rvFlag.rvFull {
 .rvBar {
   flex-wrap: wrap;
   gap: 0 12px;
-  border-block: 1px solid var(--stroke);
+  border-block: 1px solid var(--line);
 }
 .rvLevels {
   align-self: stretch;
@@ -119,7 +119,6 @@ button.rvFlag.rvFull {
   background: transparent;
 }
 .rvLevels button {
-  border-right: 1px solid var(--line);
   gap: clamp(8px, 1vw, 14px);
 }
 .rvLevels .rvRank {
@@ -144,20 +143,12 @@ button.rvFlag.rvFull {
   color: var(--fg);
 }
 .rvLevels button[aria-pressed='true'] {
-  color: var(--readout);
-  background: var(--screen);
-  border-color: var(--screen);
+  color: var(--fg);
+  background: var(--wash);
   box-shadow: inset 0 -2px var(--hot);
 }
-.rvLevels button[aria-pressed='true'] b,
-.rvLevels button[aria-pressed='true'] .rvRank.info {
-  color: var(--readout);
-}
-.rvLevels button[aria-pressed='true'] .urgent {
-  color: #ff9987;
-}
-.rvLevels button[aria-pressed='true'] .review {
-  color: #ffac80;
+.rvLevels button[aria-pressed='true'] b {
+  color: var(--fg);
 }
 .rvUtils {
   margin-left: auto;
@@ -261,32 +252,12 @@ button.rvFlag.rvFull {
   gap: 3px;
   flex-wrap: wrap;
 }
-.rvItem.chosen,
-.rvItem.chosen:has(.info) {
-  background: var(--screen);
+.rvItem.chosen {
+  background: var(--selection);
   box-shadow: inset 3px 0 var(--hot);
-  color: var(--readout);
-}
-.rvItem.chosen .rvTopic {
-  color: #d0d4cc;
-}
-.rvItem.chosen time,
-.rvItem.chosen .rvRank.info {
-  color: var(--phosphor);
 }
 .rvItem.chosen .rvSerial {
-  color: var(--hot);
-}
-.rvItem.chosen .rvRank.urgent {
-  color: #ff9888;
-}
-.rvItem.chosen .rvRank.review {
-  color: #ffaf80;
-}
-.rvItem.chosen:focus-visible,
-.rvLevels button[aria-pressed='true']:focus-visible {
-  outline: 2px solid var(--readout);
-  outline-offset: -4px;
+  color: var(--accent);
 }
 .rvFold {
   align-items: center;
@@ -342,7 +313,7 @@ button.rvFlag.rvFull {
   color: var(--bg);
   background: var(--fg);
   border-color: var(--fg);
-  border-radius: 2px;
+  border-radius: var(--r);
   padding: 7px 12px;
   font-size: 13.5px;
   font-weight: 535;
@@ -383,24 +354,9 @@ button.rvFlag.rvFull {
 }
 .rvLinks button {
   border: 1px solid var(--stroke);
-  border-radius: 2px;
+  border-radius: var(--r);
   padding: 6px 9px;
   color: var(--ink2);
-}
-.rvEHead .segments {
-  border: 1px solid var(--stroke);
-  border-radius: 1px;
-  padding: 0;
-}
-.rvEHead .segments button,
-.rvEHead .segments button.selected {
-  border-radius: 0;
-  border: none;
-  padding: 5px 8px;
-}
-.rvEHead .segments button.selected {
-  background: var(--fg);
-  color: var(--bg);
 }
 .rvLinks button:hover,
 .rvPeer button:hover {

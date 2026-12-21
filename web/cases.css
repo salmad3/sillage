@@ -3,8 +3,8 @@
   color: var(--fg);
   background: var(--bg);
   border: 1px solid var(--stroke);
-  border-radius: 2px;
-  box-shadow: 0 16px 55px #05090530;
+  border-radius: var(--r-panel);
+  box-shadow: var(--popover);
   padding: 0;
   margin: auto;
   width: min(884px, 94vw);
@@ -55,7 +55,7 @@
 }
 #caseDialog .cfDialogHead button {
   border: 1px solid var(--cal);
-  border-radius: 2px;
+  border-radius: var(--r);
   color: var(--readout);
   background: none;
 }
@@ -92,44 +92,14 @@
   color: var(--fg);
 }
 .cfSwitch {
+  width: fit-content;
   flex-wrap: wrap;
-  gap: 4px 0;
-  margin-bottom: 2px;
+  margin-bottom: 4px;
 }
 .cfSwitch button,
 .cfCaption .segments button {
   font-size: 12.5px;
-  border: 1px solid var(--stroke);
-  padding: 4px 10px;
-  color: var(--ink2);
-  min-height: 27px;
-  background: var(--bg);
-  border-radius: 0;
-  margin-left: -1px;
-}
-.cfSwitch button:first-child,
-.cfCaption .segments button:first-child {
-  margin-left: 0;
-}
-.cfCaption .segments {
-  padding: 0;
-  gap: 0;
-  border: 0;
-  background: none;
-  border-radius: 0;
-}
-.cf .cfSwitch button:hover,
-.cf .cfCaption .segments button:hover {
-  background: var(--chrome);
-  color: var(--fg);
-}
-.cf .cfSwitch button[aria-pressed='true'],
-.cf .cfCaption .segments button.selected {
-  border-color: var(--fg);
-  color: var(--bg);
-  background: var(--fg);
-  position: relative;
-  z-index: 1;
+  padding: 5px 9px;
 }
 .cfBar {
   border-bottom: 1px solid var(--stroke);
@@ -272,7 +242,8 @@
   --txLight: #ffc383;
   background: var(--screen);
   color: var(--readout);
-  border: 1px solid var(--cal);
+  border-radius: var(--r-panel);
+  overflow: hidden;
 }
 .cfMatrix .cfCols {
   grid-template-columns: 0.94fr 0.68fr 0.58fr 1.17fr 1.04fr 0.65fr 1.65fr;
@@ -541,7 +512,7 @@ button.cfNet > span:first-child small {
   max-width: 100%;
   padding: 4px 8px;
   border: 1px solid var(--stroke);
-  border-radius: 2px;
+  border-radius: var(--r);
   color: var(--fg);
   background: var(--bg);
 }

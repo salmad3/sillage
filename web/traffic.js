@@ -170,6 +170,15 @@ async function siteTrafficFetch(c, move = 'refresh') {
   stSchedule(c, Math.max(3000, (performance.now() - started) * 10));
 }
 
+function stSetMode(mode) {
+  for (const b of el('stModes').children) {
+    const selected = b.dataset.val === mode;
+    b.setAttribute('aria-checked', selected);
+    b.classList.toggle('selected', selected);
+    b.tabIndex = selected ? 0 : -1;
+  }
+}
+
 function stToolbar(st) {
   const d = st.data,
     q = st.query;
@@ -188,10 +197,13 @@ function stToolbar(st) {
     .join('');
   const dateField = (key, label) =>
     `<input type="text" id="st${key}" aria-label="${label} local date and time" title="${label} · Local time · YYYY-MM-DD HH:MM:SS" placeholder="YYYY-MM-DD HH:MM:SS" maxlength="19" spellcheck="false" autocomplete="off" value="${esc(st.draft?.[key] ?? stLocal(d[key.toLowerCase()]))}">`;
-  return `<div class="stTools">${segments('transportSiteGroup', stModes, q.group)}
+  const modes = Object.entries(stModes)
+    .map(([k, label]) => btn('transportSiteGroup', label, '', '', k, `id="stMode-${k}" role="radio"`))
+    .join('');
+  return `<div class="stTools"><div id="stModes" class="segments" role="radiogroup" aria-label="Site traffic view">${modes}</div>
     <label>${icon('search')}<input id="stSearch" type="search" maxlength="253" aria-label="Search site traffic" placeholder="Search ${q.group === 'measured' ? 'sites' : stModes[q.group].toLowerCase()}" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" value="${esc(q.search)}"></label>
     <div class="stDates"><select id="stSpan" aria-label="Traffic period">${period}</select>
-    <small>Local</small>${dateField('Start', 'Start')}${icon('arrow-right')}${dateField('End', 'End')}${btn('transportSiteApply', 'Apply', '', 'primary', '', 'id="stApply"')}</div>
+    <small>Local</small><div class="stIntervalFields">${dateField('Start', 'Start')}${icon('arrow-right')}${dateField('End', 'End')}</div>${btn('transportSiteApply', 'Apply', '', 'primary', '', 'id="stApply"')}</div>
    </div>
    <div id="stError" role="alert" ${st.draft ? '' : 'hidden'}>Apply the dates to update this report. Times use YYYY-MM-DD HH:MM:SS.</div>`;
 }
@@ -469,6 +481,7 @@ function stDraw(st, move) {
       <div class="stFoot" id="stFoot">${parts.stFoot}</div></section>
       <section id="stDetail" aria-label="Selected group">${parts.stDetail}</section></div>
     <small class="stAbout">${measured ? 'Precision measures completed downloads in the tabs you choose. Uploads and connection overhead remain with the browser.' : `Connections count active socket sessions. Matches count observed responses. No content is stored. Peers count distinct ${d.group === 'source' ? 'destinations' : 'sources'}. Times are local.`}</small></div>`;
+  stSetMode(d.group);
   sgRender(st);
   el('stList').scrollTop = top;
   const target = el('stList').querySelector('.stRow[aria-pressed="true"]');
@@ -540,6 +553,8 @@ function siteTrafficAction(c, a, v) {
     }
     case 'transportSiteGroup':
       if (v === q.group || !Object.hasOwn(stModes, v)) return;
+      // Move the tab stop immediately, even if the report takes a moment.
+      stSetMode(v);
       st.back = null;
       st.measure = '';
       return stQuery(c, {

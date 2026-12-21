@@ -514,6 +514,8 @@ const exe = path.join(
     assert.match(await p.innerText('#trInspector'), /Google Chrome/);
     await click('Host');
     await p.waitForSelector('#trInspector');
+    const activeView = p.locator('[role=tab][aria-selected=true][tabindex="0"]:focus');
+    assert.equal(await activeView.innerText(), 'Connection checks');
     assert.equal(await p.inputValue('#trApp'), 'Google Chrome');
     assert.equal(await p.inputValue('#trSearch'), 'assets.example');
     assert.equal(await p.evaluate(() => window.lastChecks.browser), 'Google Chrome');
@@ -521,9 +523,47 @@ const exe = path.join(
     await click('Incident');
     assert.equal(await p.evaluate(() => window.incident.app), 'Google Chrome');
     await p.keyboard.press('Escape');
-    await p.evaluate(() => openTransport('sources'));
-    await click('Tab', 'traffic');
+    await p.keyboard.press('Meta+k');
+    await p.locator('#query').fill('site traffic');
+    await p.keyboard.press('Enter');
     await ready();
+    await p.keyboard.press('Escape');
+    await p.evaluate(() => openTransport('sources'));
+    // Enter each group at the current choice. Arrows wrap within that group.
+    await p.keyboard.press('Tab');
+    assert.equal(await activeView.innerText(), 'Request sources');
+    await p.keyboard.press('End');
+    assert.equal(await activeView.innerText(), 'Controls');
+    await p.keyboard.press('ArrowRight');
+    assert.equal(await activeView.innerText(), 'Connection checks');
+    await p.keyboard.press('ArrowRight');
+    await ready();
+    assert.equal(await activeView.innerText(), 'Site traffic');
+    assert.equal(await p.getByRole('tabpanel', { name: 'Site traffic' }).count(), 1);
+    await p.keyboard.press('Tab');
+    assert.equal(await p.locator('#trApp:focus').count(), 1);
+
+    // A slow report must not take focus back from the search field.
+    const mode = p.locator('[role=radio][aria-checked=true][tabindex="0"]:focus');
+    await p.getByRole('radio', { name: 'Sources' }).focus();
+    await p.evaluate(() => (window.holdSite = true));
+    await p.keyboard.press('ArrowLeft');
+    assert.equal(await mode.innerText(), 'Measured');
+    await p.keyboard.press('Tab');
+    await p.evaluate(() => {
+      window.holdSite = false;
+      window.releaseSite();
+    });
+    await ready();
+    await p.keyboard.press('ArrowRight');
+    assert.equal(await p.locator('#stSearch:focus').count(), 1);
+    assert.equal((await latest()).group, 'measured');
+    await p.keyboard.press('Shift+Tab');
+    assert.equal(await mode.innerText(), 'Measured');
+    await p.keyboard.press('Home');
+    await ready();
+    await p.clock.runFor(3300);
+    assert.equal(await mode.innerText(), 'Sources');
     assert.equal((await latest()).sort, 'traffic');
     assert.match(await p.innerText('.stOverview'), /\d+\.\d%/);
     if (process.argv.includes('--preview')) {
@@ -668,9 +708,13 @@ const exe = path.join(
     await click('SiteBack');
     await ready();
     assert.equal((await latest()).browser, 'Google Chrome');
-    for (const width of [1180, 1090, 1030, 880, 760]) {
+    for (const width of [1281, 1225, 1180, 1090, 1030, 880, 760]) {
       await p.setViewportSize({ width, height: 600 });
       await ready();
+      const singleLine = await p.locator('#trTitle').evaluate(
+        (e) => e.clientHeight <= Math.ceil(parseFloat(getComputedStyle(e).lineHeight)),
+      );
+      assert.ok(singleLine, 'Browser activity title wrapped at ' + width);
     }
     await click('SiteChecks');
     await p.waitForSelector('#trSearch');

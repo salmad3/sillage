@@ -221,6 +221,7 @@ function searchCommands() {
   }
   for (const [k, [label, ic]] of Object.entries(pages))
     add(label, '⌘ ' + (1 + Object.keys(pages).indexOf(k)), ic, () => go(k));
+  add('Site traffic', 'Browser activity', 'panels-top-left', () => openTransport('traffic'));
   savedViews().forEach((s, i) => add(s.label, 'Saved view', 'bookmark', () => openSaved(i)));
   add('Inspect download peak', 'Current timeline', 'chart-no-axes-combined', () => inspectTrack('down'));
   add('Inspect upload peak', 'Current timeline', 'chart-no-axes-combined', () => inspectTrack('up'));

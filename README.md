@@ -45,7 +45,7 @@ A request can finish between two samples. If the active tab saw a response and S
 
 ## Live site traffic
 
-Select a site under **Browser activity → Site traffic** and [pin a spike](docs/guide.md#inspect-a-spike). The graph keeps moving while the destination list holds the download rate, upload rate and new connections for the selected sample.
+Open **Site traffic** from the toolbar, select a site and [pin a spike](docs/guide.md#inspect-a-spike). The graph keeps moving while the destination list holds the download rate, upload rate and new connections for the selected sample.
 
 <p>
   <picture>

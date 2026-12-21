@@ -127,8 +127,8 @@ function openTransport(tab = 'events', range = null, browser = '') {
   transportDialog.innerHTML = `<div class="trFrame">
    <div class="trHead">
      <div class="trIdentity"><h1 id="trTitle" tabindex="-1" autofocus>Browser activity</h1><span id="trState"></span></div>
-     <div class="trTabs" role="group" aria-label="Browser activity views">${Object.entries(trTabs)
-       .map(([k, label]) => btn('transportTab', label, '', '', k, `aria-pressed="${c.tab === k}"`))
+     <div class="trTabs" role="tablist" aria-label="Browser activity views">${Object.entries(trTabs)
+       .map(([k, label]) => btn('transportTab', label, '', '', k, `id="trTab-${k}" role="tab" aria-controls="trBody"`))
        .join('')}</div>
      <div class="trCommands">
        <select id="trApp" aria-label="Filter by browser" disabled><option value="${esc(browser)}">${esc(browser || 'All browsers')}</option></select>
@@ -138,7 +138,7 @@ function openTransport(tab = 'events', range = null, browser = '') {
        ${btn('transportClose', '', 'x', '', '', 'title="Close" aria-label="Close Browser activity"')}
      </div>
    </div>
-   <div id="trBody"><p class="trMessage" role="status">Reading local activity…</p></div>
+   <div id="trBody" role="tabpanel"><p class="trMessage" role="status">Reading local activity…</p></div>
    </div>`;
   transportDialog.showModal();
   return trFetch(c);
@@ -148,8 +148,11 @@ function trHeader(c) {
   const picker = el('trApp');
   picker.disabled = c.tab === 'controls' || picker.length < 2;
   picker.value = c.tab === 'controls' ? '' : c.browser;
-  for (const b of transportDialog.querySelectorAll('[data-act="transportTab"]')) {
-    b.setAttribute('aria-pressed', b.dataset.val === c.tab);
+  el('trBody').setAttribute('aria-labelledby', 'trTab-' + c.tab);
+  for (const b of transportDialog.querySelectorAll('[role="tab"]')) {
+    const selected = b.dataset.val === c.tab;
+    b.setAttribute('aria-selected', selected);
+    b.tabIndex = selected ? 0 : -1;
     b.disabled = c.saving;
   }
 }
@@ -191,6 +194,7 @@ function trLoad(c, browser = c.browser, profile = '') {
 
 function trFindChecks(c, host, browser) {
   c.tab = 'events';
+  el('trTab-events').focus();
   c.filter = 'all';
   c.search = host;
   c.page = 0;
@@ -541,6 +545,26 @@ transportDialog.addEventListener('keydown', (e) => {
     el('trSearch').select();
     return;
   }
+  const group = e.target.closest('[role="tablist"], [role="radiogroup"]');
+  if (group) {
+    if (c.saving || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
+    const buttons = [...group.querySelectorAll('button:enabled')];
+    const i = buttons.indexOf(e.target);
+    if (i < 0) return;
+    const keys = { Home: 0, End: buttons.length - 1, ArrowLeft: i - 1, ArrowRight: i + 1 };
+    if (group.matches('[role="radiogroup"]')) {
+      keys.ArrowUp = i - 1;
+      keys.ArrowDown = i + 1;
+    }
+    if (!Number.isInteger(keys[e.key])) return;
+    e.preventDefault();
+    const next = buttons[(keys[e.key] + buttons.length) % buttons.length];
+    if (next !== e.target) {
+      next.focus();
+      next.click();
+    }
+    return;
+  }
   if (e.target.dataset.act !== 'transportRow') return;
   const n = trRows(c).length;
   const target = { Home: 0, End: n - 1, ArrowUp: c.selected - 1, ArrowDown: c.selected + 1 }[e.key];
@@ -594,8 +618,10 @@ async function transportAction(a, v, b) {
   }
   if (a === 'transportReload') return trFetch(c);
   if (a === 'transportTab' && Object.hasOwn(trTabs, v)) {
+    if (v === c.tab) return;
     const changeTraffic = ['traffic', 'tabs'].includes(c.tab) || ['traffic', 'tabs'].includes(v);
     c.tab = v;
+    if (el('trBody').contains(b)) el('trTab-' + v).focus();
     c.selected = 0;
     if (changeTraffic || !c.report) return trLoad(c);
     trDraw(c);

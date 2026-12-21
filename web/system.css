@@ -32,11 +32,20 @@
   --mint: var(--live);
   --purple: var(--ink2);
   --amber: #904b07;
-  --r: 2px;
+  --r: 6px;
+  --r-panel: 10px;
+  --well: #e6e7de;
+  --raised: #fffef9;
+  --lift: 0 1px 3px #20251c20, 0 0 0 1px #20251c0a;
+  --selection: #fae8da;
   --popover: 0 2px 4px #131b1611, 0 12px 36px #141d1824;
 }
 :root[data-ink='dark'] {
   --screen: #111413;
+  --well: #1b1f1c;
+  --raised: #404841;
+  --lift: 0 1px 3px #0003, 0 0 0 1px #ffffff0d;
+  --selection: #49362d;
   --bg: #262927;
   --fg: #f6f5ed;
   --ink2: #d3d9d1;
@@ -68,43 +77,78 @@
   flex: none;
   color: var(--fg);
 }
-.topnav nav button.sel::after,
-.deskTabs button.active::after {
+/* Inset marks distinguish navigation from a selection in a data table. */
+.deskTabs > div:first-child button,
+.cfBar button:not(:last-child) {
+  padding-inline: 5px;
+  margin-inline: -5px;
+}
+.topnav nav {
+  gap: clamp(2px, 0.3vw, 6px);
+}
+.topnav nav button {
+  height: 33px;
+  align-self: center;
+  border-radius: var(--r);
+  padding-inline: clamp(6px, 0.75vw, 11px);
+}
+.topnav nav button:hover {
+  background: var(--wash);
+}
+.topnav nav button.sel {
+  background: var(--tint);
+  color: var(--fg);
+}
+.topnav nav button.sel::after {
+  content: none;
+}
+.deskTabs button.active::after,
+.trTabs button[aria-selected='true']::after,
+.cfBar button[aria-pressed='true']::after {
+  left: 5px;
+  right: 5px;
+  border-radius: 2px;
   background: var(--hot);
 }
 .topnav .utilities button,
 #preferences button,
 #toggle,
 #freeze,
-.topnav .utilities .command,
-#controls .filters :is(button, select, input[type='search']),
-#scroll .deskTabs button,
+#controls .filters > button,
 #inspector :is(.selectedName, .quickActions, .mix) button,
 #tape button,
 #tape #stamp,
-#controls .filters .segments,
-#tape .segments,
-#inspector .linkedTabs .segments,
-.analysisTabs .segments,
-#scroll .analysisTabs .segments button,
-.bookmenu,
 #toast,
-#drawer,
-#tip,
-#layoutMenu {
+#tip {
   border-radius: var(--r);
 }
-.topnav .utilities .command {
-  background: transparent;
-  border-color: var(--stroke);
+.bookmenu,
+#drawer,
+#layoutMenu,
+.analysisGrid .interval {
+  border-radius: var(--r-panel);
 }
+.topnav .utilities #bookmarks {
+  min-width: 31px;
+  height: 31px;
+}
+.topnav .utilities .command {
+  border-color: transparent;
+}
+.topnav .utilities #siteTraffic {
+  gap: 6px;
+  padding-inline: 9px;
+  font-size: 13.5px;
+  font-weight: 535;
+  color: var(--ink2);
+  background: var(--chrome);
+}
+.topnav .utilities #siteTraffic:hover,
 .topnav .utilities .command:hover {
-  background: var(--wash);
+  background: var(--tint);
 }
 #status::before {
-  border-radius: 0;
-  width: 7px;
-  height: 7px;
+  border-radius: 50%;
 }
 .bench #scroll #tape {
   margin-inline: calc(-1 * var(--gutter));
@@ -125,6 +169,9 @@
   --accent: #ff784e;
   --attention: #ff998f;
   --chrome: #242a26;
+  --well: #2b312e;
+  --raised: #f6f5ec;
+  --lift: none;
   --tint: #313933;
   --wash: #2d342f;
   --ae: #402a20;
@@ -182,45 +229,19 @@
 #tape #hair {
   background: var(--phosphor);
 }
-#controls .filters .segments,
-#tape .segments,
-#inspector .linkedTabs .segments,
-.analysisTabs .segments {
-  background: transparent;
-  padding: 0;
-  gap: 0;
-  border: 1px solid var(--stroke);
-  border-radius: 0;
-}
-#controls .filters .segments button,
-#tape .segments button,
-#inspector .linkedTabs .segments button,
-.analysisTabs .segments button {
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-#tape .segments {
-  border-color: #505951;
-}
 #tape .segments button {
   font: 11px/1.4 var(--mono);
   padding: 5px 11px;
   color: var(--phosphor);
 }
-#controls .filters .segments button.selected,
-#tape .segments button.selected,
-#inspector .linkedTabs .segments button.selected,
-.analysisTabs .segments button.selected {
-  background: var(--fg);
-  color: var(--bg);
-  box-shadow: none;
+#tape .segments button.selected {
+  color: var(--screen);
+}
+#tape .segments button:not(.selected):hover {
+  color: var(--readout);
 }
 .bench #scroll #timeSash::before {
   background: transparent;
-}
-.bench #scroll :is(#sash, #timeSash)::after {
-  border-radius: 0;
 }
 .bench #scroll #timeSash::after {
   height: 3px;
@@ -235,7 +256,7 @@
   color: var(--dim);
 }
 .bench #content thead th {
-  border-block: 1px solid var(--stroke);
+  border-block: 1px solid var(--line);
   height: 30px;
 }
 .bench #content thead th .i {
@@ -251,19 +272,14 @@
   letter-spacing: -0.035em;
 }
 #inspector .quickActions button {
-  border: 1px solid var(--stroke);
-  border-radius: 2px;
-  background: transparent;
+  border-color: transparent;
+  background: var(--chrome);
 }
 #inspector .quickActions button:hover {
-  background: var(--wash);
+  background: var(--tint);
 }
 #inspector .quickActions button:last-child {
   color: var(--accent);
-}
-#inspector .mixBar,
-#inspector .mixBar i {
-  border-radius: 0;
 }
 #scroll #deskFoot {
   border-color: var(--stroke);

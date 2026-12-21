@@ -11,8 +11,9 @@
  <button data-act="nav" data-val="overview" class="brand" aria-label="Sillage home">
   <svg id="mark" viewBox="0 0 44 26" fill="none" stroke="currentColor" stroke-width="2.7" aria-hidden="true" > <path d="M1 17h2Q6 17 8 12L11 5M5 21Q9 21 11 16L16 4M10 22Q14 22 16 17L21 4M18 22L23 9Q25 4 29 4M23 22L28 10Q30 5 34 5M28 21L31 14Q33 9 36 9H37.5" /> <circle cx="40.5" cy="9" r="2.7" fill="var(--hot)" stroke="none" /> </svg>Sillage
  </button>
- <nav id="pages"></nav>
+ <nav id="pages" aria-label="Workspace"></nav>
  <div class="utilities">
+ <button id="siteTraffic" data-act="transportOpen" data-val="traffic" aria-haspopup="dialog" aria-label="Site traffic" title="Site traffic in Browser activity">Site traffic</button>
  <button id="bookmarks" data-act="bookmarks" title="Saved views" aria-label="Saved views"></button>
  <button class="command" data-act="cmd" title="Search everything (⌘K)" aria-label="Search everything"><span id="findIcon"></span><kbd>⌘K</kbd></button>
  <div id="preferences"></div><div id="status"></div><button id="freeze" data-act="freeze" title="Freeze view" aria-label="Freeze view"></button><button id="toggle" data-act="pause" aria-label="Pause"></button>

@@ -59,8 +59,8 @@
   color: var(--ink2);
 }
 #tmDetail {
-  background: var(--chrome);
-  border-left: 1px solid var(--stroke);
+  background: var(--wash);
+  border-left: 1px solid var(--line);
   overflow-wrap: anywhere;
   color: var(--ink2);
   line-height: 1.45;

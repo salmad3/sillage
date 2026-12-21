@@ -25,9 +25,10 @@ button.msTab {
   position: relative;
   gap: 5px 8px;
   border: 0;
-  border-bottom: 1px solid var(--stroke);
+  margin-block: 3px;
   text-align: left;
-  border-radius: 0;
+  border-radius: var(--r);
+  overflow: hidden;
   line-height: 1.35;
   font: 12px var(--tr-type);
   background: none;
@@ -48,19 +49,17 @@ button.msTab {
 .msTab i {
   position: absolute;
   right: 0;
+  border-radius: 1px;
   bottom: 0;
   height: 2px;
   background: var(--ink2);
 }
 button.msTab:hover {
-  color: var(--accent);
+  background: var(--tint);
 }
 button.msTab[aria-pressed='true'] {
-  color: var(--tr-readout);
-  background: var(--tr-selected);
-}
-.msTab[aria-pressed='true'] small {
-  color: var(--tr-etch);
+  background: var(--raised);
+  box-shadow: var(--lift);
 }
 .msTab[aria-pressed='true'] i {
   background: var(--tr-marker);

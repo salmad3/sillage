@@ -524,8 +524,7 @@ header {
   background: none;
 }
 .segments button,
-.plotCard .segments button,
-.analysisTabs .segments button {
+.plotCard .segments button {
   font-size: 13.5px;
   padding: 4px 0;
   border: 0;

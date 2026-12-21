@@ -16,15 +16,14 @@
   max-width: 95vw;
   height: min(760px, 92vh);
   max-height: 92vh;
-  border: 1px solid var(--tr-face);
-  border-radius: 3px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-panel);
   box-shadow: var(--popover);
   overflow: hidden;
   font-size: 14px;
 }
 :root[data-ink='dark'] #transportDialog {
   --tr-selected: var(--tr-edge);
-  border-color: var(--stroke);
 }
 #transportDialog::backdrop {
   background: rgba(12, 16, 14, 0.58);
@@ -40,7 +39,7 @@
   margin: 0;
 }
 .trFrame :is(button, select, input) {
-  border-radius: 2px;
+  border-radius: var(--r);
 }
 .trHead,
 .trTabs,
@@ -97,28 +96,28 @@
 }
 .trTabs {
   align-self: stretch;
-  gap: clamp(18px, 2vw, 31px);
+  gap: clamp(8px, 1.25vw, 21px);
 }
-.trTabs button[aria-pressed] {
+.trTabs button[aria-selected] {
   position: relative;
   height: 100%;
   background: transparent;
   border-radius: 0;
   border: 0;
-  padding: 0;
+  padding: 0 5px;
   font-size: 14px;
   font-weight: 465;
   color: var(--tr-etch);
 }
-.trTabs button[aria-pressed]:hover,
-.trTabs button[aria-pressed='true'] {
+.trTabs button[aria-selected]:hover,
+.trTabs button[aria-selected='true'] {
   color: var(--tr-readout);
 }
-.trTabs button[aria-pressed='true']::after {
+.trTabs button[aria-selected='true']::after {
   content: '';
   position: absolute;
   inset: auto 0 0;
-  height: 3px;
+  height: 2px;
   background: var(--tr-marker);
 }
 .trCommands {
@@ -131,13 +130,14 @@
   font-size: 13px;
   height: 31px;
   min-width: 31px;
-  border: 1px solid var(--tr-edge);
+  border: 0;
   color: var(--tr-readout);
   padding: 0 7px;
   gap: 7px;
   background: none;
 }
 #trApp {
+  background: #ffffff12;
   color-scheme: dark;
   width: 146px;
   text-overflow: ellipsis;
@@ -213,7 +213,7 @@
 #stEnd {
   border: 1px solid var(--stroke);
   height: 32px;
-  border-radius: 2px;
+  border-radius: var(--r);
   background: var(--bg);
   color: var(--fg);
   padding-block: 4px;
@@ -308,13 +308,12 @@ button.trColumns {
   font-weight: 465;
 }
 #transportDialog :is(button.trColumns, button.stRow)[aria-pressed='true'] {
-  background: var(--tr-selected);
+  background: var(--selection);
   box-shadow: inset 3px 0 var(--tr-marker);
-  color: var(--tr-readout);
-  outline-color: var(--tr-marker);
 }
-#transportDialog :is(button.trColumns, button.stRow)[aria-pressed='true'] :is(time, span, em) {
-  color: var(--tr-readout);
+#transportDialog :is(button.trColumns, button.stRow)[aria-pressed='true'] > :first-child {
+  color: var(--fg);
+  font-weight: 535;
 }
 #trRows,
 #trInspector,
@@ -340,8 +339,8 @@ button.trColumns {
   padding: 5px;
 }
 #trInspector {
-  border-left: 1px solid var(--stroke);
-  background: var(--chrome);
+  border-left: 1px solid var(--line);
+  background: var(--wash);
   padding: 22px var(--edge);
   overflow-wrap: anywhere;
   color: var(--ink2);
@@ -481,7 +480,7 @@ button.trColumns {
   background: var(--bg);
   color: var(--fg);
   border: 1px solid var(--stroke);
-  border-radius: 2px;
+  border-radius: var(--r);
   width: 78px;
   padding: 8px 6px;
   text-align: right;
@@ -493,7 +492,7 @@ button.trColumns {
   -webkit-appearance: none;
   position: relative;
   border: 1px solid var(--stroke);
-  border-radius: 2px;
+  border-radius: 12px;
   width: 53px;
   height: 24px;
   background: var(--bg);
@@ -514,7 +513,7 @@ button.trColumns {
   height: 16px;
   left: 3px;
   top: 3px;
-  border-radius: 1px;
+  border-radius: 50%;
   background: var(--dim);
 }
 #trFields .trOption input[role='switch']:checked {
@@ -559,7 +558,7 @@ button.trColumns {
 #trSave:not(:disabled),
 #trInspector button.primary {
   background: var(--tr-selected);
-  border: 1px solid var(--tr-edge);
+  border-color: var(--tr-edge);
   color: var(--tr-readout);
 }
 #trSave:not(:disabled):hover,
@@ -594,7 +593,7 @@ button.trColumns {
 .trCaseRow time {
   font-family: var(--mono);
 }
-@media (max-width: 1220px) {
+@media (max-width: 1280px) {
   .trCommands button:first-of-type {
     font-size: 0;
     gap: 0;
@@ -604,7 +603,7 @@ button.trColumns {
     gap: 17px;
   }
   .trTabs {
-    gap: 17px;
+    gap: 7px;
   }
 }
 @media (max-width: 1100px) {
@@ -619,12 +618,9 @@ button.trColumns {
     padding: 18px 16px;
   }
 }
-@media (max-width: 1000px) {
-  .trTabs button[aria-pressed] {
+@media (max-width: 1080px) {
+  .trTabs button[aria-selected] {
     font-size: 13px;
-  }
-  .trTabs {
-    gap: 12px;
   }
   .trIdentity {
     padding-block: 9px;
@@ -668,7 +664,7 @@ button.trColumns {
     grid-column: 1/-1;
     gap: 20px;
   }
-  .trTabs button[aria-pressed] {
+  .trTabs button[aria-selected] {
     padding-block: 6px 10px;
   }
 }
@@ -699,7 +695,7 @@ button.trColumns {
   .trTools {
     padding-top: 8px;
   }
-  .trTabs button[aria-pressed] {
+  .trTabs button[aria-selected] {
     font-size: 12.5px;
   }
   .trTools label {

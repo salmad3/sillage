@@ -1,46 +1,6 @@
 /* Shared workbench surfaces. The orange ink is reserved for selection and data. */
 :root {
-  --bg: #fff;
-  --fg: #171b22;
-  --dim: #5e6672;
-  --hint: #636d7b;
-  --ink2: #46505e;
-  --line: #e4e7ec;
-  --stroke: #d3d7de;
   --gutter: clamp(20px, 1.85vw, 39px);
-  --panel: var(--bg);
-  --accent: #ab461d;
-  --ae: #fbf0e8;
-  --chrome: #f7f8fa;
-  --grid: #e6eaf0;
-  --tint: #eef1f5;
-  --wash: #f4f6f8;
-  --track: #e4e8ed;
-  --live: #26805e;
-  --popover: 0 1px 4px #1620310b, 0 14px 42px #18233520;
-  --local: #437592;
-  --signal: #db6937;
-}
-:root[data-ink='dark'] {
-  --bg: #0e1218;
-  --fg: #eff3fa;
-  --ink2: #c4cbd6;
-  --dim: #aab5c2;
-  --hint: #97a4b5;
-  --line: #262e39;
-  --stroke: #384351;
-  --accent: #ffa472;
-  --ae: #30221b;
-  --wash: #181f29;
-  --faint: #1c2530;
-  --chrome: #131920;
-  --grid: #202833;
-  --tint: #202935;
-  --track: #303948;
-  --live: #5bcca2;
-  --local: #78b6d6;
-  --signal: #f7965d;
-  --popover: 0 1px 3px #0003, 0 17px 42px #0006;
 }
 body,
 button,
@@ -55,12 +15,8 @@ select,
 summary {
   -webkit-tap-highlight-color: transparent;
 }
-button,
-.command,
-.filters .segments button,
-.rvItem,
-.peerRow {
-  cursor: default;
+button {
+  cursor: pointer;
 }
 button:disabled {
   cursor: default;
@@ -86,7 +42,7 @@ select:focus-visible {
   padding: 8px 12px;
 }
 .topnav {
-  height: 53px;
+  height: 56px;
   gap: clamp(22px, 2.7vw, 58px);
   border-bottom: 1px solid var(--stroke);
 }
@@ -123,12 +79,12 @@ nav sup {
 .utilities #toggle,
 .utilities #freeze,
 .utilities #preferences button {
-  min-width: 28px;
-  height: 28px;
+  min-width: 31px;
+  height: 31px;
   border-radius: 6px;
 }
 .utilities .command {
-  height: 28px;
+  height: 31px;
   gap: 5px;
   padding: 0 7px;
   border-radius: 6px;
@@ -179,53 +135,47 @@ nav sup {
 #controls .filters > button:not(.highlight),
 #controls .filters input[type='search'] {
   background: var(--bg);
-  border-color: var(--stroke);
+  border-color: var(--line);
   height: 32px;
   border-radius: 6px;
 }
-#controls .filters button:hover:not(:disabled) {
+#controls .filters > button:hover:not(:disabled),
+#controls .filters select:hover {
   background: var(--wash);
 }
-#controls .filters .segments,
-#tape .segments,
-.linkedTabs .segments,
-.analysisTabs .segments {
+/* Use one continuous track for related choices, even inside a dark plot. */
+.filters .segments,
+.trackTools .segments,
+.analysisTabs .segments,
+.segments,
+.cfSwitch {
   gap: 2px;
   margin-inline: 0;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--chrome);
-  border: 1px solid var(--line);
+  padding: 3px;
+  border-radius: calc(var(--r) + 2px);
+  background: var(--well);
+  border: 0;
 }
-#controls .filters .segments button,
-#tape .segments button,
-.linkedTabs .segments button,
-.analysisTabs .segments button {
-  border: 1px solid transparent;
+.segments button,
+.cfSwitch button {
+  border: 0;
   color: var(--ink2);
   font-size: 13px;
   padding: 5px 10px;
   line-height: 16px;
-  border-radius: 5px;
+  border-radius: calc(var(--r) - 1px);
   min-height: 0;
+  font-weight: 465;
 }
-#controls .filters .segments button.selected,
-#tape .segments button.selected,
-.linkedTabs .segments button.selected,
-.analysisTabs .segments button.selected {
-  border-color: var(--stroke);
+.segments button.selected,
+.cfSwitch button[aria-pressed='true'] {
   color: var(--fg);
-  background: var(--bg);
-  box-shadow: 0 1px 2px #0000000a;
+  background: var(--raised);
+  box-shadow: var(--lift);
+  font-weight: 535;
 }
-#tape .segments button {
-  padding: 3px 10px;
-  font-size: 12.5px;
-}
-#controls .filters .segments button:not(.selected):hover,
-#tape .segments button:not(.selected):hover,
-.linkedTabs .segments button:not(.selected):hover,
-.analysisTabs .segments button:not(.selected):hover {
+.segments button:not(.selected):hover,
+.cfSwitch button[aria-pressed='false']:hover {
   background: var(--tint);
   color: var(--fg);
 }
@@ -406,7 +356,7 @@ nav sup {
 }
 .bench #content tr.chosen td,
 .bench #content tr.chosen:hover td {
-  background: var(--ae);
+  background: var(--selection);
 }
 .bench #content tr.acting td {
   background: var(--tint);
@@ -544,8 +494,8 @@ nav sup {
   flex-wrap: wrap;
 }
 .mixSelect button {
-  min-height: 0;
-  padding: 2px 3px;
+  min-height: 24px;
+  padding: 2px 6px;
   gap: 5px;
   font-size: 12px;
   border: 0;
@@ -664,12 +614,6 @@ nav sup {
 }
 .rvItem {
   padding: 14px 18px 14px 14px;
-}
-.rvItem.chosen {
-  background: var(--chrome);
-}
-.rvItem.chosen:has(.info) {
-  box-shadow: inset 2px 0 var(--dim);
 }
 .rvItem strong {
   font-size: 16px;
@@ -917,27 +861,6 @@ nav sup {
   font-size: 13px;
   color: var(--ink2);
   padding: 9px 4px;
-}
-.rvEHead .segments {
-  display: flex;
-  gap: 0;
-  background: var(--chrome);
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  padding: 2px;
-}
-.rvEHead .segments button {
-  padding: 4px 8px;
-  font-size: 12.5px;
-  line-height: 16px;
-  border: 1px solid transparent;
-  min-height: 0;
-}
-.rvEHead .segments button.selected {
-  background: var(--bg);
-  color: var(--fg);
-  border-color: var(--stroke);
-  border-radius: 4px;
 }
 @media (max-width: 1160px) {
   .rvTrend small {
