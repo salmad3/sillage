@@ -1,4 +1,4 @@
-"""One fictional browsing session for the two Site traffic figures."""
+"""One fictional browsing session for Site traffic figures and investigation tests."""
 from random import Random
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -7,6 +7,7 @@ import browserlink
 import engine
 from platforms import replay
 import tabtraffic
+import transport
 
 APP = "Loam Browser"
 SITE = "atlas.example"
@@ -122,6 +123,20 @@ def populate(e, now):
     return set(addresses.values()), measured
 
 
+def connection_alert(e, now):
+    # The third distinct certificate error triggers a review. The browser
+    # reported it one second before the poll that recorded the alert.
+    rows = [dict(app=APP, t=now - age, host=host + ".example", port=443, kind="site",
+                 source=host + "-origin.example", signal="ERR_CERT_DATE_INVALID")
+            for age, host in ((7, "search"), (4, "weather"), (1, "inbox"))]
+    with e.db:
+        transport.observe(e, now, rows)
+    note = e.val("SELECT id FROM notes WHERE kind='transport'")
+    detail = e.handle(dict(action="eventDetail", note=note, time=now, app=APP))
+    detail["routes"].pop("url")
+    return detail
+
+
 def reports(now):
     # The caller blocks networking and subprocesses before importing this module.
     with TemporaryDirectory() as folder, patch.object(engine, "now", lambda: now), \
@@ -139,10 +154,20 @@ def reports(now):
                  patch.object(e.browser, "status", return_value=status):
                 query = dict(action="siteTraffic", span=420)
                 source = e.handle(query)
+                # Resolve the latest poll, the graph peak and a linked sample
+                # before Precision started, all from the same revision.
+                peak = max(source["timeline"]["points"], key=lambda p: (p["rx"] + p["tx"]) / p["elapsed"])
+                request = dict(action="spikeDetail", revision=source["revision"])
+                current = e.handle(dict(request, t=peak["t"]))
+                prior = min(p["t"] for p in current["comparison"]["peaks"])
+                earlier = e.handle(dict(request, t=prior))
+                assert earlier["measured"]["state"] == "empty"
+                spikes = {peak["t"]: current, prior: earlier, now: e.handle(dict(request, t=now))}
                 query.update(group="measured", sort="rx")
                 measured = e.handle(query)
                 tab = measured["details"][0]
                 selected = e.handle(dict(query, select=measured["selected"]["key"], tabKey=tab["key"]))
+                alert = connection_alert(e, now)
 
             assert source["selected"]["name"] == measured["selected"]["name"] == SITE
             assert all(row["app"] == APP for row in measured["details"])
@@ -162,6 +187,6 @@ def reports(now):
             assert measured["selected"]["rx"] == sum(r["rx"] for r in measured["details"])
             assert tab["rx"] == sum(h["rx"] for h in selected["hosts"])
             assert tab["matches"] == sum(h["matches"] for h in selected["hosts"])
-            return dict(source=source, measured=measured, selected=selected)
+            return dict(source=source, measured=measured, selected=selected, spikes=spikes, alert=alert)
         finally:
             e.stop()
