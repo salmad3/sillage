@@ -919,6 +919,15 @@ class Engine:
         finally:
             self.identity_slots.release()
 
+    def _pause(self):
+        # Invalidate an in-flight sample before touching storage. An error
+        # pruning or flushing history must never leave the collector running.
+        self.live = False
+        self.epoch += 1
+        self.collector = None
+        self.active.set()
+        self.browser.stop()
+
     def handle(self, q):
         action = q["action"]
         if action == "identity":
@@ -933,8 +942,11 @@ class Engine:
             )
         with self.lock:
             t = now()
-            if t - self.last_prune >= 60 or (
-                self.current is not None and self.current["ts"] < t - self.retention
+            if action in ("pause", "clear"):
+                self._pause()
+            if action != "clear" and (
+                t - self.last_prune >= 60
+                or (self.current is not None and self.current["ts"] < t - self.retention)
             ):
                 self.clean(t)
             if action == "siteTraffic":
@@ -979,12 +991,10 @@ class Engine:
                     )
                 return True
             if action == "pause":
-                self.browser.stop()
-                self.flush()
-                self.epoch += 1
-                self.live = False
-                self.collector = None
-                self.active.set()
+                try:
+                    self.flush()
+                except (sqlite3.Error, OSError):
+                    self.error = "Monitoring paused. Sillage could not save the latest session totals."
             elif action == "resume" and not self.live:
                 self.epoch += 1
                 self.start = now()
@@ -996,11 +1006,6 @@ class Engine:
                 self.browser.start()
                 self.active.set()
             elif action == "clear":
-                self.browser.stop()
-                self.epoch += 1
-                self.live = False
-                self.collector = None
-                self.active.set()
                 self.reset()
                 self.error = ""
                 self.start = now()
@@ -1084,13 +1089,10 @@ class Engine:
         self.done.set()
         self.active.set()
         with self.lock:
-            self.browser.stop()
-            self.live = False
-            self.epoch += 1
+            self._pause()
             try:
                 self.flush()
             finally:
-                self.collector = None
                 self.reset()
                 self.db.close()
 

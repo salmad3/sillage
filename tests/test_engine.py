@@ -517,6 +517,39 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.history()["total"], 0)
         self.assertEqual(self.history("processes")["total"], 0)
 
+    def test_pause_stops_collection_before_fallible_history_work(self):
+        self.put(0)
+        self.e.collector = object()
+        epoch = self.e.epoch
+        self.e.last_prune = CLOCK - 60
+        self.e.browser.requests.append({"t": CLOCK})
+        with patch.object(self.e, "clean", side_effect=sqlite3.OperationalError("busy")):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.act("pause")
+        self.assertFalse(self.e.live)
+        self.assertIsNone(self.e.collector)
+        self.assertGreater(self.e.epoch, epoch)
+        self.assertFalse(self.e.browser.requests)
+        self.assertFalse(self.act("snapshot")["live"])
+
+    def test_pause_reports_flush_failure_and_resume_starts_fresh(self):
+        self.put(0)
+        self.put(3)
+        with patch.object(self.e, "write_flows", side_effect=sqlite3.OperationalError("busy")):
+            paused = self.act("pause")
+        self.assertFalse(paused["live"])
+        self.assertIn("could not save", paused["error"])
+        self.assertTrue(self.act("resume")["live"])
+        self.assertFalse(self.e.error)
+        self.assertEqual(self.put(6)["up"], 0)
+
+    def test_clear_does_not_depend_on_scheduled_pruning(self):
+        self.put(0)
+        self.e.last_prune = CLOCK - 60
+        with patch.object(self.e, "clean", side_effect=sqlite3.OperationalError("busy")):
+            self.assertFalse(self.act("clear")["live"])
+        self.assertEqual(self.e.val("SELECT count(*) FROM readings"), 0)
+
     def test_resume_resets_rates_and_clear_drops_collector(self):
         class FakeCollector:
             pass
