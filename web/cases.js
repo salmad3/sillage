@@ -79,7 +79,9 @@ async function loadCase(c) {
   const n = c.note;
   try {
     const d = await request('eventDetail', { note: n.id, time: n.t, app: n.app });
-    if (!caseSame(n, d.note)) throw Error('Event changed. Refresh Review.');
+    if (!caseSame(n, d.note) || (d.findings && (d.schema !== 'sillage.investigation/v1' ||
+       d.kind !== 'alert' || d.anchor.note !== n.id || d.anchor.app !== n.app || d.anchor.t !== n.t)))
+      throw Error('Event changed. Refresh Review.');
     c.detail = d;
     c.note = d.note;
   } catch (e) {
@@ -262,7 +264,8 @@ function caseBrief(d) {
       ? `<div class="cfLine"><strong>Traffic owner</strong><span>${active.length === 1 ? esc(active[0].name) + ' · PID ' + active[0].pid : N(active.length) + ' processes with transfers'}${d.truncated ? ' shown' : ''}</span>${owner?.present && !ident ? caseButton('caseVerify', 'Verify signature', d.processes.indexOf(owner)) : caseButton('caseTab', 'Processes', 'processes')}</div>${caseSignature(ident)}`
       : '';
   return `<div class="cfFinding ${a.level}">
-      <h2>${icon(a.level === 'urgent' ? 'triangle-alert' : a.level === 'info' ? 'info' : 'flag')}${esc(a.title)}</h2>
+      <div class="ivTitle"><h2>${icon(a.level === 'urgent' ? 'triangle-alert' : a.level === 'info' ? 'info' : 'flag')}${esc(a.title)}</h2>
+        ${d.findings?.length ? caseButton('caseExplain', 'Investigate', '', 'Inspect the evidence behind this alert') : ''}</div>
       <div class="cfAdvice"><p>${esc(a.reason)}</p><p>${esc(a.action)}</p></div>
     </div>
     <div class="cfRule"><time>${ts(n.t)}</time><span><strong>${esc(n.title)}</strong> · ${esc(n.body)}</span></div>
@@ -502,6 +505,9 @@ async function caseAction(a, v, b) {
   }
   if (!c) return;
   switch (a) {
+    case 'caseExplain':
+      if (c.detail && caseSame(c.note, c.detail.note)) ivAlert(c.detail, b);
+      return;
     case 'caseNearby':
     case 'casePick': {
       const n = c.group?.notes.find((x) => x.id === +v);

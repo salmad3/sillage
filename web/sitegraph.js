@@ -18,6 +18,7 @@ function sgMount(graph) {
       <div class="sgControls">
         <button id="stPeak" data-peak="total" title="Inspect peak combined download and upload rate">${icon('chart-no-axes-combined')}Peak<span id="sgMaximum"></span></button>
         <button id="stLatest" title="Follow the latest sample">Latest</button>
+        <button id="sgInvestigate" aria-haspopup="dialog" aria-label="Investigate sample">${icon('scan-search')}<span>Investigate</span></button>
       </div>
     </div>
     <div class="sgBody">
@@ -77,7 +78,7 @@ function sgStamp(g, p) {
 
 // Split paths at gaps in coverage. Stripes also distinguish missing polls
 // from periods with no new connections in the bar chart.
-function sgScales(g) {
+function sgDrawing(g) {
   const { points, span, step } = g;
   const px = (p) => +(g.at(p) * 1000).toFixed(2);
   const groups = [];
@@ -123,7 +124,12 @@ function sgScales(g) {
   const stripes = gaps
     .map(([a, b]) => `<i style="left:${g.x(a) * 100}%;right:${(1 - g.x(b)) * 100}%"></i>`)
     .join('');
-  el('sgDrawing').innerHTML = stripes + `<svg viewBox="0 0 1000 120" preserveAspectRatio="none">${svg}</svg>`;
+  return stripes + `<svg viewBox="0 0 1000 120" preserveAspectRatio="none">${svg}</svg>`;
+}
+
+function sgScales(g) {
+  const { span, step } = g;
+  el('sgDrawing').innerHTML = sgDrawing(g);
   el('sgAxis').innerHTML = [0, 1, 2, 3, 4]
     .map((i) => {
       const t = Math.round(g.start + (span * i) / 4);
@@ -197,6 +203,8 @@ function sgRead(g, preview) {
   const stamp = sgStamp(g, p);
   graph.dataset.time = p.t;
   graph.dataset.pinned = !!g.pin;
+  el('sgInvestigate').title =
+    'Investigate ' + (g.pin ? 'pinned' : 'latest') + ' sample · ' + sgStamp(g, g.pin || g.points.at(-1));
   el('stLatest').setAttribute('aria-pressed', follow);
   el('stPeak').setAttribute('aria-pressed', g.pin === g.peaks.total);
   const stale = follow && g.end - p.t > Math.max(7, g.step * 2);
@@ -225,6 +233,8 @@ function sgRender(st) {
     return;
   }
   if (!graph.firstElementChild) sgMount(graph);
+  el('sgInvestigate').hidden = !d.revision;
+  el('sgInvestigate').disabled = false;
   const g = sgModel(d, st.graph);
   st.graph = g;
   el('sgSite').textContent = el('sgSite').title = d.selected.name;
@@ -265,7 +275,13 @@ transportDialog.addEventListener('click', (e) => {
   if (!g || !e.target.closest('#stGraph')) return;
   const b = e.target.closest('button');
   if (b?.dataset.peak) g.pin = g.peaks[b.dataset.peak];
-  else if (b?.id === 'stLatest') g.pin = null;
+  else if (b?.id === 'sgInvestigate') {
+    if (transportState.timer || el('trBody').getAttribute('aria-busy') === 'true') return;
+    g.pin ??= g.points.at(-1);
+    sgRead(g);
+    ivSpike(transportState, g.pin.t, b);
+    return;
+  } else if (b?.id === 'stLatest') g.pin = null;
   else if (b?.id === 'sgLast') g.pin = g.points.find((p) => p.t === +b.dataset.time);
   else if (e.target.closest('#stPlot')) g.pin = sgPoint(g, e.clientX);
   else return;

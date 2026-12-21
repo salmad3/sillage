@@ -26,7 +26,7 @@ sealed class Workbench : Form
     static readonly HashSet<string> Actions = new HashSet<string> {
         "snapshot", "pause", "resume", "clear", "retention", "history", "identity",
         "preferences", "rules", "triage", "review", "ackGroup", "investigate", "eventDetail",
-        "siteTraffic", "tabTraffic", "transportReport", "transportOptions", "braveLink", "demoTrace", "pickTrace"
+        "siteTraffic", "spikeDetail", "tabTraffic", "transportReport", "transportOptions", "braveLink", "demoTrace", "pickTrace"
     };
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, AllowExternalDrop = false };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 16 * MiB, RecursionLimit = 16 };
@@ -431,6 +431,11 @@ sealed class Workbench : Form
         await until(() => !!document.querySelector('.msOverview'));
         step++;
         await request('tabTraffic');
+        // A stale graph must reach the engine, which rejects it without
+        // selecting another site or disclosing any of the runner's data.
+        const expired = await request('spikeDetail', {revision:'expired', t:1})
+            .then(() => false, error => error.message.includes('graph has expired'));
+        if (!expired) throw Error();
         go('lab');
         await until(() => el('scroll').querySelector('[data-act=sample]:enabled'));
         step++;

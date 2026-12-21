@@ -16,8 +16,12 @@ const d = cases[spread.id],
   name = 'Brave Browser';
 group.notes = [{ ...extra, kind: 'ram', t: spread.t - 90, title: 'High resident memory', app: name }, spread];
 group.first = group.notes[0].t;
-cases[extra.id] = { ...ram, note: group.notes[0] };
-group.app = spread.app = d.note.app = name;
+cases[extra.id] = {
+  ...ram,
+  note: group.notes[0],
+  anchor: { note: extra.id, app: name, t: group.notes[0].t },
+};
+group.app = spread.app = d.note.app = d.anchor.app = name;
 group.kinds = ['ram', 'spread'];
 group.level = 'review';
 fixture.triage.counts.urgent--;

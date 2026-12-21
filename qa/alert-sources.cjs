@@ -25,6 +25,7 @@ detail.note = {
   title: 'Certificate errors on several hosts',
   body: 'Synthetic browser report.',
 };
+detail.anchor.app = detail.note.app;
 detail.browser = {
   enabled: true,
   matches: [

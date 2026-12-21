@@ -103,6 +103,7 @@ window.__siteTrafficTick = (id) => {
   const c = transportState;
   if (c?.tab !== 'traffic' || !c.liveTicket || id !== c.liveTicket) return;
   c.liveTicket = 0;
+  if (ivSession?.transport === c) return;
   if (stInteracting()) return stSchedule(c, 500);
   siteTrafficFetch(c, 'live');
 };
@@ -120,17 +121,20 @@ async function siteTrafficFetch(c, move = 'refresh') {
   const body = el('trBody');
   if (!live) {
     el('trRefresh').disabled = true;
+    if (el('sgInvestigate')) el('sgInvestigate').disabled = true;
     body.setAttribute('aria-busy', 'true');
   }
   const advance = live || move === 'refresh' || move === 'range';
   const range = !advance && prev ? { start: prev.start, end: prev.end } : st.range;
   const query = { ...range, ...st.query, browser: c.browser };
+  if (prev?.revision) query.displayed = prev.revision;
   // A default first row follows live samples, but only a deliberate selection
   // takes precedence over the leader when the user chooses a new sort.
   if (advance && st.inspected) query.select ??= st.inspected.key;
   try {
     const d = await request('siteTraffic', query);
     if (!stCurrent(c, id)) return;
+    if (live && ivSession?.transport === c) return;
     if (live && (st.paused || st.draft || stInteracting())) {
       return stSchedule(c, 500);
     }
@@ -655,6 +659,7 @@ transportDialog.addEventListener('input', (e) => {
   const st = c.traffic;
   if (e.target.id === 'stSearch') {
     st.query.search = e.target.value;
+    if (el('sgInvestigate')) el('sgInvestigate').disabled = true;
     ++c.serial;
     clearTimeout(c.timer);
     c.liveTicket = 0;

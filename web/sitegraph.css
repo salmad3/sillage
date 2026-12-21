@@ -39,6 +39,12 @@
 .sgOpen #stSummary .stNote {
   padding-bottom: 7px;
 }
+#stGraph,
+.ivTrace {
+  --sg-rx: #8ccabd;
+  --sg-tx: #ffc383;
+  --sg-new: #d7dfd2;
+}
 #stGraph {
   color: var(--tr-readout);
   background: var(--tr-face);
@@ -47,9 +53,6 @@
   --sg-height: clamp(96px, 14vh, 126px);
   --sg-cap: 37px;
   --sg-foot: 22px;
-  --sg-rx: #8ccabd;
-  --sg-tx: #ffc383;
-  --sg-new: #d7dfd2;
 }
 .sgTrace,
 .sgAside,
@@ -126,7 +129,7 @@
   font: 11px var(--tr-type);
   color: var(--tr-readout);
 }
-#sgDrawing i {
+:is(#sgDrawing, .ivTrace) i {
   position: absolute;
   inset-block: 0;
   background: repeating-linear-gradient(-55deg, #ffffff0e 0 1px, transparent 1px 5px);
@@ -213,23 +216,23 @@
 #stPlot * {
   pointer-events: none;
 }
-#sgDrawing,
-#sgDrawing svg {
+:is(#sgDrawing, .ivTrace),
+:is(#sgDrawing, .ivTrace) svg {
   width: 100%;
   height: 100%;
   display: block;
 }
-#sgDrawing :is(path, polyline) {
+:is(#sgDrawing, .ivTrace) :is(path, polyline) {
   stroke: var(--series);
   stroke-width: 1.5;
   stroke-linejoin: round;
   fill: none;
 }
-#sgDrawing polygon {
+:is(#sgDrawing, .ivTrace) polygon {
   fill: var(--series);
   fill-opacity: 0.15;
 }
-#sgDrawing rect {
+:is(#sgDrawing, .ivTrace) rect {
   fill: var(--series);
 }
 #sgCursor {

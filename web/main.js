@@ -1037,6 +1037,7 @@ function render() {
   getIcons();
 }
 function go(next, sub = 'all', app = '', query = '') {
+  ivClose();
   closeTransport();
   closeCase();
   releaseMenu();
@@ -1096,6 +1097,7 @@ async function refresh(action = 'snapshot', params = {}) {
   try {
     const data = await request(action, { span, ...params });
     if (seq !== latest) return;
+    ivValidate(action, data);
     if (read && (rowHeld || actionMenu || frozen || brushing || columnsBusy || splitBusy || studioScrub)) {
       held = data;
       return;
@@ -1380,7 +1382,7 @@ el('shade').onclick = () => {
   render();
 };
 document.addEventListener('keydown', (e) => {
-  if (caseDialog.open || transportDialog.open) return;
+  if (caseDialog.open || transportDialog.open || ivDialog.open) return;
   if (paletteKeys(e) || reviewKeys(e)) return;
   if (e.key === 'Escape' && inspect) {
     closeDrawer();

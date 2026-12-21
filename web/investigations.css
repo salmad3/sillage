@@ -1,0 +1,299 @@
+/* Keep the selected finding and its source in view at the same time. */
+.ivTitle {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+.ivTitle button {
+  margin-bottom: 8px;
+}
+#stGraph #sgInvestigate {
+  color: var(--tr-readout);
+  border-color: var(--cal);
+}
+#stGraph #sgInvestigate svg.i {
+  display: block;
+}
+@media (max-width: 1100px) {
+  #stGraph #sgInvestigate span {
+    display: none;
+  }
+}
+#ivDialog {
+  --gutter: clamp(16px, 2vw, 26px);
+  width: min(1080px, 94vw);
+  max-width: none;
+  max-height: 92dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-panel);
+  box-shadow: 0 15px 65px #0004;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    430 14px/1.45 Instrument,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+#ivDialog::backdrop {
+  background: rgb(17 21 18 / 48%);
+}
+#ivDialog :is(h1, h2, h3, p) {
+  margin: 0;
+}
+#ivDialog :is(strong, h1, h2, h3) {
+  font-weight: 535;
+}
+#ivDialog :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.ivShell {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  height: min(670px, 88dvh);
+}
+.ivStatus,
+.ivHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px var(--gutter);
+  gap: 14px;
+}
+.ivHead > div {
+  min-width: 0;
+  flex: 1;
+}
+.ivKicker {
+  font: 11px/1.4 var(--mono);
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+}
+#ivHeading {
+  font-size: 25px;
+  line-height: 1.24;
+  letter-spacing: -0.033em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ivDialog .ivStatus #ivHeading {
+  font-size: 16px;
+  white-space: normal;
+}
+.ivHead p {
+  color: var(--dim);
+}
+#ivClose svg.i {
+  width: 18px;
+  height: 18px;
+}
+.ivStrip {
+  display: grid;
+  grid-template-columns: minmax(160px, 2fr) repeat(4, auto);
+  align-items: center;
+  background: var(--screen);
+  color: var(--phosphor);
+  font-size: 13px;
+  column-gap: clamp(16px, 3.2vw, 52px);
+  padding: 13px var(--gutter);
+}
+.ivStrip.withTrace {
+  grid-template-columns: auto minmax(65px, 1fr) repeat(4, auto);
+  column-gap: clamp(12px, 2.5vw, 34px);
+}
+.ivStrip .ivTrace {
+  height: 58px;
+  position: relative;
+  overflow: hidden;
+}
+.ivTrace b {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--hot);
+  transform: translateX(-1px);
+}
+.ivStrip span {
+  white-space: nowrap;
+}
+.ivStrip strong {
+  display: block;
+  color: var(--readout);
+  font: 16px/1.4 var(--mono);
+  letter-spacing: -0.04em;
+}
+.ivBody {
+  grid-template-rows: minmax(0, 1fr);
+  display: grid;
+  grid-template-columns: 38% minmax(0, 1fr);
+}
+#ivFindings {
+  overflow: auto;
+  border-right: 1px solid var(--line);
+}
+#ivFindings button {
+  transition: none;
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  padding: 16px var(--gutter);
+  text-align: left;
+  font:
+    430 14px/1.45 Instrument,
+    sans-serif;
+  color: var(--dim);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  white-space: normal;
+  gap: 14px;
+}
+#ivFindings button strong {
+  display: block;
+  color: var(--fg);
+  margin-bottom: 4px;
+  letter-spacing: -0.02em;
+  font-size: 16px;
+}
+#ivFindings button[aria-pressed='true'] {
+  background: var(--selection);
+  box-shadow: inset 3px 0 var(--accent);
+  color: var(--ink2);
+}
+#ivFindings button[aria-pressed='true'] svg {
+  color: var(--accent);
+}
+#ivDialog h2 {
+  font-size: 19px;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+#ivDialog #ivFindings h2 {
+  padding: 18px var(--gutter) 6px;
+}
+#ivDialog #ivFindings p {
+  padding: 0 var(--gutter) 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--dim);
+}
+#ivDialog #ivFindings .ivAdvice {
+  padding-top: 14px;
+  border: none;
+}
+#ivEvidence {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 18px var(--gutter) 14px;
+  gap: 12px;
+}
+#ivScroll {
+  overflow: auto;
+  scroll-padding-top: 40px;
+}
+#ivDialog #ivScroll h3 {
+  font-size: 16px;
+  margin: 19px 0 10px;
+}
+#ivEvidence table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+#ivEvidence :is(td, th) {
+  text-align: right;
+  font-size: 13.5px;
+  padding: 10px 8px;
+  white-space: normal;
+  line-height: 1.4;
+  vertical-align: top;
+}
+#ivEvidence th {
+  position: sticky;
+  top: 0;
+  background: var(--wash);
+  font-size: 12.5px;
+  z-index: 1;
+  color: var(--dim);
+}
+#ivEvidence :is(td, th):first-child {
+  text-align: left;
+  width: 38%;
+}
+#ivEvidence tr[aria-current='true'] {
+  background: var(--selection);
+}
+#ivEvidence td small {
+  display: block;
+  color: var(--dim);
+  font-size: 12.5px;
+}
+#ivEvidence td button {
+  padding: 0 2px;
+  color: var(--accent);
+  white-space: normal;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#ivEvidence
+  h2:is([data-iv-view='comparison'], [data-iv-view='requests'], [data-iv-view='transport'])
+  + div
+  :is(td, th):first-child {
+  width: 26%;
+}
+#ivEvidence p,
+#ivNote {
+  color: var(--dim);
+  font-size: 13px;
+}
+#ivNote {
+  border-top: 1px solid var(--line);
+  padding: 10px var(--gutter);
+}
+@media (max-height: 720px), (max-width: 930px) {
+  .ivHead,
+  .ivStrip {
+    padding-block: 10px;
+  }
+  #ivHeading {
+    font-size: 21px;
+  }
+  .ivStrip strong {
+    font-size: 14px;
+  }
+  .ivStrip .ivTrace {
+    height: 44px;
+  }
+  #ivFindings button {
+    padding-block: 12px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  #ivFindings button strong {
+    font-size: 14px;
+  }
+  #ivEvidence :is(td, th) {
+    font-size: 12.5px;
+    padding: 8px 5px;
+  }
+  #ivEvidence td button {
+    font-size: 12px;
+  }
+  #ivEvidence p,
+  #ivNote {
+    font-size: 12px;
+  }
+  #ivEvidence {
+    padding-block: 14px;
+  }
+}
