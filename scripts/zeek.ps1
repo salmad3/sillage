@@ -18,6 +18,29 @@ function Get-VerifiedSource([string] $Url, [string] $File, [string] $Digest) {
     }
 }
 
+function Expand-ZeekSource([string] $Source) {
+    # Windows tar can create file symlinks for directory targets. Recreate
+    # Spicy's five include aliases as junctions in this fresh source tree.
+    $includes = @{
+        '3rdparty/justrx/include/justrx' = '3rdparty/justrx/src/jrx.h'
+        'hilti/runtime/include/hilti/rt' = 'hilti/runtime/include/any.h'
+        'hilti/toolchain/include/hilti' = 'hilti/toolchain/include/hilti.h'
+        'spicy/runtime/include/spicy/rt' = 'spicy/runtime/include/base64.h'
+        'spicy/toolchain/include/spicy' = 'spicy/toolchain/include/spicy.h'
+    }
+    $exclude = @($includes.Keys | ForEach-Object { "--exclude=zeek-9.0.2/auxil/spicy/$_" })
+    tar.exe -xzf zeek.tgz -C $Source --strip-components=1 @exclude
+    foreach ($name in $includes.Keys) {
+        $alias = Join-Path "$Source/auxil/spicy" $name
+        $header = Join-Path "$Source/auxil/spicy" $includes[$name]
+        $target = Split-Path -Parent $header
+        New-Item -ItemType Junction -Path $alias -Target $target | Out-Null
+        if (!(Test-Path -LiteralPath (Join-Path $alias (Split-Path -Leaf $header)) -PathType Leaf)) {
+            throw "Missing Spicy header under $name"
+        }
+    }
+}
+
 function Copy-ZeekScripts([string] $Root, [string] $Destination) {
     # CMake links built-in plugins into build/scripts. Materialize just the
     # script data so nothing in the package points back to the build host.
@@ -83,7 +106,7 @@ try {
     Get-VerifiedSource 'https://github.com/lexxmark/winflexbison/releases/download/v2.5.26/win_flex_bison-2.5.26.zip' 'flex.zip' 'd6b348e63ef2a1101298ace92f70db4ce917af9ac85afd4e822bea9aa7f9e18a'
     Expand-Archive -LiteralPath flex.zip -DestinationPath flex
     $source = (New-Item -ItemType Directory -Path 'z').FullName
-    tar.exe -xzf zeek.tgz -C z --strip-components=1
+    Expand-ZeekSource $source
 
     # The release includes its vcpkg ports and manifest. Pin the executable
     # named in its bootstrap metadata instead of using the runner's vcpkg.
