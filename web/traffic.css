@@ -655,3 +655,34 @@ button.stPeer :nth-child(2) {
     min-height: 545px;
   }
 }
+
+.stReasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+.stReasons span {
+  margin: 0;
+  color: var(--ink2);
+  cursor: help;
+}
+.stReasons b {
+  margin-left: 4px;
+  font: 12px var(--tr-type);
+}
+.stContext {
+  overflow-wrap: anywhere;
+  margin-top: 3px;
+  color: var(--ink2);
+}
+.trFrame p.stContext {
+  margin-block: 6px;
+}
+@media (min-width: 1026px) and (max-width: 1150px) {
+  .stTools .segments button {
+    padding-inline: 7px;
+  }
+  .stDates input {
+    width: 139px;
+  }
+}

@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
 
-[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.12.0 and Site Inspector 1.5.1.
+[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.13.0 and Site Inspector 1.5.1.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -155,7 +155,7 @@ Precision is a separate build for Chromium 125 or later with [debugger support](
 
 **What the reading means.** The popup counts encoded bytes Chromium reports for completed public responses in the main tab target. It skips cache hits, service worker responses, failed loads and earlier hops in a redirect. Separate frame targets, workers, streaming connections and requests already underway at Start can be missing. A session without a qualifying response has no saved row. The dashboard shows responses delivered to Sillage, so a gap in delivery can leave its count lower.
 
-**What stays shared.** Uploads, TLS handshakes, retransmissions and connection overhead have no per-tab allocation. The **Site traffic** estimate still covers the browser. Adding it to the **Tabs** reading would count some traffic twice. The two views can also cover different intervals.
+**What stays shared.** Uploads, TLS handshakes, retransmissions and connection overhead have no per-tab allocation. The socket estimates in **Sources** and **Destinations** still cover the browser. Adding them to measured downloads would count some traffic twice.
 
 **What stays on this Mac.** The extension keeps a random profile label in local extension storage and makes a fresh tab label on every Start. Removing the extension resets that profile label. Sillage stores random identifiers for the profile, session and response along with the browser, time, site and destination hostnames, protocol and byte count. The labels can link sessions in a profile without recording its name, email address or browser tab number. The debugger can deliver URLs and headers while attached. Precision discards these details and never requests response bodies. Private windows are excluded.
 
@@ -171,6 +171,12 @@ Site traffic opens on the last seven minutes. The time under **Browser activity*
 2. Select a site to follow it, even if it moves to another page. If the site goes quiet and its last match drops out of the window, its name stays in the inspector. The figures return with the next match. You can also widen the period to see earlier activity.
 3. Select a name in the right pane to follow the other end of a request. Use **Back** to return. Search filters the list without changing the totals above it. **Find checks in retained history** looks for errors and protocol changes across the entire history.
 4. Use **Pause live updates** beside Refresh to hold the view while monitoring continues. **Resume live updates** catches up. For a fixed interval, choose **Custom**, enter both local times to the second and click **Apply**. Both endpoints are included. Choose a rolling period to follow traffic again.
+
+### Compare downloads across tabs
+
+Choose **Measured** after [starting Precision](#measure-one-tab) in the tabs you want to compare. Select a site to see its tab sessions, then select a session to narrow the destination list. **All tabs** restores the site's full list. The browser and profile appear below each tab label. The selection follows the session as its rank changes.
+
+Measured groups completed responses by the hostname in the tab's address bar. In **Sources**, an embedded frame can appear as the initiator instead. The two views answer different questions. A download can appear in Measured even when the Mac missed the connection between polls. A recording starts when you choose **Start measuring**. Earlier socket history cannot identify individual tabs.
 
 ### Inspect a spike
 
@@ -190,8 +196,8 @@ The seven-minute view shows individual polls. Longer views group them into time 
 
 The top bar separates the browser’s sampled public traffic by how confidently Sillage can assign it to a site.
 
-- **Matched estimate** requires exactly one active socket for that browser, public IP, port and poll. Only polls with a browser match contribute. For source rankings the session must have one known initiator throughout its matches in the selected period. Destination rankings require a single destination instead. The right pane requires both. Its subtotals can be lower.
-- **Shared / unclear** holds matching polls with parallel sockets or conflicting assignments. Missing initiators stay here in Sources. A row can have matches with no attributable bytes. A zero estimate does not imply zero traffic.
+- **Matched estimate** requires one active socket for that browser, public IP, port and poll. The session must have one consistent source throughout the selected period. A direct visit can appear beside a request the page makes to its own hostname. Sillage treats them as compatible only when that exact hostname appears on both sides of a request in the same poll at the same endpoint. The visit still appears under **Page navigation**. Destination rankings require a consistent destination instead. The right pane requires both ends to agree, so its subtotals can be lower.
+- Select **Shared / unclear** to see how much traffic each reason explains. Parallel sockets take precedence. For a single active socket, Sillage distinguishes missing sources, uncorroborated visits, competing names in one poll and conflicts elsewhere in the session. When only one name appears consistently alongside parallel sockets, the inspector shows how many bytes moved at the same time. Those bytes stay outside the site's estimate and graph. A zero estimate can still mean a busy page.
 - **Unmatched** includes the rest of the browser’s sampled public traffic, including activity before the companion was enabled and transfers between browser observations. The same connection can contribute different polls to different categories. The byte totals add up. Connection counts across categories can overlap.
 
 These measurements can miss short-lived traffic or combine activity from several tabs. They exclude periods without valid socket data. No transfer is assigned solely because an IP belongs to an organization. The tool cannot recover request contents, determine what information a site sent or prove a specific extension caused a request.

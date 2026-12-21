@@ -66,6 +66,7 @@ class SiteTrafficTests(unittest.TestCase):
         json.dumps(r, allow_nan=False)
         s = r["summary"]
         for key in ("traffic", "rx", "tx"):
+            self.assertEqual(s["shared"][key], sum(m[key] for m in s["reasons"].values()))
             self.assertEqual(
                 s["public"][key],
                 sum(s[k][key] for k in ("assigned", "shared", "unmatched")),
@@ -346,6 +347,67 @@ class SiteTrafficTests(unittest.TestCase):
         dest = self.report(group="destination")
         self.metric(dest["summary"]["assigned"], 1, 300, 23)
         self.metric(dest["summary"]["shared"], 1, 500, 41)
+
+    def test_direct_visit_corroborated_by_exact_self_request_preserves_session(self):
+        for tick in (-6, -3, 0):
+            self.delta(tick, "same", 100, 9)
+            self.event(tick, host=SITE)
+        # The visit has no recorded initiator. Keep that fact in both views.
+        self.event(-3, "", SITE, kind="navigation", age=1)
+        r = self.report(select="site:" + SITE, span=420)
+        self.metric(r["selected"], 1, 300, 27)
+        self.metric(r["details"][0], 1, 300, 27)
+        self.assertEqual(r["selected"]["matches"], 3)
+        self.assertEqual([p["rx"] for p in r["timeline"]["points"]], [100] * 3)
+        reverse = self.report(group="destination")
+        self.assertEqual(reverse["details"], r["rows"])
+        navigation = self.report(select="navigation:")
+        self.metric(navigation["selected"], 0, 0, 0)
+        self.assertEqual(navigation["selected"]["matches"], 1)
+        self.assertEqual(r["summary"]["matches"], 4)
+        self.assertFalse(r["summary"]["reasons"])
+        self.event(0, "other.example", SITE)
+        self.metric(self.report()["summary"]["shared"], 1, 300, 27)
+
+    def test_direct_visit_needs_same_browser_poll_endpoint_and_self_request(self):
+        self.delta(-6, "cross", 10, 1)
+        self.event(-6, "", SITE, kind="navigation")
+        self.event(-6, SITE, HOST)
+        self.delta(-3, "mismatch", 20, 2)
+        self.event(-3, "", "www." + SITE, kind="navigation")
+        self.event(-3, SITE, SITE)
+        self.delta(0, "opaque", 30, 3)
+        self.event(0, "", SITE, kind="navigation")
+        self.event(0, SITE, SITE)
+        self.event(0, "", SITE, kind="unknown")
+        self.delta(-9, "visit", 40, 4)
+        self.event(-9, "", SITE, kind="navigation")
+        self.event(-9, SITE, SITE, app=CHROME)
+        self.event(-9, SITE, SITE, port=80)
+        self.delta(-12, "visit", 50, 5)
+        self.event(-12, SITE, SITE)
+        result = self.report(search="studio")
+        self.metric(result["summary"]["assigned"], 0, 0, 0)
+        reasons = {k: v["traffic"] for k, v in result["summary"]["reasons"].items()}
+        self.assertEqual(reasons, dict(conflict=33, unknown=33, navigation=44, reused=55))
+
+    def test_parallel_visits_give_context_but_never_enter_estimate_or_graph(self):
+        self.delta(-3, "main", 1000, 1)
+        self.delta(-3, "other", 20, 2)
+        self.event(-3, "", SITE, kind="navigation")
+        self.event(-3, SITE, SITE)
+        self.delta(0, "main", 500, 3)
+        self.event(0, SITE, SITE)
+        r = self.report(span=420)
+        self.metric(r["selected"], 1, 500, 3)
+        self.assertEqual(r["selected"]["parallel"], 1023)
+        self.assertEqual(r["summary"]["parallelLeader"], dict(name=SITE, traffic=1023))
+        self.assertEqual([p["rx"] for p in r["timeline"]["points"]], [0, 500])
+        self.metric(r["summary"]["reasons"]["parallel"], 2, 1020, 3)
+        self.delta(-6, "other", 5, 1)
+        self.event(-6, "another.example", SITE)
+        self.assertIsNone(self.report(search=SITE)["summary"]["parallelLeader"])
+        self.assertEqual(self.report(group="destination")["selected"]["parallel"], 1023)
 
     def test_navigation_and_unknown_do_not_become_reported_sites(self):
         for i, (kind, source) in enumerate(

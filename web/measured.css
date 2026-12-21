@@ -1,0 +1,92 @@
+/* The ranking is per top-level site. The inspector narrows that site's
+   completed responses to one session without changing the totals above. */
+.msView .stGrid {
+  grid-template-columns: minmax(130px, 1fr) 106px 104px 60px 60px 80px;
+  min-width: 0;
+}
+.msView .stItem h2 {
+  color: var(--fg);
+}
+.msView .stItem .stCaption {
+  margin-top: 18px;
+  min-height: 32px;
+}
+.msView .stItem .stCaption button {
+  margin: 0;
+}
+.msOverview b {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 465;
+}
+button.msTab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  position: relative;
+  gap: 5px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--stroke);
+  text-align: left;
+  border-radius: 0;
+  line-height: 1.35;
+  font: 12px var(--tr-type);
+  background: none;
+  color: var(--fg);
+  width: 100%;
+  padding: 10px 7px;
+}
+.msTab strong {
+  font-weight: 465;
+}
+.msTab small {
+  grid-column: 1/-1;
+  color: var(--ink2);
+  font:
+    12px Instrument,
+    sans-serif;
+}
+.msTab i {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--ink2);
+}
+button.msTab:hover {
+  color: var(--accent);
+}
+button.msTab[aria-pressed='true'] {
+  color: var(--tr-readout);
+  background: var(--tr-selected);
+}
+.msTab[aria-pressed='true'] small {
+  color: var(--tr-etch);
+}
+.msTab[aria-pressed='true'] i {
+  background: var(--tr-marker);
+}
+.msView #stDetail .stPager {
+  margin-block: 6px;
+  justify-content: flex-end;
+}
+@media (min-width: 1026px) {
+  .msView .stSplit {
+    grid-template-columns: minmax(0, 1fr) clamp(310px, 31%, 391px);
+  }
+}
+@media (max-width: 1175px) {
+  .msView .stGrid {
+    grid-template-columns: minmax(110px, 1fr) 90px 96px 58px 58px;
+  }
+}
+@media (max-width: 1025px) {
+  .msView .stSplit {
+    grid-template-rows: minmax(96px, 1fr) minmax(150px, 50%);
+  }
+  .msView .msOverview {
+    padding-block: 9px;
+  }
+  .msView .msOverview strong {
+    font-size: 19px;
+  }
+}

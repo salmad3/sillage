@@ -21,6 +21,8 @@ if (process.argv.includes('--source')) {
     '\n' +
     load('web/tabs.js') +
     '\n' +
+    load('web/measured.js') +
+    '\n' +
     html.slice(end);
   html = html.replace(
     '</style>',
@@ -29,6 +31,7 @@ if (process.argv.includes('--source')) {
       load('web/traffic.css') +
       load('web/sitegraph.css') +
       load('web/tabs.css') +
+      load('web/measured.css') +
       '</style>',
   );
 }
@@ -182,6 +185,7 @@ const exe = path.join(
         offset < items.length ? offset : Math.floor(Math.max(0, items.length - 1) / 60) * 60;
       const report = (q) => {
         window.observed.push(q);
+        if (q.group === 'measured') return siteMeasurements(q);
         const groups = q.group === 'source' ? sources : destinations;
         const scoped = q.browser ? groups.slice(q.browser === 'Google Chrome' ? 1 : 2) : groups;
         const all = scoped.filter((r) => !r.expired);
@@ -234,6 +238,8 @@ const exe = path.join(
             public: count(total + 26000000),
             assigned: count(total),
             shared: count(6335455),
+            reasons: { parallel: count(6200000), conflict: count(130000), navigation: count(5455) },
+            parallelLeader: { name: 'shop.example', traffic: 6180000 },
             unmatched: count(19664545),
           },
         };
@@ -343,6 +349,68 @@ const exe = path.join(
           profiles,
           truncated: false,
           limited: q.browser === 'Vivaldi' || q.span === 3600,
+        };
+      }
+      function siteMeasurements(q) {
+        const tabs = measured
+          .filter((r) => !q.browser || r.app === q.browser)
+          .filter((r) => !window.expireTab || !r.profile.startsWith('fea57e15'))
+          .map((r) => ({ ...r, key: [r.app, r.profile, r.tab].join(':'), matches: r.requests, peers: 1 }));
+        const sum = (a, key) => a.reduce((n, r) => n + r[key], 0);
+        const all = [...new Set(tabs.map((r) => r.site))].map((name) => {
+          const t = tabs.filter((r) => r.site === name);
+          return {
+            name,
+            key: 'site:' + name,
+            rx: sum(t, 'rx'),
+            matches: sum(t, 'matches'),
+            peers: t.length,
+            tabs: t.length,
+            first: t[0].first,
+            last: t[0].last,
+          };
+        });
+        const rows = all.filter((r) => r.name.includes(q.search));
+        const selected = rows.find((r) => !q.select || r.key === q.select);
+        const details = tabs.filter((t) => t.site === selected?.name);
+        if (window.flipRank) details.reverse();
+        const selectedTab = details.find((t) => t.key === q.tabKey);
+        const hosts = details
+          .filter((r) => !q.tabKey || r.key === q.tabKey)
+          .map((r) => ({
+            name: r.profile.startsWith('fea57e15') ? 'charts.example' : 'tiles.example',
+            matches: r.matches,
+            rx: r.rx,
+          }));
+        return {
+          browsers,
+          browser: q.browser,
+          group: 'measured',
+          link,
+          live: true,
+          start: q.start ?? now - q.span,
+          end: q.end ?? now,
+          asOf: now,
+          summary: {
+            sites: all.length,
+            tabs: tabs.length,
+            profiles: new Set(tabs.map((r) => r.app + r.profile)).size,
+            rx: sum(tabs, 'rx'),
+            requests: sum(tabs, 'requests'),
+            destinations: 2,
+          },
+          rows,
+          selected,
+          filtered: rows.length,
+          total: all.length,
+          offset: 0,
+          details,
+          selectedTab,
+          detailOffset: 0,
+          detailTotal: details.length,
+          hosts,
+          hostOffset: 0,
+          hostTotal: hosts.length,
         };
       }
       window.webkit = {
@@ -632,6 +700,61 @@ const exe = path.join(
     await p.keyboard.press('Escape');
     await p.evaluate(() => openTransport('traffic'));
     await ready();
+    await p.setViewportSize({ width: 1336, height: 864 });
+    await p.click('button.stMetric[data-val="shared"]');
+    assert.match(
+      await p.innerText('#stNote'),
+      /Parallel sockets.*Competing names.*Direct visits.*shop\.example/s,
+    );
+    assert.match(await p.innerText('#stNote'), /stay unassigned/);
+    if (process.argv.includes('--preview'))
+      await p.screenshot({ path: path.join(__dirname, 'site-shared.png') });
+    await click('SiteGroup', 'measured');
+    await ready();
+    assert.equal((await latest()).sort, 'rx');
+    assert(await graph.isHidden());
+    assert.equal(await p.locator('.stOverview').count(), 0);
+    assert.match(await p.innerText('#stSummary'), /Measured downloads/i);
+    assert.match(
+      await p.innerText('#stDetail'),
+      /maps.example.*CA11AB1E.*FEA57E15.*tiles.example.*charts.example/s,
+    );
+    await click('SiteSession', 1);
+    await ready();
+    const pinnedTab = (await latest()).tabKey;
+    assert(pinnedTab.startsWith('Google Chrome:fea57e15'));
+    assert.doesNotMatch(await p.innerText('#stDetail'), /tiles.example/);
+    assert.match(await p.innerText('#stDetail'), /charts.example/);
+    if (process.argv.includes('--preview'))
+      await p.screenshot({ path: path.join(__dirname, 'site-measured.png') });
+    for (const width of [1336, 1100, 1030, 880, 760]) {
+      await p.setViewportSize({ width, height: 620 });
+      await ready();
+    }
+    await p.evaluate(() => (window.flipRank = true));
+    await p.clock.runFor(3800);
+    assert.equal((await latest()).tabKey, pinnedTab);
+    assert.equal(await p.locator('.msTab').first().getAttribute('aria-pressed'), 'true');
+    assert.doesNotMatch(await p.innerText('#stDetail'), /tiles.example/);
+    await p.evaluate(() => (window.expireTab = true));
+    await p.clock.runFor(3800);
+    assert.match(await p.innerText('#stDetail'), /session has left/);
+    assert.equal(await p.locator('#stDetail .tmDest').count(), 0);
+    await click('SiteAllSessions');
+    await ready();
+    assert.match(await p.innerText('#stDetail'), /tiles.example/);
+    await click('SiteSession', 0);
+    await ready();
+    await p.selectOption('#trApp', 'Vivaldi');
+    await ready();
+    assert.equal((await latest()).tabKey, undefined);
+    assert.match(await p.innerText('#stRows'), /No measured downloads/);
+    await p.selectOption('#trApp', '');
+    await ready();
+    await click('SiteGroup', 'source');
+    await ready();
+    assert.equal((await latest()).sort, 'traffic');
+    assert(await graph.isVisible());
     await click('Tab', 'tabs');
     await noPoll();
     const measuredReady = async () => {
@@ -832,7 +955,7 @@ const exe = path.join(
     await noPoll();
     assert.deepEqual(errors, []);
     console.log(
-      'Site traffic passed. Verified per-site rates, peak contributors, pinned samples, live updates, pause and resume, browser selection, alert identity, tab and profile isolation, sorting, filters, keyboard, pivots, pagination, exact local dates, stale results and narrow layouts.',
+      'Site traffic passed. Verified measured site and session filtering, shared reasons, per-site rates, peak contributors, pinned samples, live updates, pause and resume, browser selection, alert identity, tab and profile isolation, sorting, filters, keyboard, pivots, pagination, exact local dates, stale results and narrow layouts.',
     );
   } finally {
     await browser.close();

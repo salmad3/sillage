@@ -1,7 +1,7 @@
 // Read-only estimates from retained browser matches and socket samples.
 // Follow rolling periods between interactions. Sorts and drilldowns use the
 // samples on screen so a click always refers to the row the user saw.
-const stModes = { source: 'Sources', destination: 'Destinations' };
+const stModes = { source: 'Sources', destination: 'Destinations', measured: 'Measured' };
 const stKinds = {
   site: 'Reported site',
   extension: 'Extension ID',
@@ -51,6 +51,8 @@ function stChangeBrowser(st) {
   st.query.offset = 0;
   delete st.query.select;
   delete st.query.detailOffset;
+  delete st.query.tabKey;
+  delete st.query.hostOffset;
 }
 
 function stStatus(st) {
@@ -132,12 +134,19 @@ async function siteTrafficFetch(c, move = 'refresh') {
     if (live && (st.paused || st.draft || stInteracting())) {
       return stSchedule(c, 500);
     }
-    if (!d?.summary || !Array.isArray(d.rows) || !Array.isArray(d.details))
+    if (
+      !d?.summary ||
+      !Array.isArray(d.rows) ||
+      !Array.isArray(d.details) ||
+      d.group !== query.group ||
+      (d.group === 'measured' && !msScope(d, query))
+    )
       throw Error('Site traffic is unavailable. Please try again.');
     trBrowsers(c, d.browsers, d.browser);
     st.data = d;
     st.query.offset = d.offset;
     st.query.detailOffset = d.detailOffset;
+    if (d.group === 'measured') st.query.hostOffset = d.hostOffset;
     if (d.selected) st.inspected = { name: d.selected.name, key: d.selected.key };
     else if (st.inspected?.key !== query.select) st.inspected = null;
     st.retry = false;
@@ -180,7 +189,7 @@ function stToolbar(st) {
   const dateField = (key, label) =>
     `<input type="text" id="st${key}" aria-label="${label} local date and time" title="${label} · Local time · YYYY-MM-DD HH:MM:SS" placeholder="YYYY-MM-DD HH:MM:SS" maxlength="19" spellcheck="false" autocomplete="off" value="${esc(st.draft?.[key] ?? stLocal(d[key.toLowerCase()]))}">`;
   return `<div class="stTools">${segments('transportSiteGroup', stModes, q.group)}
-    <label>${icon('search')}<input id="stSearch" type="search" maxlength="253" aria-label="Search site traffic" placeholder="Search ${q.group === 'source' ? 'sources' : 'destinations'}" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" value="${esc(q.search)}"></label>
+    <label>${icon('search')}<input id="stSearch" type="search" maxlength="253" aria-label="Search site traffic" placeholder="Search ${q.group === 'measured' ? 'sites' : stModes[q.group].toLowerCase()}" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="none" value="${esc(q.search)}"></label>
     <div class="stDates"><select id="stSpan" aria-label="Traffic period">${period}</select>
     <small>Local</small>${dateField('Start', 'Start')}${icon('arrow-right')}${dateField('End', 'End')}${btn('transportSiteApply', 'Apply', '', 'primary', '', 'id="stApply"')}</div>
    </div>
@@ -197,12 +206,36 @@ function stAmount(n) {
   const [value, unit] = byte(n).split(' ');
   return unit ? value + ' <em>' + unit + '</em>' : value;
 }
+const stReasons = {
+  parallel: ['Parallel sockets', 'Several connections to one address and port were active in the same poll.'],
+  conflict: ['Competing names', 'The browser reported different names for the same endpoint in one poll.'],
+  reused: ['Reused socket', 'Another poll in this period made the session ambiguous.'],
+  navigation: [
+    'Direct visits',
+    'The browser reported a page visit without a matching request from that site.',
+  ],
+  unknown: ['Missing source', 'The browser supplied no usable initiator.'],
+};
+function stShared(s) {
+  const reasons = Object.entries(s.reasons).sort((a, b) => b[1].traffic - a[1].traffic);
+  const leader = s.parallelLeader;
+  const context = leader
+    ? `<div class="stContext">The browser reported <b>${esc(leader.name)}</b> while ${byte(leader.traffic)} moved across parallel sockets. It couldn't identify which socket served each request. Those bytes stay unassigned.</div>`
+    : '';
+  return `<div class="stReasons">${reasons
+    .map(([key, m]) => {
+      const [name, description] = stReasons[key];
+      return `<span title="${description} ${byte(m.rx)} received · ${byte(m.tx)} sent">${name} <b>${byte(m.traffic)}</b></span>`;
+    })
+    .join('')}</div>${context}`;
+}
 function stReadout(st) {
   const s = st.data.summary,
     selected = stParts.find(([k]) => k === st.measure);
   if (!selected)
     return 'Estimates use a single matching socket in the same browser. Shared and parallel matches stay separate. Reused connections can carry other requests.';
   const [key, label, description] = selected;
+  if (key === 'shared' && s.shared.traffic && s.reasons) return stShared(s);
   const m = s[key];
   return `<b>${label}</b><span>${N(m.connections)} connections · ${byte(m.rx)} received · ${byte(m.tx)} sent</span><span>${description}</span>`;
 }
@@ -241,36 +274,53 @@ function stOverview(st) {
     ${gauge}<div class="stMeasures" role="group" aria-label="Inspect traffic breakdown">${metrics}</div>
     </div><div class="stNote" id="stNote" role="status">${stReadout(st)}</div>`;
 }
-function stPager(st, details = false) {
-  const d = st.data;
-  const [offset, total, more, shown] = details
-    ? [d.detailOffset, d.detailTotal, d.detailHasMore, d.details.length]
-    : [d.offset, d.filtered, d.hasMore, d.rows.length];
-  const act = details ? 'transportSitePeers' : 'transportSitePage';
+function stPager(st, page = 'sites') {
+  const d = st.data,
+    details = page === 'details',
+    hosts = page === 'hosts';
+  const [offset, total, more, shown] = hosts
+    ? [d.hostOffset, d.hostTotal, d.hostHasMore, d.hosts.length]
+    : details
+      ? [d.detailOffset, d.detailTotal, d.detailHasMore, d.details.length]
+      : [d.offset, d.filtered, d.hasMore, d.rows.length];
+  const act = hosts ? 'transportSiteHosts' : details ? 'transportSitePeers' : 'transportSitePage';
   return `<div class="stPager"><span role="status">${shown ? N(offset + 1) + '–' + N(offset + shown) + ' of ' + N(total) : '0 results'}</span>
-    ${offset || more ? ['prev', 'next'].map((v, i) => btn(act, '', i ? 'chevron-right' : 'chevron-left', 'ghost', v, `aria-label="${i ? 'Next' : 'Previous'} ${details ? 'peer' : 'site'} page" ${(i ? !more : !offset) ? 'disabled' : ''}`)).join('') : ''}</div>`;
+    ${offset || more ? ['prev', 'next'].map((v, i) => btn(act, '', i ? 'chevron-right' : 'chevron-left', 'ghost', v, `aria-label="${i ? 'Next' : 'Previous'} ${hosts ? 'destination' : details ? (d.group === 'measured' ? 'tab' : 'peer') : 'site'} page" ${(i ? !more : !offset) ? 'disabled' : ''}`)).join('') : ''}</div>`;
 }
 function stHead(st) {
   const q = st.query;
-  const fields = {
-    name: q.group === 'source' ? 'Source' : 'Destination',
-    traffic: 'Traffic',
-    connections: 'Connections',
-    tx: 'Sent',
-    rx: 'Received',
-    matches: 'Matches',
-    peers: 'Peers',
-    last: 'Last',
-  };
-  const hints = {
-    traffic: 'Estimated received and sent bytes in matching samples',
-    connections: 'Distinct active socket sessions attributed to this group',
-    tx: 'Estimated bytes sent',
-    rx: 'Estimated bytes received',
-    matches: 'Browser response observations, which can combine identical requests. No content is retained.',
-    peers: q.group === 'source' ? 'Distinct destinations' : 'Distinct sources',
-    last: 'Latest match, local time',
-  };
+  const measured = q.group === 'measured';
+  const fields = measured
+    ? { name: 'Site', rx: 'Received', matches: 'Responses', tabs: 'Tabs', peers: 'Hosts', last: 'Last' }
+    : {
+        name: q.group === 'source' ? 'Source' : 'Destination',
+        traffic: 'Traffic',
+        connections: 'Connections',
+        tx: 'Sent',
+        rx: 'Received',
+        matches: 'Matches',
+        peers: 'Peers',
+        last: 'Last',
+      };
+  const hints = measured
+    ? {
+        name: 'Top-level hostname of the measured tab',
+        rx: 'Encoded bytes in completed responses',
+        matches: 'Completed responses',
+        tabs: 'Distinct tab sessions',
+        peers: 'Distinct destinations',
+        last: 'Last completed response',
+      }
+    : {
+        traffic: 'Estimated received and sent bytes in matching samples',
+        connections: 'Distinct active socket sessions attributed to this group',
+        tx: 'Estimated bytes sent',
+        rx: 'Estimated bytes received',
+        matches:
+          'Browser response observations, which can combine identical requests. No content is retained.',
+        peers: q.group === 'source' ? 'Distinct destinations' : 'Distinct sources',
+        last: 'Latest match, local time',
+      };
   return `<div class="stGrid stHead">${Object.entries(fields)
     .map(([key, label]) => {
       const active = key === q.sort;
@@ -328,11 +378,12 @@ function stDetail(st) {
     <div class="stPair"><div><small>Sent</small><strong>${stAmount(r.tx)}</strong></div>
       <div><small>Received</small><strong>${stAmount(r.rx)}</strong></div></div>
     <p>${N(r.connections)} attributed connection${r.connections === 1 ? '' : 's'} · ${N(r.sharedConnections)} shared or unclear</p>
+    ${r.parallel ? `<p class="stContext">${byte(r.parallel)} crossed parallel sockets during these matches. Excluded from this estimate.</p>` : ''}
     ${active ? stAction('Checks', 'Find checks in retained history') : r.kind === 'extension' ? '<p>Look up this ID on the browser’s Extensions page.</p>' : '<p>The browser supplied no initiating host.</p>'}
     </div>
     <div class="stPeers"><div class="stCaption"><h3>${side}</h3><small>Est. traffic</small></div>
     ${details || '<small>No peer detail available.</small>'}
-    ${d.detailOffset || d.detailHasMore ? stPager(st, true) : ''}
+    ${d.detailOffset || d.detailHasMore ? stPager(st, 'details') : ''}
     <small>Peer estimates require both ends to be unambiguous. Their sum may be lower.</small></div>`;
 }
 
@@ -384,31 +435,38 @@ function stDraw(st, move) {
     return;
   }
   const s = d.summary,
-    max = Math.max(1, ...d.rows.map((r) => r.traffic));
+    measured = d.group === 'measured',
+    max = measured ? 0 : Math.max(1, ...d.rows.map((r) => r.traffic));
   const parts = {
-    stSummary: stOverview(st),
-    stRows: d.rows.length ? d.rows.map((r, i) => stRow(r, i, st, max)).join('') : stBlank(st),
-    stFoot: `${st.back ? stAction('Back', '← Back') : ''}
+    stSummary: measured ? msOverview(d) : stOverview(st),
+    stRows: measured
+      ? msRows(st)
+      : d.rows.length
+        ? d.rows.map((r, i) => stRow(r, i, st, max)).join('')
+        : stBlank(st),
+    stFoot: measured
+      ? `<span>${N(s.destinations)} destinations · Completed responses only</span>${stPager(st)}`
+      : `${st.back ? stAction('Back', '← Back') : ''}
       <span>${N(s.sites)} sites · ${N(s.destinations)} destinations · ${N(s.extensions)} extensions · ${N(s.matches)} matches</span>
       ${stPager(st)}`,
-    stDetail: stDetail(st),
+    stDetail: measured ? msDetail(st) : stDetail(st),
   };
-  if (move === 'live' || (move === 'refresh' && el('stRows') && !st.draft)) {
+  if (move === 'live' || move === 'session' || (move === 'refresh' && el('stRows') && !st.draft)) {
     stUpdate(st, parts);
     st.parts = parts;
     return;
   }
   st.anchor = null;
   st.parts = parts;
-  body.innerHTML = `<div class="stView">
+  body.innerHTML = `<div class="stView${measured ? ' msView' : ''}">
     <div>${stToolbar(st)}<div id="stSummary">${parts.stSummary}</div>
       <section id="stGraph" aria-label="Selected traffic over time" hidden></section></div>
     <div class="stSplit"><section class="stMain">
-      <div id="stList" role="group" aria-label="Estimated traffic by ${d.group === 'source' ? 'source' : 'destination'}">
+      <div id="stList" role="group" aria-label="${measured ? 'Measured downloads by site' : 'Estimated traffic by ' + (d.group === 'source' ? 'source' : 'destination')}">
       ${stHead(st)}<div id="stRows">${parts.stRows}</div></div>
       <div class="stFoot" id="stFoot">${parts.stFoot}</div></section>
       <section id="stDetail" aria-label="Selected group">${parts.stDetail}</section></div>
-    <small class="stAbout">Connections count active socket sessions. Matches count observed responses. No content is stored. Peers count distinct ${d.group === 'source' ? 'destinations' : 'sources'}. Times are local.</small></div>`;
+    <small class="stAbout">${measured ? 'Precision measures completed downloads in the tabs you choose. Uploads and connection overhead remain with the browser.' : `Connections count active socket sessions. Matches count observed responses. No content is stored. Peers count distinct ${d.group === 'source' ? 'destinations' : 'sources'}. Times are local.`}</small></div>`;
   sgRender(st);
   el('stList').scrollTop = top;
   const target = el('stList').querySelector('.stRow[aria-pressed="true"]');
@@ -424,6 +482,8 @@ function stQuery(c, patch, move = 'query') {
   const st = c.traffic;
   st.query = { ...st.query, offset: 0, ...patch };
   if (!patch.select) delete st.query.select;
+  if (!patch.tabKey) delete st.query.tabKey;
+  if (!Object.hasOwn(patch, 'hostOffset')) delete st.query.hostOffset;
   if (!Object.hasOwn(patch, 'detailOffset')) delete st.query.detailOffset;
   return siteTrafficFetch(c, move);
 }
@@ -433,7 +493,7 @@ function stPeriod(c, range) {
   st.graph = null;
   st.range = range;
   st.draft = st.back = null;
-  return stQuery(c, { select: st.query.select }, 'range');
+  return stQuery(c, { select: st.query.select, tabKey: st.query.tabKey }, 'range');
 }
 
 function stApply(c) {
@@ -479,9 +539,20 @@ function siteTrafficAction(c, a, v) {
     case 'transportSiteGroup':
       if (v === q.group || !Object.hasOwn(stModes, v)) return;
       st.back = null;
-      return stQuery(c, { group: v, search: '' });
+      st.measure = '';
+      return stQuery(c, {
+        group: v,
+        search: '',
+        sort: v === 'measured' ? 'rx' : q.group === 'measured' ? 'traffic' : q.sort,
+        desc: v === 'measured' || q.group === 'measured' || q.desc,
+      });
     case 'transportSiteSort':
-      return stQuery(c, { select: q.select, sort: v, desc: q.sort === v ? !q.desc : v !== 'name' });
+      return stQuery(c, {
+        select: q.select,
+        tabKey: q.tabKey,
+        sort: v,
+        desc: q.sort === v ? !q.desc : v !== 'name',
+      });
     case 'transportSiteApply':
       return stApply(c);
     case 'transportSiteClear':
@@ -493,6 +564,33 @@ function siteTrafficAction(c, a, v) {
     }
     case 'transportSitePage':
       return stQuery(c, { offset: v === 'next' ? d.offset + d.rows.length : Math.max(0, d.offset - 60) });
+    case 'transportSiteSession':
+    case 'transportSiteAllSessions':
+    case 'transportSiteHosts': {
+      if (d.group !== 'measured' || !d.selected) return;
+      const tab = d.details[+v];
+      const changePage = a === 'transportSiteHosts';
+      const key = changePage
+        ? q.tabKey
+        : a === 'transportSiteSession' && tab?.key !== q.tabKey
+          ? tab?.key
+          : undefined;
+      return stQuery(
+        c,
+        {
+          select: d.selected.key,
+          offset: d.offset,
+          detailOffset: d.detailOffset,
+          tabKey: key,
+          hostOffset: changePage
+            ? v === 'next'
+              ? d.hostOffset + d.hosts.length
+              : Math.max(0, d.hostOffset - 60)
+            : 0,
+        },
+        'session',
+      );
+    }
     case 'transportSitePeers':
       if (!d.selected) return;
       return stQuery(

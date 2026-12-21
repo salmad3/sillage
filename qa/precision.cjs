@@ -108,7 +108,18 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
         with e.db:
             tabtraffic.observe(e, t, rows)
         r = e.handle(dict(action="tabTraffic", span=300))
-        print(json.dumps(dict(summary=r['summary'], rows=r['rows'], protocol=rows[0]['protocol'])), flush=True)
+        query = dict(action="siteTraffic", group="measured", span=300)
+        measured = e.handle(query)
+        drilldowns = []
+        for tab in measured['details']:
+            detail = e.handle(dict(query, select='site:meter.example', tabKey=tab['key']))
+            drilldowns.append(dict(tab=detail['selectedTab'], hosts=detail['hosts']))
+        # The fixture never samples sockets. Request bytes must still be
+        # visible in Measured, and must not inflate the socket estimates.
+        sockets = e.handle(dict(action="siteTraffic", span=300))
+        print(json.dumps(dict(summary=r['summary'], rows=r['rows'], protocol=rows[0]['protocol'],
+                              measured=measured, drilldowns=drilldowns,
+                              estimated=sockets['summary']['public']['traffic'])), flush=True)
 `;
   const p = spawn(python, ['-IBS', '-c', script, path.join(root, 'scope')], {
     cwd: app,
@@ -298,6 +309,32 @@ async function transfer(profile, page, route) {
   return rx;
 }
 
+function checkMeasured(report, popups, lengths, profiles) {
+  const { measured, drilldowns, estimated } = report;
+  const rx = lengths.reduce((sum, n) => sum + n, 0);
+  const tabs = lengths.length;
+  assert.equal(estimated, 0);
+  assert.equal(measured.group, 'measured');
+  assert.deepEqual(measured.summary, { rx, requests: tabs, sites: 1, destinations: 1, tabs, profiles });
+  assert.deepEqual(measured.rows, [measured.selected]);
+  assert.equal(measured.selected.key, 'site:meter.example');
+  assert.equal(measured.selected.rx, rx);
+  assert.equal(measured.selected.tabs, tabs);
+  assert.deepEqual(measured.hosts, [{ name: 'meter.example', rx, matches: tabs }]);
+  assert.equal(measured.details.length, tabs);
+  for (const [i, popup] of popups.entries()) {
+    const row = report.rows.find((r) => popup.ids.endsWith(r.tab.slice(0, 8).toUpperCase()));
+    assert.equal(row.rx, lengths[i]);
+    assert.ok(popup.ids.includes(row.profile.slice(0, 8).toUpperCase()));
+    const key = [product, row.profile, row.tab].join(':');
+    const tab = measured.details.find((r) => r.key === key);
+    assert.equal(tab.rx, lengths[i]);
+    const detail = drilldowns.find((d) => d.tab.key === key);
+    assert.deepEqual(detail.tab, tab);
+    assert.deepEqual(detail.hosts, [{ name: 'meter.example', rx: lengths[i], matches: 1 }]);
+  }
+}
+
 async function main() {
   assert.equal(process.platform, 'darwin');
   const home = fs.realpathSync(fs.mkdtempSync('/tmp/sg-prec-'));
@@ -367,11 +404,7 @@ async function main() {
       [both[1], both[0]],
     );
     assert.equal(report.summary.rx, both[0] + both[1]);
-    for (const [i, v] of [left, right].entries()) {
-      const row = report.rows.find((r) => v.ids.endsWith(r.tab.slice(0, 8).toUpperCase()));
-      assert.equal(row.rx, both[i]);
-      assert.ok(v.ids.includes(row.profile.slice(0, 8).toUpperCase()));
-    }
+    checkMeasured(report, [left, right], both, 1);
     const stopped = await first.popup(a, false);
     assert.equal(Number(stopped.bytes.replace(/\D/g, '')), both[0]);
     console.log('Shared HTTP/2 connection verified. Independent protocol bytes:', both);
@@ -385,6 +418,8 @@ async function main() {
     assert.equal(combined.summary.tabs, 3);
     assert.equal(combined.summary.profiles, 2);
     assert.equal(combined.summary.rx, third + report.summary.rx);
+    checkMeasured(combined, [left, right, next], [...both, third], 2);
+    console.log('Measured site, tab and destination totals verified without socket samples.');
     fs.unlinkSync(path.join(app, 'brave.sock'));
     await Promise.all(
       [first, second].map(async ({ worker }) => {

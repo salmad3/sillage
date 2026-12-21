@@ -4,9 +4,11 @@ A bucket is one browser, poll, public IP and server port. A response is a lead
 for attributing socket activity. Count observations independently from byte
 deltas. Never multiply bytes by joining every response with every socket.
 """
+from collections import defaultdict
 from functools import lru_cache
 
 import browserlink
+import tabtraffic
 import transport
 
 PAGE = 60
@@ -47,7 +49,7 @@ class _Metric:
 
 
 class _Row(_Metric):
-    __slots__ = ("first", "last", "matches", "peers", "shared")
+    __slots__ = ("first", "last", "matches", "peers", "shared", "parallel")
 
     def __init__(self, t):
         super().__init__()
@@ -57,6 +59,7 @@ class _Row(_Metric):
         # Reference ambiguous groups by poll. Only materialize their session
         # IDs for the rows being shown, never the full site × socket product.
         self.shared = []
+        self.parallel = 0
 
     def see(self, t, other):
         self.matches += 1
@@ -71,6 +74,7 @@ class _Row(_Metric):
             self.result(), kind=kind, name=NAMES.get(kind, name), key=kind + ":" + name,
             first=self.first, last=self.last, matches=self.matches, peers=len(self.peers),
             sharedConnections=len(unclear - self.ids),
+            parallel=self.parallel,
         )
 
 
@@ -79,6 +83,22 @@ def _remember(owners, sid, possible):
     # certainty once a session has carried more than one origin or host.
     if owners.setdefault(sid, possible) != possible:
         owners[sid] = None
+
+
+def _source(events):
+    """Resolve an initiator without turning a direct visit into a referrer."""
+    source = events[0][1]
+    if source[0] in ("site", "extension") and all(e[1] == source for e in events):
+        return source
+    # A direct main-frame visit to A and a reported request A → A in
+    # the same poll corroborate one another. A missing initiator, a second
+    # site or a different navigation target must still veto the session.
+    site = next((src for _, src, dest in events
+                 if src[0] == "site" and src[1] == dest[1]), None)
+    if site and all(src == site or (src == ("navigation", "") and dest[1] == site[1])
+                    for _, src, dest in events):
+        return site
+    return None
 
 
 def _read(engine, start, end, browser, public, unmatched):
@@ -119,9 +139,8 @@ def _read(engine, start, end, browser, public, unmatched):
     for events, samples in buckets.values():
         if not samples:
             continue
-        _, origin, host = events[0]
-        if origin[0] not in ("site", "extension") or any(e[1] != origin for e in events):
-            origin = None
+        origin = _source(events)
+        host = events[0][2]
         if any(e[2] != host for e in events):
             host = None
         for sid, _, _, _ in samples:
@@ -136,7 +155,22 @@ def _owner(samples, owners):
     return owners[samples[0][0]] if len(samples) == 1 else None
 
 
-def _rollup(buckets, owners, dimension, selected=None, other_owners=None):
+def _reason(events, samples, dimension):
+    # One reason per poll so the subtotals reconcile, even when several apply.
+    if len(samples) > 1:
+        return "parallel"
+    if dimension == 2:
+        return "conflict" if any(e[2] != events[0][2] for e in events) else "reused"
+    if _source(events):
+        return "reused"
+    if any(e[1][0] == "unknown" for e in events):
+        return "unknown"
+    if all(e[1][0] == "navigation" for e in events):
+        return "navigation"
+    return "conflict"
+
+
+def _rollup(buckets, owners, dimension, selected=None, other_owners=None, reasons=None):
     """Aggregate one dimension. A drilldown needs both dimensions to be unique."""
     table, assigned, shared = {}, _Metric(), _Metric()
     opposite = 3 - dimension
@@ -160,8 +194,19 @@ def _rollup(buckets, owners, dimension, selected=None, other_owners=None):
             table[owner].add(sid, rx, tx)
             assigned.add(sid, rx, tx)
         else:
+            if reasons is not None:
+                reason = _reason(events, samples, dimension)
+                portion = reasons[reason]
+                # Give the reader context, never credit parallel bytes. Every
+                # candidate session must agree over the full selected range.
+                if reason == "parallel":
+                    candidate = owners[sid]
+                    if candidate and all(owners[s[0]] == candidate for s in samples):
+                        table[candidate].parallel += sum(s[1] + s[2] for s in samples)
             for sid, rx, tx, _ in samples:
                 shared.add(sid, rx, tx)
+                if reasons is not None:
+                    portion.add(sid, rx, tx)
             for key in keys:
                 table[key].shared.append(samples)
     return table, assigned.result(), shared.result()
@@ -268,6 +313,11 @@ def report(engine, now, q):
     if not isinstance(browser, str) or (browser and browser not in browserlink.APPS):
         raise ValueError("Choose a supported browser.")
     group, sort = q.get("group", "source"), q.get("sort", "traffic")
+    common = dict(start=start, end=end, span=end-start, asOf=now, group=group,
+                  browser=browser, browsers=list(browserlink.APPS),
+                  link=engine.browser.status(), live=engine.live, settings=transport.settings(engine))
+    if group == "measured":
+        return dict(common, **tabtraffic.measured_sites(engine, start, end, browser, q))
     desc, search, selection = q.get("desc", True), q.get("search", ""), q.get("select")
     offset, sub = q.get("offset", 0), q.get("detailOffset", 0)
     if (group not in ("source", "destination") or sort not in SORTS
@@ -279,7 +329,8 @@ def report(engine, now, q):
     buckets, origins, hosts = _read(engine, start, end, browser, public, unmatched)
     dimension = 1 if group == "source" else 2
     owners, others = (origins, hosts) if dimension == 1 else (hosts, origins)
-    table, assigned, shared = _rollup(buckets, owners, dimension)
+    reasons = defaultdict(_Metric)
+    table, assigned, shared = _rollup(buckets, owners, dimension, reasons=reasons)
     ids = _keys(table, sort, desc, search.strip().lower())
     offset, ix = _selection(ids, offset, selection)
     page = ids[offset:offset + PAGE]
@@ -294,17 +345,19 @@ def report(engine, now, q):
     sub = _page_offset(links, sub) if selection is not None else 0
     kinds = {e[1] for events, samples in buckets.values() if samples for e in events}
     destinations = {e[2] for events, samples in buckets.values() if samples for e in events}
+    leader = max((k for k in table if table[k].parallel),
+                 key=lambda k: (table[k].parallel, k), default=None)
     summary = dict(
         sites=sum(k[0] == "site" for k in kinds), extensions=sum(k[0] == "extension" for k in kinds),
         destinations=len(destinations), matches=sum(r.matches for r in table.values()),
         first=min((r.first for r in table.values()), default=0),
         last=max((r.last for r in table.values()), default=0),
         assigned=assigned, shared=shared, unmatched=unmatched.result(), public=public.result(),
+        reasons={k: m.result() for k, m in reasons.items()},
+        parallelLeader=dict(name=leader[1], traffic=table[leader].parallel) if leader else None,
     )
     return dict(
-        start=start, end=end, span=end-start, asOf=now, group=group, summary=summary,
-        browser=browser, browsers=list(browserlink.APPS),
-        link=engine.browser.status(), live=engine.live, settings=transport.settings(engine),
+        common, summary=summary,
         total=len(table), filtered=len(ids), offset=offset, hasMore=offset+len(rows)<len(ids),
         rows=rows, selected=selected, timeline=timeline, detailTotal=len(links), detailOffset=sub,
         detailHasMore=sub+PAGE<len(links),

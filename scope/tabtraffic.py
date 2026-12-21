@@ -22,6 +22,7 @@ CREATE INDEX IF NOT EXISTS tab_scope ON tab_requests(app,profile,tab,t);
 """
 CAP = 100000
 LIMIT = 200
+PAGE = 60
 TOKEN = re.compile(r"[0-9a-f]{24}")
 FIELDS = {"t", "profile", "tab", "request", "site", "host", "rx", "protocol"}
 
@@ -91,6 +92,117 @@ def prune(db, cutoff):
         )
 
 
+def _limited(engine, start, end):
+    # Both limits are shared across browsers. Either can affect this period,
+    # but neither proves a particular request or tab was lost.
+    if not engine.browser.enabled:
+        return False
+    oldest_at_cap = engine.val(
+        "SELECT t FROM tab_requests ORDER BY t DESC LIMIT 1 OFFSET ?", (CAP - 1,)
+    )
+    return (start <= engine.browser.request_gap <= end
+            or (oldest_at_cap is not None and start <= oldest_at_cap))
+
+
+def _page(rows, offset, key=None):
+    """Follow a selected key as its rank changes, keeping only bounded pages."""
+    requested, current, chosen = [], [], None
+    count = 0
+    for i, row in enumerate(rows):
+        if i % PAGE == 0:
+            current = []
+        current.append(row)
+        if offset <= i < offset + PAGE:
+            requested.append(row)
+        elif key and row["key"] == key:
+            chosen = (i // PAGE * PAGE, current)
+        count += 1
+    if chosen:
+        offset, requested = chosen
+    elif not requested:
+        offset, requested = max(0, count - 1) // PAGE * PAGE, current
+    return count, offset, offset + PAGE < count, [dict(row) for row in requested]
+
+
+def measured_sites(engine, start, end, browser, q):
+    """Group completed downloads within Site traffic's retained interval.
+
+    The page hostname comes from the measured tab, including for responses
+    that have no socket sample. Never allocate a socket delta to these rows.
+    """
+    selection, tab_key = q.get("select"), q.get("tabKey")
+    sort, desc, search = q.get("sort", "rx"), q.get("desc", True), q.get("search", "")
+    offset, sub, hosts_at = (q.get(k, 0) for k in ("offset", "detailOffset", "hostOffset"))
+    if (type(browser) is not str or (browser and browser not in browserlink.APPS)
+            or type(start) is not int or type(end) is not int or not 0 <= start <= end < 1 << 53
+            or end - start > min(604800, engine.retention)
+            or sort not in ("rx", "name", "matches", "peers", "last", "tabs")
+            or type(desc) is not bool or type(search) is not str or len(search) > 300
+            or any(type(n) is not int or not 0 <= n <= CAP for n in (offset, sub, hosts_at))
+            or (selection is not None and (type(selection) is not str
+                or not selection.startswith("site:") or not _dns(selection[5:])))):
+        raise ValueError("Choose a valid measured site, period and sort order.")
+    if tab_key is not None and tab_key != "":
+        parts = tab_key.split(":") if type(tab_key) is str and len(tab_key) <= 100 else []
+        if len(parts) != 3 or parts[0] not in browserlink.APPS or not all(map(_token, parts[1:])):
+            raise ValueError("Choose a tab in a measured profile.")
+
+    condition = "t BETWEEN :start AND :end"
+    if not engine.browser.enabled:
+        condition += " AND 0"
+    if browser:
+        condition += " AND app=:browser"
+    args = dict(start=start, end=end, browser=browser, term=search.lower().strip())
+    # Count a session within its browser and profile, even when two copies
+    # of the extension happen to report the same local labels.
+    tab_id = "app || ':' || profile || ':' || tab"
+    summary, = engine.rows(
+        f"""SELECT coalesce(sum(rx),0) AS rx,count(*) AS requests,
+                   count(DISTINCT {tab_id}) AS tabs,count(DISTINCT site) AS sites,
+                   count(DISTINCT app || ':' || profile) AS profiles,
+                   count(DISTINCT host) AS destinations
+            FROM tab_requests WHERE {condition}""", args,
+    )
+    if summary["rx"] >= 1 << 53:
+        raise ValueError("Choose a shorter interval for exact byte totals.")
+    metrics = "sum(rx) AS rx,count(*) AS matches,count(DISTINCT host) AS peers,min(t) AS first,max(t) AS last"
+    sites = engine.db.execute(
+        f"""SELECT site AS name,'site:' || site AS key,{metrics},count(DISTINCT {tab_id}) AS tabs
+            FROM tab_requests WHERE {condition} AND instr(site,:term)>0
+            GROUP BY site ORDER BY {sort} {'DESC' if desc else 'ASC'},name""", args,
+    )
+    filtered, offset, more, rows = _page(sites, offset, selection)
+    selected = next((r for r in rows if selection is None or r["key"] == selection), None)
+    tabs, hosts, selected_tab = [], [], None
+    if selected:
+        condition += " AND site=:site"
+        args["site"] = selected["name"]
+        tabs = engine.db.execute(
+            f"""SELECT app,profile,tab,{tab_id} AS key,{metrics}
+                FROM tab_requests WHERE {condition} GROUP BY app,profile,tab
+                ORDER BY rx DESC,last DESC,app,profile,tab""", args,
+        )
+    tab_count, sub, tab_more, details = _page(tabs, sub, tab_key)
+    if tab_key:
+        selected_tab = next((r for r in details if r["key"] == tab_key), None)
+    # An expired selection must never fall back to all tabs.
+    if selected and (not tab_key or selected_tab):
+        if selected_tab:
+            condition += " AND app=:app AND profile=:profile AND tab=:tab"
+            args.update(selected_tab)
+        hosts = engine.db.execute(
+            f"""SELECT host AS name,sum(rx) AS rx,count(*) AS matches
+                FROM tab_requests WHERE {condition} GROUP BY host ORDER BY rx DESC,name""", args,
+        )
+    host_count, hosts_at, host_more, destinations = _page(hosts, hosts_at)
+    return dict(
+        summary=summary, total=summary["sites"], filtered=filtered, offset=offset, hasMore=more,
+        rows=rows, selected=selected, detailTotal=tab_count, detailOffset=sub, detailHasMore=tab_more,
+        details=details, selectedTab=selected_tab, hosts=destinations, hostOffset=hosts_at,
+        hostTotal=host_count, hostHasMore=host_more, limited=_limited(engine, start, end),
+    )
+
+
 def report(engine, now, q):
     """Keep each picker at its parent scope while drilling into one tab."""
     browser, profile, tab = (q.get(k, "") for k in ("browser", "profile", "tab"))
@@ -153,15 +265,7 @@ def report(engine, now, q):
     )
     if any(group["rx"] >= 1 << 53 for group in [summary, *profiles]):
         raise ValueError("Choose a shorter interval for exact byte totals.")
-    # Both limits are shared across browsers. Either can affect this period,
-    # but neither proves a particular request or tab was lost.
-    oldest_at_cap = engine.val(
-        "SELECT t FROM tab_requests ORDER BY t DESC LIMIT 1 OFFSET ?", (CAP - 1,)
-    )
-    limited = engine.browser.enabled and (
-        start <= engine.browser.request_gap <= end
-        or (oldest_at_cap is not None and start <= oldest_at_cap)
-    )
+    limited = _limited(engine, start, end)
     return dict(
         browser=browser, browsers=list(browserlink.APPS), span=span, profile=profile, tab=tab,
         start=start, end=end, live=engine.live, link=engine.browser.status(), limited=limited, summary=summary,

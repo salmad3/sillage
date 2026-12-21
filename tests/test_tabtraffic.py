@@ -57,6 +57,9 @@ class MeasurementTests(unittest.TestCase):
     def report(self, **query):
         return self.e.handle(dict(action="tabTraffic", **query))
 
+    def measured(self, **query):
+        return self.e.handle(dict(action="siteTraffic", group="measured", **query))
+
     def add(self, *rows, app=CHROME):
         with self.e.db:
             tabtraffic.observe(self.e, self.now, [dict(row, app=app) for row in rows])
@@ -172,6 +175,105 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual([(r["host"], r["protocol"], r["rx"]) for r in selected["destinations"]],
                          [("assets.example", "h3", 300), ("assets.example", "h2", 100)])
         self.assertNotIn("other-", json.dumps(selected))
+
+    def test_measured_sites_count_completions_without_socket_evidence(self):
+        self.add(response(), response(), response(2, rx=300), response(tab=T2, rx=200),
+                 response(profile=P2, host="other-profile.example", rx=1000))
+        self.add(response(host="other-browser.example", rx=2000), app=BRAVE)
+        # A session label reused for another site must not move its earlier responses.
+        self.add(response(3, site="other.example", host="only-other.example", rx=30))
+        r = self.measured()
+        self.assertEqual(r["summary"], dict(rx=3630, requests=6, profiles=3, tabs=4,
+                                            sites=2, destinations=4))
+        self.assertEqual(r["selected"], dict(name="studio.example", key="site:studio.example",
+                                             rx=3600, matches=5, peers=3, tabs=4, first=CLOCK, last=CLOCK))
+        self.assertEqual(r["detailTotal"], 4)
+        self.assertIsNone(r["selectedTab"])
+        self.assertEqual(sum(h["rx"] for h in r["hosts"]), 3600)
+        self.assertEqual(r["hosts"][-1], dict(name="assets.example", rx=600, matches=3))
+        self.assertNotIn("timeline", r)
+        self.assertNotIn(response()["request"], json.dumps(r))
+        self.assertNotIn("tx", r["summary"])
+        self.assertFalse(self.e.handle(dict(action="siteTraffic"))["summary"]["public"]["rx"])
+        key = ":".join((CHROME, P1, T1))
+        scoped = self.measured(select="site:studio.example", browser=CHROME, tabKey=key, search=" StU ")
+        self.assertEqual((scoped["total"], scoped["filtered"]), (2, 1))
+        self.assertEqual(scoped["summary"]["rx"], 1630)
+        self.assertEqual(scoped["selected"]["rx"], 1600)
+        self.assertEqual(scoped["detailTotal"], 3)
+        self.assertEqual(scoped["selectedTab"], dict(key=key, app=CHROME, profile=P1, tab=T1,
+                                                     matches=2, peers=1, first=CLOCK, last=CLOCK, rx=400))
+        self.assertEqual(scoped["hosts"], [dict(name="assets.example", rx=400, matches=2)])
+        self.assertNotIn("other-browser", json.dumps(scoped))
+        self.assertNotIn("only-other", json.dumps(scoped))
+
+    def test_measured_sites_preserve_missing_selection_and_inclusive_boundaries(self):
+        self.add(response(t=CLOCK - 3), response(t=CLOCK - 2, tab=T2, rx=30),
+                 response(t=CLOCK - 1, tab=T2, rx=20, request="f" * 24), response(4, rx=80))
+        key = ":".join((CHROME, P1, T1))
+        frozen = self.measured(start=CLOCK - 2, end=CLOCK - 1, tabKey=key)
+        self.assertEqual(frozen["summary"]["rx"], 50)
+        self.assertIsNone(frozen["selectedTab"])
+        self.assertEqual(frozen["hosts"], [])
+        self.assertEqual(frozen["hostTotal"], 0)
+        self.assertNotIn(key, json.dumps(frozen))
+        missing = self.measured(select="site:missing.example")
+        self.assertIsNone(missing["selected"])
+        self.assertFalse(missing["details"] or missing["hosts"])
+        self.assertEqual(self.measured(tabKey="")["hosts"][0]["rx"], 230)
+        self.assertEqual(self.measured(search="%")["rows"], [])
+        self.assertFalse(self.measured()["limited"])
+        self.link.request_gap = CLOCK
+        self.assertTrue(self.measured()["limited"])
+        self.link.enabled = False
+        disabled = self.measured()
+        self.assertFalse(disabled["limited"])
+        self.assertEqual(disabled["summary"]["rx"], 0)
+        self.assertNotIn("studio.example", json.dumps(disabled))
+
+    def test_measured_site_tab_and_destination_pages_follow_stable_ids(self):
+        size = tabtraffic.PAGE
+        self.add(*(response(i, site=f"site{i:03}.example", rx=i + 1) for i in range(size + 1)))
+        self.add(*(response(1000 + i, tab=f"{i:024x}", host=f"cdn{i:03}.example", rx=i + 1)
+                   for i in range(size + 1)))
+        for order in ("rx", "matches", "tabs", "peers", "last", "name"):
+            ranked = self.measured(sort=order, desc=order != "name")
+            self.assertTrue(ranked["hasMore"])
+            self.assertEqual(len(ranked["rows"]), size)
+        self.assertEqual(ranked["rows"][0]["name"], "site000.example")
+        r = self.measured(hostOffset=size)
+        self.assertEqual(r["selected"]["name"], "studio.example")
+        self.assertTrue(r["detailHasMore"])
+        self.assertEqual((r["hostOffset"], r["hostTotal"], r["hostHasMore"]), (size, size + 1, False))
+        self.assertEqual(r["hosts"], [dict(name="cdn000.example", matches=1, rx=1)])
+        site_key = "site:site000.example"
+        selected = self.measured(select=site_key)
+        self.assertEqual((selected["offset"], selected["selected"]["key"]), (size, site_key))
+        key = ":".join((CHROME, P1, "0" * 24))
+        tab = self.measured(tabKey=key)
+        self.assertEqual((tab["detailOffset"], tab["selectedTab"]["key"]), (size, key))
+        self.assertEqual(tab["hosts"], r["hosts"])
+        self.add(response(2000, tab="0" * 24, rx=10000))
+        moved = self.measured(tabKey=key, detailOffset=size, hostOffset=5 * size)
+        self.assertEqual((moved["detailOffset"], moved["hostOffset"]), (0, 0))
+        self.assertEqual(moved["selectedTab"]["rx"], 10001)
+        self.assertEqual(sum(h["rx"] for h in moved["hosts"]), 10001)
+
+    def test_measured_sites_reject_bad_queries_and_inexact_totals(self):
+        for changes in (
+            dict(select="destination:studio.example"), dict(select=[]), dict(select="site:localhost"),
+            dict(tabKey=True), dict(tabKey="Chrome:profile:tab"), dict(tabKey=f"{CHROME}:{P1}"),
+            dict(sort="rx;"), dict(sort=[]), dict(desc=1), dict(search=[]), dict(search="a" * 301),
+            dict(offset=True), dict(detailOffset=-1), dict(hostOffset=1.5),
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.measured(**changes)
+        with patch.object(tabtraffic, "CAP", 2):
+            self.add(response(), response(2), response(3))
+            self.assertTrue(self.measured()["limited"])
+        self.e.db.execute("UPDATE tab_requests SET rx=?", (1 << 52,))
+        with self.assertRaisesRegex(ValueError, "exact byte totals"):
+            self.measured()
 
     def test_invalid_or_partial_scopes_are_rejected(self):
         for query in (

@@ -45,7 +45,7 @@ A browser can finish a request between two samples. Site Inspector marks the des
 
 In the Mac app, select a site under **Browser activity → Site traffic**. [Pin a spike](docs/guide.md#inspect-a-spike) to see which destinations accounted for the upload, download or new connections at that moment. The graph keeps moving while you read.
 
-Two tabs can share a connection. To tell their downloads apart, [measure the tabs individually](docs/guide.md#measure-one-tab) with the optional Precision build. Chromium reports how many encoded bytes each completed response received. The Mac still counts the connection once.
+Two tabs can share a connection. Choose **Shared / unclear** to see what kept Sillage from assigning traffic. To tell the downloads apart, [start Precision in each tab](docs/guide.md#measure-one-tab). Under **Site traffic → Measured**, select a site and then a tab to see which hosts sent it data. The Mac still counts the connection once.
 
 ## Run locally
 
