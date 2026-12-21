@@ -22,7 +22,7 @@ PORTABLE = (
     "test_traffic", "test_transport", "test_triage", "test_windows_tcp",
     "test_windows_browser", "test_windows_native", "test_windows_collector", "test_windows_udp_unit",
     "test_windows_estats", "test_windows_process", "test_windows_monitor", "test_windows_view",
-    "test_windows_packet", "test_windows_protocols", "test_windows_workbench",
+    "test_windows_analyzers", "test_windows_packet", "test_windows_protocols", "test_windows_workbench",
 )
 
 

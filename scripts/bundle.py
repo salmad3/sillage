@@ -31,8 +31,8 @@ WINDOWS_LIVE = (
 )
 
 
-def source(path):
-    if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+def source(path, *, allow_empty=False):
+    if path.is_symlink() or not path.is_file() or (not allow_empty and not path.stat().st_size):
         raise ValueError(f"Expected a nonempty regular file at {path}")
     return path
 
@@ -78,7 +78,9 @@ def _archive(directory, filename, files):
                 info = ZipInfo(name)
                 info.create_system = 3
                 info.external_attr = 0o100644 << 16
-                archive.writestr(info, source(path).read_bytes())
+                # Zeek generates a valid empty loader for an empty plugin set.
+                loader = name.startswith("Packet Lab/Zeek/scripts/") and name.endswith("/__load__.zeek")
+                archive.writestr(info, source(path, allow_empty=loader).read_bytes())
         staged.replace(destination)
     return destination
 

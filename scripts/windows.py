@@ -1,8 +1,11 @@
 """Build a native Windows workbench ZIP from allowlisted inputs."""
 
+import argparse
 import hashlib
+import json
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import sysconfig
@@ -24,11 +27,12 @@ RUNTIMES = {
     "win-arm64": ("arm64", "e3468b4af2bec7dd6390a271f347213b1a18658b0bf33a9d2b73554a2fba536e"),
 }
 MODULES = (
-    "browser", "browsers", "collector", "host", "identity", "lab", "native", "packet",
+    "analyzers", "browser", "browsers", "collector", "host", "identity", "lab", "native", "packet",
     "protocols", "sandbox", "storage", "system", "udp", "udp_etw", "worker",
 )
 DESKTOP = (
-    *SHARED, *WINDOWS_LIVE, "components.py", "popup_site.py", "windows_workbench.py", "Network-demo.pcapng",
+    *SHARED, *WINDOWS_LIVE, "capture_summary.py", "components.py", "popup_site.py",
+    "windows_workbench.py", "Network-demo.pcapng",
     *("platforms/windows/" + name + ".py" for name in MODULES),
     *("BraveSource/" + name for name in SITE_INSPECTOR),
 )
@@ -78,11 +82,55 @@ def sdk(directory):
             target.write_bytes(archive.read(source))
 
 
-def build(directory):
+def _check_resource(path):
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError("Linked analyzer resources cannot be packaged.")
+    return info
+
+
+def packet_lab(directory, stage):
+    """Package only Zeek, runtime scripts, notices and the Wireshark setup command."""
+    files = {
+        "Set up Packet Lab.cmd": WINDOWS / "Set up Packet Lab.cmd",
+        "Packet Lab/wireshark.py": Path(__file__).with_name("wireshark.py"),
+    }
+    required = {
+        "zeek.exe", "COPYING", "COPYING-3rdparty", "scripts/base/init-default.zeek",
+        "scripts/base/misc/installation.zeek", "scripts/base/bif/__load__.zeek",
+        "scripts/base/bif/plugins/__load__.zeek", "scripts/builtin-plugins/__load__.zeek",
+        *(f"licenses/vcpkg-{name}.txt" for name in ("c-ares", "libpcap", "openssl", "pcre", "zlib")),
+    }
+    inventory = {}
+    if not stat.S_ISDIR(_check_resource(directory).st_mode):
+        raise ValueError("Expected a Zeek directory.")
+    for path in directory.rglob("*"):
+        info = _check_resource(path)
+        name = path.relative_to(directory).as_posix()
+        if not (name in required or
+                (name.startswith("scripts/") and path.suffix in {".zeek", ".sig", ".fp"}) or
+                (path.parent == directory / "licenses" and
+                 name.endswith((".txt", "-COPYING", "-LICENSE", "-LICENSE.3rdparty")))):
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Unexpected analyzer resource.")
+        files["Packet Lab/Zeek/" + name] = path
+        inventory[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    if not required.issubset(inventory):
+        raise ValueError("Expected the complete Zeek runtime from scripts/zeek.ps1.")
+    manifest = stage / "files.json"
+    manifest.write_text(json.dumps(inventory, sort_keys=True), encoding="ascii")
+    files["Packet Lab/Zeek/files.json"] = manifest
+    return files
+
+
+def build(directory, zeek=None):
     files = {"scope/" + name: SCOPE / name for name in DESKTOP if not name.endswith("/view.py")}
     files["README.md"] = WINDOWS / "workbench.md"
     with tempfile.TemporaryDirectory() as root:
         stage = Path(root)
+        if zeek is not None:
+            files.update(packet_lab(zeek, stage))
         files["SiteInspector.exe"] = stage / "SiteInspector.exe"
         browser._compile(files["SiteInspector.exe"])
         runtime(stage, files, *RUNTIMES[sysconfig.get_platform()])
@@ -102,6 +150,10 @@ def build(directory):
 
 
 if __name__ == "__main__":
-    if sys.platform != "win32" or len(sys.argv) != 2:
-        sys.exit("On Windows, run python -X utf8 -IB scripts/windows.py OUTPUT_DIRECTORY")
-    print(build(Path(sys.argv[1])))
+    if sys.platform != "win32":
+        sys.exit("The Windows workbench must be compiled on Windows.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--zeek", type=Path, help="Zeek directory built by scripts/zeek.ps1")
+    args = parser.parse_args()
+    print(build(args.output, args.zeek))

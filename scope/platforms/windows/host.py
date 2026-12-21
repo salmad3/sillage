@@ -83,7 +83,8 @@ def inspect_process(pid, started, lifetime):
 
 
 def tools():
-    return {"packetLab": True}
+    from . import analyzers
+    return dict(packetLab=True, **analyzers.available())
 
 
 def analyze(path):

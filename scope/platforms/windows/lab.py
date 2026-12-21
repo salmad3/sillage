@@ -7,7 +7,7 @@ from pathlib import Path
 import stat
 import threading
 
-from . import sandbox, storage
+from . import analyzers, sandbox, storage
 
 
 _MAX_INPUT = 50 * 1024**2
@@ -63,7 +63,7 @@ def shutdown():
     # EOF stops the workbench. Give the daemon import thread time to
     # terminate the job and remove the staged interpreter and profile.
     _closing.set()
-    if _busy.acquire(timeout=5):
+    if _busy.acquire(timeout=15):
         _busy.release()
 
 
@@ -75,13 +75,15 @@ def analyze(path):
             raise ValueError("Capture import canceled.")
         path = Path(path)
         data = _read(path)
+        if analyzers.available()["wireshark"]:
+            return analyzers.analyze(data, path.name, _closing)
         try:
             result = json.loads(sandbox.run(data, _closing))
         except (ValueError, RecursionError):
             raise ValueError(_INVALID) from None
         if "error" in result:
             raise ValueError(result["error"])
-        return dict(result, filename=path.name)
+        return dict(result, filename=path.name, engine="builtin")
     except OSError:
         # Never relay a local path, worker output or raw system error to the page.
         raise ValueError(_INVALID) from None
