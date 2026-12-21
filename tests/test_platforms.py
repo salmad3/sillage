@@ -11,7 +11,7 @@ from test_engine import engine, replay_engine
 
 class HostSelectionTests(unittest.TestCase):
     def test_unsupported_host_refuses_live_history_before_creating_it(self):
-        with tempfile.TemporaryDirectory() as root, patch.object(sys, "platform", "win32"):
+        with tempfile.TemporaryDirectory() as root, patch.object(sys, "platform", "linux"):
             folder = Path(root) / "history"
             with self.assertRaisesRegex(RuntimeError, "macOS"):
                 engine.Engine(folder)

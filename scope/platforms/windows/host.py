@@ -1,0 +1,78 @@
+"""Windows services for the shared workbench. No services start on import."""
+
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import sqlite3
+import stat
+
+from . import storage
+
+
+class SessionInUse(BlockingIOError):
+    pass
+
+
+def prepare():
+    local = Path(os.environ["LOCALAPPDATA"])
+    if not local.is_absolute():
+        raise ValueError("Expected an absolute local application data path.")
+    return local / "Sillage"
+
+
+def _regular(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise ValueError("Sillage requires a local folder with no linked history files.")
+
+
+@contextmanager
+def exclusive_session(folder):
+    import msvcrt
+
+    storage.private(folder)
+    path = folder / "session.lock"
+    _regular(path)
+    with path.open("a+b") as handle:
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            raise SessionInUse("This history is open in another Sillage window.") from error
+        yield  # Closing the handle also releases the byte-range lock after a crash.
+
+
+def open_history(folder):
+    storage.private(folder)
+    path = folder / "history.sqlite"
+    for suffix in ("", "-journal", "-wal", "-shm"):
+        _regular(folder / (path.name + suffix))
+    return path, sqlite3.connect(path, check_same_thread=False, timeout=3)
+
+
+def collector():
+    from .collector import Collector
+    from .udp import Datagrams
+    return Collector(datagrams=Datagrams())
+
+
+def browser(folder):
+    from .browser import Link
+    return Link(folder)
+
+
+def inspect_process(pid, started, lifetime):
+    from .identity import inspect_process
+    return inspect_process(pid, started, lifetime)
+
+
+def tools():
+    return {"wireshark": False, "zeek": False}
+
+
+def analyze(path):
+    raise ValueError("Capture import requires the macOS packet analysis sandbox.")
