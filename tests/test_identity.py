@@ -11,16 +11,28 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
 import identity
-from collector import _started
+from collector import PS_ENV, _processes, process_start
 
 
 def birth(pid):
-    date = subprocess.check_output(["/bin/ps", "-p", str(pid), "-o", "lstart="], env={"LC_ALL": "C"})
+    date = subprocess.check_output(["/bin/ps", "-p", str(pid), "-o", "lstart="], env=PS_ENV)
     _, month, day, clock, year = date.decode().split()
-    return _started(month, day, clock, year)
+    return process_start(month, day, clock, year)
 
 
 class IdentityTests(unittest.TestCase):
+    def test_repeated_local_hour_has_two_distinct_start_times(self):
+        # Both UTC instants display as 01:30 in New York on this date.
+        for hour, expected in (("05", 1793511000), ("06", 1793514600)):
+            date = f"Sun Nov 1 {hour}:30:00 2026"
+            row = _processes(f"123 1 0.0 1024 {date} /bin/sleep")[123]
+            self.assertEqual(row["started"], expected)
+            with patch.object(identity.subprocess, "check_output", return_value=date.encode()) as ps:
+                identity._verify_start(123, row["started"])
+                self.assertEqual(ps.call_args.kwargs["env"]["TZ"], "UTC0")
+                with self.assertRaisesRegex(ValueError, "exited or changed"):
+                    identity._verify_start(123, expected - 3600)
+
     def test_signed_apple_child(self):
         proc = subprocess.Popen(["/bin/sleep", "20"], env=identity._ENV)
         try:

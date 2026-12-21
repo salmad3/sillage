@@ -5,6 +5,7 @@ uninterrupted monitoring session. Drop it on stop so the next session begins
 with a fresh baseline. Results are detached from the cached counters.
 """
 
+import calendar
 import csv
 import ctypes
 import hashlib
@@ -18,6 +19,9 @@ from functools import lru_cache
 
 
 _PS = ("/bin/ps", "-axww", "-o", "pid=,ppid=,pcpu=,rss=,lstart=,comm=")
+_TOOL_ENV = {"LC_ALL": "C", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
+# lstart omits the UTC offset. A local clock can repeat an hour in autumn.
+PS_ENV = {**_TOOL_ENV, "TZ": "UTC0"}
 _NETTOP = (
     "/usr/bin/nettop",
     "-n",
@@ -57,7 +61,7 @@ def _run(cmd):
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        env={"LC_ALL": "C", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"},
+        env=PS_ENV if cmd == _PS else _TOOL_ENV,
         check=True,
         timeout=2.0,
     )
@@ -69,9 +73,10 @@ def _label(value):
 
 
 @lru_cache(maxsize=4096)
-def _started(month, day, clock, year):
+def process_start(month, day, clock, year):
+    """Convert ps lstart fields produced with PS_ENV to kernel epoch seconds."""
     hour, minute, second = map(int, clock.split(":"))
-    return int(time.mktime((int(year), _MONTHS[month], int(day), hour, minute, second, 0, 0, -1)))
+    return calendar.timegm((int(year), _MONTHS[month], int(day), hour, minute, second))
 
 
 def _processes(raw):
@@ -82,7 +87,7 @@ def _processes(raw):
             continue
         try:
             pid, ppid, cpu, rss = int(fields[0]), int(fields[1]), float(fields[2]), int(fields[3])
-            start = _started(*fields[5:9])
+            start = process_start(*fields[5:9])
         except (ValueError, KeyError, OverflowError):
             continue
         executable = fields[9].strip()

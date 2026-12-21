@@ -11,7 +11,6 @@ import stat
 import struct
 import subprocess
 import sys
-import time
 import unicodedata
 
 
@@ -28,17 +27,18 @@ def _valid(pid, started):
 
 
 def _verify_start(pid, expected):
+    # Only the parent invokes ps. Keep the isolated worker independent of the collector.
+    from collector import PS_ENV, process_start
+
     # Read lstart only. No command line, arguments or target environment.
     try:
         raw = subprocess.check_output(
             ["/bin/ps", "-p", str(pid), "-o", "lstart="], stdin=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, env=_ENV, timeout=1,
+            stderr=subprocess.DEVNULL, env=PS_ENV, timeout=1,
         )
         _, month, day, clock, year = raw.decode("ascii").split()
-        number = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split().index(month) + 1
-        h, m, s = map(int, clock.split(":"))
-        start = int(time.mktime((int(year), number, int(day), h, m, s, 0, 0, -1)))
-    except (OSError, subprocess.SubprocessError, ValueError, OverflowError):
+        start = process_start(month, day, clock, year)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, OverflowError):
         raise ValueError(_CHANGED) from None
     if start != expected:
         raise ValueError(_CHANGED)
