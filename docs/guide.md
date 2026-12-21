@@ -262,15 +262,17 @@ If you installed Sillage in `~/Applications`, run `python3 -IB scripts/doctor.py
 
 ## Analyze a capture
 
-Windows includes the capture reader. On macOS, [install Wireshark and Zeek](development.md#packet-lab) first.
+On Windows, run **Set up Packet Lab.cmd** next to **Sillage.exe**, then reopen Sillage. The [setup command](../packages/windows/workbench.md#packet-lab) downloads Wireshark once. Zeek comes with the workbench. On macOS, [install Wireshark and Zeek](development.md#packet-lab) separately. Look for **Wireshark and Zeek** beside the packet count after an import.
 
 Open **Packet Lab → Try synthetic sample**. The example starts with a lookup for `hello.example`. In **DNS**, follow the answer `203.0.113.80` back to **Connections**. The browser contacted that address and received a reply. **HTTP** shows the GET and its response code. **TLS** is empty because the example used plain HTTP.
 
 Choose **Open capture** to read one local, uncompressed PCAP or PCAPNG file. The limits are 50 MiB and 250,000 packets. If the capture mixes link types, export one interface first. The workbench shows up to 1,000 connections and 250 records per protocol. Only captures with usable process metadata can identify an app. Select a connection to look up its responder IP in local history. An address match alone cannot identify the process that made the earlier connection.
 
-On Windows, Packet Lab reads TCP and UDP conversations, ICMP echo exchanges, DNS answers, HTTP/1 hosts and visible TLS handshakes. It needs the opening SYN to interpret TCP data in each direction and examines up to 16 KiB per direction. A partial capture can show transferred bytes with no corresponding host or request. Fragmented packets and unsupported protocols can contribute to file totals without appearing in the connection table.
+With Wireshark and Zeek, **Connections** shows the service Zeek recognized, even when it ran on an unusual port. A mail exchange on port 8025, for example, can show up as SMTP. If Zeek only saw an opening banner, you might see TCP instead. **DNS**, **HTTP** and **TLS** show selected fields. Packet Lab does not decrypt traffic.
 
-The original file stays in place. Results stay out of monitoring history. Both readers run locally, with temporary files removed after processing.
+Before setup, Windows shows **Built-in reader**. It counts TCP and UDP conversations and ICMP echo exchanges. Its DNS, HTTP/1 and TLS tables can miss fragments and requests late in a stream. It needs the opening SYN and reads up to 16 KiB in each TCP direction.
+
+The original file stays in place. The tools work locally on a temporary copy. Their temporary logs can contain more detail than the workbench shows. Sillage removes the working files after processing and keeps the results out of monitoring history.
 
 ## Coverage and privacy
 
@@ -279,4 +281,4 @@ The original file stays in place. Results stay out of monitoring history. Both r
 - Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. It does not change the VPN, firewall, DNS or proxy settings.
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 800,000 nonzero socket changes, 200,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
 - Sillage keeps history in a [local database](development.md#desktop-build). Windows stores it in `%LOCALAPPDATA%\Sillage` with access for the account, administrators and SYSTEM. It has no separate database encryption. **Settings → Clear history** deletes activity, pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
-- To remove Sillage, first turn off the extension link and remove its extension if installed. Quit the app, then remove the application and its data folder. Wireshark and Zeek remain separate.
+- To remove Sillage, first turn off the extension link and remove its extension if installed. Quit the app, then remove the application and its data folder. The Windows packet tools live inside the extracted application folder. On macOS, Wireshark and Zeek remain separate.

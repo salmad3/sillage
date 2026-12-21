@@ -15,7 +15,15 @@ Windows can restrict TCP counters and UDP tracing. Check the coverage notices fi
 
 ## Packet Lab
 
-Choose **Packet Lab → Try synthetic sample** to see the DNS answer and the HTTP request that followed it. **Open capture** reads one uncompressed PCAP or PCAPNG file from a local fixed drive. The limits are 50 MiB and 250,000 packets. The included reader runs in an isolated Windows process and needs no packet driver. It reads TCP and UDP conversations, ICMP echo exchanges, DNS, HTTP/1 and visible TLS hello fields. Missing handshakes, fragments or gaps can leave the protocol tables incomplete. App names require process records in the file. Capture results stay out of history.
+For full analysis, close Sillage and run **Set up Packet Lab.cmd** beside **Sillage.exe** as your regular user. Reopen Sillage and choose **Packet Lab → Try synthetic sample**. Look for **Wireshark and Zeek** beside the packet count. Follow the DNS answer for `hello.example` to the HTTP request that came next.
+
+The ZIP includes Zeek 9.0.2. Setup downloads Wireshark 5.0.1 and the 7-Zip extraction tools, verifies their SHA-256 digests and extracts the offline tools into `Packet Lab\Wireshark`. The extractors are temporary. No packet driver, service or administrator access is needed. Zeek for Windows is experimental. On ARM64, Wireshark runs natively and Zeek uses Windows 11’s x64 emulation.
+
+**Open capture** reads one uncompressed PCAP or PCAPNG file from a local fixed drive, up to 50 MiB and 250,000 packets. The analyzers run in isolation. Sillage removes its temporary copy and logs after the import. App names require process records in the file. Results stay out of history.
+
+**Built-in reader** works without a download. It can show connection totals and visible DNS, HTTP/1 and TLS details. It skips fragments and examines the first 16 KiB in each TCP direction starting at the handshake.
+
+If setup fails, check that the extracted folder is writable and that you can reach GitHub and wireshark.org. Setup leaves an existing Wireshark folder alone. For a changed or incomplete installation, extract a fresh copy of the ZIP to a new folder and run setup there. A failed full analysis reports the error without retrying in the built-in reader.
 
 ## Browser activity
 

@@ -80,7 +80,7 @@ The workbench samples every three seconds and keeps up to seven days of metadata
 For a closer look at a connection, start with the browser or a saved capture.
 
 - [Site Inspector](docs/guide.md#set-up-site-inspector) runs in Chrome, Brave, Edge, Chromium and Vivaldi. Load it in each browser you use and choose which sites it can observe.
-- [Packet Lab](docs/guide.md#analyze-a-capture) opens local PCAP and PCAPNG files. Windows includes a reader. On macOS, install Wireshark and Zeek. The live monitor records no packet contents.
+- [Packet Lab](docs/guide.md#analyze-a-capture) reads saved PCAP and PCAPNG files with Wireshark and Zeek. On Windows, run **Set up Packet Lab.cmd** once for full analysis. The live monitor records no packet contents.
 
 ## Monorepo
 

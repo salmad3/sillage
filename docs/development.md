@@ -110,7 +110,7 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | `make test-companion` | Renders the standard and Precision popups and the options page with synthetic responses in both themes |
 | `make test-traffic` | Exercises the bundled Site traffic and Measured views with a fresh offline fixture. Requires Chromium and the QA dependencies |
 | `make figures` | Checks the [displayed measurements](#screenshots) and renders both themes in `figures/` |
-| `make test-import` | Exercises the real parsers with the two bundled traces |
+| `make test-import` | Exercises Wireshark and Zeek with the bundled examples and generated protocol and reassembly tests |
 | `make test-ui` | Regenerates the ignored `qa/fixture.json` and tests the dashboard and companion. Requires the packet tools |
 | `make test-native` | Runs the real helper and extension in an isolated browser profile. Requires a volume that supports file cloning |
 | `make precision` | Builds an unpacked copy with debugger and local storage permissions in `release/Sillage Precision` |
@@ -118,7 +118,9 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 
 The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS job](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The two native macOS browser tests run locally.
 
-The Windows jobs build x64 and ARM64 packages and launch each extracted desktop with `--verify` in temporary storage. They exercise live IPv4 and IPv6 [TCP path counters](../tests/test_windows_collector.py), [Packet Lab isolation and imports](../qa/windows_lab.py), [UDP transfers](../tests/test_windows_udp.py), [history](../tests/test_windows_history.py), the dashboard, native messaging and both extensions. The [browser test](../qa/windows.cjs) runs Chrome for Testing in disposable profiles against a [local HTTP/3 server](../qa/h3/Program.cs). The server checks that the two responses share a connection. An independent browser observer checks the encoded lengths. The test verifies loopback exclusion first, then maps the fixture peer to a public address in the test worker and, for the standard extension, the test sampler. All transfers stay on loopback. Only the package is uploaded.
+The Windows jobs test each extracted x64 and ARM64 workbench twice. They run the [built-in reader](../qa/windows_lab.py), invoke the same setup command a user would run, then [check the full analyzers](../qa/windows_deep.py) against the Mac reference. Both passes exercise the desktop with `--verify`. The [Zeek workflow](../.github/workflows/zeek.yml) builds the x64 runtime once and caches it by the build script digest. A first build can take about an hour.
+
+Other Windows checks cover live IPv4 and IPv6 [TCP path counters](../tests/test_windows_collector.py), [UDP transfers](../tests/test_windows_udp.py), [history](../tests/test_windows_history.py), the dashboard, native messaging and both extensions. The [browser test](../qa/windows.cjs) runs Chrome for Testing in disposable profiles against a [local HTTP/3 server](../qa/h3/Program.cs). The server checks that the two responses share a connection. An independent browser observer checks the encoded lengths. The test verifies loopback exclusion first, then maps the fixture peer to a public address in the test worker and, for the standard extension, the test sampler. All transfers stay on loopback. The workflow uploads the Zeek runtime and the two original workbench packages. It excludes captures, analyzer logs and browser profiles.
 
 `make test-native` and `make test-precision` require a separate Apple silicon build of Chrome for Testing at `~/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app`. Both tests ignore `MACSCOPE_CHROMIUM`. The Playwright version in the lockfile installs a different build.
 
@@ -174,9 +176,36 @@ The [HTTP/2 test](../qa/precision.cjs) runs Chrome for Testing in disposable pro
 
 ## Packet Lab
 
-On Windows, the native file picker supplies the path. The [importer](../scope/platforms/windows/lab.py) opens a regular file on a local fixed drive and rejects reparse points and alternate streams. The [launcher](../scope/platforms/windows/sandbox.py) stages the embedded interpreter and the reader in a temporary directory. Each import gets a [Windows AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer) with no capabilities. The parent checks the token before sending the file bytes over an anonymous pipe. A job object limits the reader to one process, 384 MiB of private memory and 25 seconds of CPU time. The parent stops waiting after 35 seconds and accepts up to 4 MiB of JSON. There is no fallback to a reader running with the workbench’s permissions.
+Both desktops use the [same commands and summary code](../scope/capture_summary.py). Wireshark reads the file statistics and, for PCAPNG, extracts process records before conversion to PCAP. A process match needs one unambiguous pair of endpoints and a transport. Zeek reassembles streams and identifies services. The workbench reads selected fields from `conn.log`, `dns.log`, `ssl.log` and `http.log`. The projection accepts up to 1,000 connections and 250 events from each other log. A service can appear under Connections without a separate protocol table.
 
-The [capture reader](../scope/platforms/windows/packet.py) handles Ethernet, VLAN, loopback, raw IP and Linux cooked captures. It separates interfaces and sections even when endpoints overlap. It counts original packet lengths for the file and IP bytes for each TCP, UDP or ICMP echo conversation. It skips fragmented and unsupported traffic. The [protocol reader](../scope/platforms/windows/protocols.py) handles DNS, HTTP/1 and visible TLS hello fields. TCP parsing starts at the SYN in each direction and stops at a gap or the first 16 KiB. These limits can leave fewer records than Zeek. The reader never tries to decrypt traffic.
+### Windows tools
+
+For the same package CI builds, download the `zeek-windows-x64` artifact from the same revision and extract it to `release/Zeek`. To compile it yourself, run [scripts/zeek.ps1](../scripts/zeek.ps1) in an x64 Visual Studio Developer PowerShell 7.4 or later with the Windows SDK, CMake, Ninja and Git for Windows. Use a new, short build directory on a drive with room for the source tree and intermediate objects.
+
+```powershell
+./scripts/zeek.ps1 -OutputDirectory release -BuildDirectory D:\sz
+```
+
+The build restores five Spicy include directories as Windows junctions. It also changes the name of libkqueue’s internal close notification pipe to use the [AppContainer namespace](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createnamedpipea). Both ends belong to the same process. The build stops if the expected source line changes.
+
+With either runtime, run these commands in place of the [basic build](#windows). The x64 Zeek build runs under x64 emulation on Windows 11 on Arm. [Zeek describes Windows support as experimental](https://docs.zeek.org/en/current/building-from-source.html).
+
+```powershell
+python -X utf8 -IB scripts/windows.py release --zeek release/Zeek
+Expand-Archive release/sillage-workbench-windows.zip release/workbench
+& './release/workbench/Set up Packet Lab.cmd'
+& ./release/workbench/runtime/python.exe -X utf8 -IB qa/windows_deep.py
+```
+
+Without `--zeek`, the developer build includes only the built-in reader. In the full package, [setup](../scripts/wireshark.py) downloads pinned Wireshark and 7-Zip archives. It verifies each digest before extraction and keeps only the offline analysis tools, libraries, protocol resources and notices. The app never searches the system path for analyzers.
+
+The [Windows importer](../scope/platforms/windows/lab.py) opens a regular file on a local fixed drive and rejects reparse points and alternate streams. Each import gets a new [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer) with no capabilities. The [launcher](../scope/platforms/windows/sandbox.py) checks the suspended process token before resuming it. Each job permits one process and 25 CPU seconds. The private memory limit is 384 MiB for the built-in reader and 768 MiB per external tool.
+
+For [full analysis](../scope/platforms/windows/analyzers.py), Sillage copies only files in the installed inventories, checks the hashes and keeps the input and tools read-only to the parsers. Zeek gets a writable log directory. Sillage checks for oversized output, links and unexpected directories, then removes the workspace. The time limit is 40 seconds for the whole import. The built-in reader receives the capture over a pipe and has 35 seconds to return up to 4 MiB of JSON.
+
+The [built-in reader](../scope/platforms/windows/packet.py) handles Ethernet, VLAN, loopback, raw IP and Linux cooked captures. It separates interfaces and sections even when endpoints overlap. It counts original packet lengths for the file and IP bytes for each TCP, UDP or ICMP echo conversation. It skips fragmented and unsupported traffic. The [protocol reader](../scope/platforms/windows/protocols.py) handles DNS, HTTP/1 and visible TLS hello fields. TCP parsing starts at the SYN in each direction and stops at a gap or the first 16 KiB.
+
+### macOS tools
 
 On macOS, the app expects `capinfos`, `editcap` and `tshark` in `/Applications/Wireshark.app/Contents/MacOS` and Zeek at `~/.local/opt/zeek-9.0.2/bin/zeek`. Each parser runs under the macOS sandbox. If your installation differs, adjust [the parser paths](../scope/trace.py) and [the availability checks](../scope/platforms/macos.py) together before building.
 
@@ -188,11 +217,14 @@ export WG_TEST_ZEEK="$(brew --prefix zeek)/bin/zeek"
 make test-import test-ui
 ```
 
-[Network-demo.pcapng](../scope/Network-demo.pcapng) contains a synthetic DNS exchange and HTTP request. [hello.pcap](../test-tls/hello.pcap) exercises the TLS parser. Keep real traffic out of issues, pull requests and fixtures.
+[Network-demo.pcapng](../scope/Network-demo.pcapng) contains a synthetic DNS exchange and HTTP request. [hello.pcap](../test-tls/hello.pcap) exercises the TLS parser. The [generated traces](../qa/deep_captures.py) cover SMTP on an unusual port, FTP, POP3, an unconfirmed SSH banner, fragmented DNS and a second HTTP request after an 18,000-byte body. Keep real traffic out of issues, pull requests and fixtures.
+
+Run `python3 -IB qa/packet_catalog.py` on a Mac with Wireshark 5.0.1 and Zeek 9.0.2 in the default locations. The [registry check](../qa/packet_catalog.py) compares sorted TShark filter names and enabled Zeek analyzers with the same reference digests used on Windows. Review any differences before updating a version. A registry match checks availability. The capture tests check actual analysis.
 
 ## Bundled assets
 
 - The Windows workbench includes [embedded CPython 3.14.11](https://www.python.org/downloads/release/python-31411/) and [Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50). The archive carries the upstream terms in `runtime/LICENSE.txt` and `WebView2/`.
+- The full Windows package carries [Zeek 9.0.2](https://github.com/zeek/zeek/releases/tag/v9.0.2) and its notices under `Packet Lab/Zeek/`. The optional setup extracts [Wireshark](https://www.wireshark.org/) separately and keeps `COPYING.txt` with the tools.
 - The [MIT license](../LICENSE) covers Sillage. The build includes it in the app.
 - [Instrument Sans](../fonts/instrument-sans-LICENSE.txt) ships under the SIL Open Font License 1.1. The [extension](../scope/BraveSource/OFL.txt) carries its own copy of that notice.
 - [Lucide](../Lucide-LICENSE) supplies the dashboard icons. The page includes the upstream notices from the version in the [lockfile](../qa/package-lock.json).
