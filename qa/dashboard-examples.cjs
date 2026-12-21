@@ -5,7 +5,7 @@
 // its executable path if needed. No live app or saved data.
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
-const dashboardInput = require('./dashboard-input.cjs');
+const { dashboardInput, fixtureEnv } = require('./dashboard-input.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -268,14 +268,13 @@ async function trafficFigures(page, { source, selected }, shot) {
 async function main() {
   fs.mkdirSync(out, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sillage-example-'));
-  const env = { HOME: tmp, CFFIXED_USER_HOME: tmp, TMPDIR: tmp, TZ: 'UTC', PATH: process.env.PATH };
   let browser;
   try {
     const f = dashboardInput(root);
     browser = await chromium.launch({
       headless: true,
       executablePath: process.env.MACSCOPE_CHROMIUM,
-      env,
+      env: fixtureEnv(tmp),
       args: [
         '--disable-background-networking',
         '--disable-sync',

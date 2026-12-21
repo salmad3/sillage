@@ -24,25 +24,25 @@ def generate(out):
         description="Measure received bytes on tabs you choose. Requires Sillage 2.10 or later.",
     )
     manifest["permissions"].extend(["storage", "debugger"])
-    (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (out / "manifest.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
     for file in ASSETS + ("status.js", "status.css"):
         shutil.copyfile(BASE / file, out / file)
     for file in ("meter.js", "relay.js", "panel.js", "panel.css"):
         shutil.copyfile(EXTRA / file, out / file)
-    worker = (BASE / "worker.js").read_text()
-    (out / "worker.js").write_text(worker + "\nimportScripts('meter.js', 'relay.js');\n")
-    html = (BASE / "status.html").read_text()
+    worker = (BASE / "worker.js").read_text(encoding="utf-8")
+    (out / "worker.js").write_bytes((worker + "\nimportScripts('meter.js', 'relay.js');\n").encode("utf-8"))
+    html = (BASE / "status.html").read_text(encoding="utf-8")
     for marker, addition in (
         ("</head>", '<link rel="stylesheet" href="panel.css" />\n    <script src="panel.js" defer></script>\n  '),
         ('<button class="compact" type="button" id="showLink"',
          '<button class="compact" id="showMeter" type="button">This tab</button>\n      '),
         ('<div class="siteHead">', '<div class="legend" id="siteScope">Site across tabs and profiles</div>\n        '),
-        ('<main id="site" hidden>', (EXTRA / "panel.html").read_text() + '    '),
+        ('<main id="site" hidden>', (EXTRA / "panel.html").read_text(encoding="utf-8") + '    '),
     ):
         if html.count(marker) != 1:
             raise ValueError("The standard popup layout changed")
         html = html.replace(marker, addition + marker)
-    (out / "status.html").write_text(html)
+    (out / "status.html").write_bytes(html.encode("utf-8"))
 
 
 def build(directory):

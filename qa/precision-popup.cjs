@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
+const { runPython, siteInput } = require('./dashboard-input.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -13,11 +13,8 @@ async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'precision-view-'));
   let browser;
   try {
-    const python = process.env.PYTHON || '/usr/bin/python3';
-    const ext = execFileSync(python, ['-IB', path.join(root, 'scripts/precision.py'), tmp], {
-      encoding: 'utf8',
-    }).trim();
-    const fixture = JSON.parse(execFileSync(python, ['-IBS', path.join(__dirname, 'site-fixture.py'), root]));
+    const ext = runPython(tmp, path.join(root, 'scripts/precision.py'), tmp).trim();
+    const fixture = siteInput();
     const cached = path.join(
       os.homedir(),
       'Library/Caches/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-mac-arm64/chrome-headless-shell',

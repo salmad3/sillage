@@ -2,9 +2,11 @@
 // Exercise the bundled dashboard against a synthetic bridge, never a live DB.
 const assert = require('node:assert/strict');
 const fs = require('node:fs'),
+  os = require('node:os'),
   path = require('node:path');
 const { chromium } = require('playwright-core');
-const { snapshot, rules } = require('./dashboard-input.cjs')();
+const { dashboardInput } = require('./dashboard-input.cjs');
+const { snapshot, rules } = dashboardInput();
 const load = (name) => fs.readFileSync(path.resolve(__dirname, '..', name), 'utf8');
 let html = load('scope/index.html');
 if (process.argv.includes('--source')) {
@@ -36,7 +38,7 @@ if (process.argv.includes('--source')) {
   );
 }
 const exe = path.join(
-  process.env.HOME,
+  os.homedir(),
   'Library/Caches/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-mac-arm64/chrome-headless-shell',
 );
 (async () => {

@@ -2,22 +2,19 @@
 // All hosts in this fixture are illustrative. Never load a user's Brave profile.
 const assert = require('node:assert/strict'),
   path = require('node:path'),
+  os = require('node:os'),
   fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
 const bin = path.join(
-  process.env.HOME,
+  os.homedir(),
   'Library/Caches/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-mac-arm64/chrome-headless-shell',
 );
 const snap = process.argv.includes('--preview');
 const figures = process.argv.includes('--figures');
 const root = path.resolve(__dirname, '..');
-const { execFileSync } = require('node:child_process');
-const fixture = JSON.parse(
-  execFileSync(process.env.PYTHON || '/usr/bin/python3', ['-IBS', path.join(__dirname, 'site-fixture.py'), root], {
-    encoding: 'utf8',
-  }),
-);
+const { siteInput } = require('./dashboard-input.cjs');
+const fixture = siteInput();
 assert.equal(fixture.series.length, 30);
 assert.equal(fixture.series.reduce((a, b) => a + b), fixture.rx + fixture.tx);
 for (const row of fixture.rows) assert.match(row.host, /\.example$/);

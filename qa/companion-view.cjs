@@ -2,11 +2,12 @@
 // Isolated status UI. Script stubs the worker, clipboard and options page.
 const assert = require('node:assert/strict');
 const path = require('node:path'),
+  os = require('node:os'),
   fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright-core');
 const bin = path.join(
-  process.env.HOME,
+  os.homedir(),
   'Library/Caches/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-mac-arm64/chrome-headless-shell',
 );
 const preview = process.argv.includes('--preview');
