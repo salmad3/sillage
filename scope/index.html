@@ -8896,6 +8896,39 @@ let S = null,
   dead = false;
 const pending = new Map(),
   cached = new Map();
+const windowsHost = !!window.chrome?.webview;
+const postNative = (payload) => {
+  if (windowsHost) window.chrome.webview.postMessage(payload);
+  else window.webkit.messageHandlers.bridge.postMessage(payload);
+};
+if (windowsHost) {
+  window.chrome.webview.addEventListener('message', ({ data }) => {
+    if (data.siteTrafficTick) return window.__siteTrafficTick(data.siteTrafficTick);
+    const reply = data.packet || data;
+    if (data.settings && typeof reply.data?.live === 'boolean' && 'tick' in reply.data) {
+      Object.assign(reply.data, data.settings);
+      if (reply.data.menuBar) {
+        const { live, sample } = reply.data;
+        const text = !live ? 'Paused' : sample?.sources.physicalRates
+          ? '↓ ' + rate(sample.down) + '   ↑ ' + rate(sample.up)
+          : 'Waiting for network counters';
+        postNative({ id: ++ticket, action: 'trayText', text: 'Sillage · ' + text });
+      }
+    }
+    window.receive(reply);
+  });
+  document.querySelector('.command kbd').textContent = 'Ctrl K';
+  document.querySelector('.command').title = 'Search everything (Ctrl K)';
+  document.addEventListener('keydown', (e) => {
+    if (!e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog[open]')) return;
+    if (!e.shiftKey && /^[1-9]$/.test(e.key)) window.__go(+e.key);
+    else if (e.shiftKey && e.key.toLowerCase() === 'p') window.__pause();
+    else if (e.shiftKey && e.key.toLowerCase() === 'f') window.__freeze();
+    else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+}
 function request(action, params = {}) {
   const id = ++ticket;
   return new Promise((resolve, reject) => {
@@ -8907,7 +8940,7 @@ function request(action, params = {}) {
       ['saveReport', 'pickTrace', 'braveLink'].includes(action) ? 900000 : action === 'demoTrace' ? 60000 : 18000,
     );
     pending.set(id, { resolve, reject, timeout });
-    window.webkit.messageHandlers.bridge.postMessage({ id, action, ...params });
+    postNative({ id, action, ...params });
   });
 }
 window.receive = (msg) => {
@@ -8944,11 +8977,11 @@ async function getIcons() {
   ].slice(0, 40);
   if (!ids.length) return;
   getting = true;
-  const before = new Map((S.sample?.processes || []).map((p) => [p.pid, p.started]));
+  const before = new Map((S.sample?.processes || []).map((p) => [p.pid, p.lifetime || p.started]));
   try {
     const got = await request('icons', { pids: ids });
     if (cached.size > 3000) cached.clear();
-    const after = new Map((S?.sample?.processes || []).map((p) => [p.pid, p.started]));
+    const after = new Map((S?.sample?.processes || []).map((p) => [p.pid, p.lifetime || p.started]));
     for (const pid of ids)
       if (before.has(pid) && after.get(pid) === before.get(pid))
         cached.set(pid, got[pid]?.startsWith('data:image/png;base64,') ? got[pid] : null);
@@ -8965,7 +8998,7 @@ function mountNavigation() {
   for (const [i, key] of Object.keys(pages).entries()) {
     if (['apps', 'flows', 'links'].includes(key)) continue;
     const [label, symbol] = pages[key];
-    const title = `title="${esc(label)} (⌘${i + 1})"`;
+    const title = `title="${esc(label)} (${windowsHost ? 'Ctrl ' : '⌘'}${i + 1})"`;
     if (key === 'settings') {
       el('preferences').innerHTML = btn('nav', '', symbol, '', key, title + ' aria-label="Settings"');
     } else {
@@ -9021,6 +9054,9 @@ function sidebar() {
       : '',
     S.error,
     ...(S.sample?.warnings || []),
+    windowsHost && S.apps.some((a) => a.measured && a.partial)
+      ? '* App rates include only connections with verified counters.'
+      : '',
   ]
     .filter(Boolean)
     .join('  ');
@@ -9126,8 +9162,8 @@ function pager(total, size = 60, off = page * size, act = 'page') {
 }
 const mono = (v) => `<span class="mono">${esc(v)}</span>`;
 const speedCols = (w, kind = 'rates') => [
-  ['down', 'Down', w, (a) => `<span class="down">${liveRates(a.down, kind)}</span>`, 1],
-  ['up', 'Up', w, (a) => `<span class="up">${liveRates(a.up, kind)}</span>`, 1],
+  ['down', 'Down', w, (a) => `<span class="down">${liveRates(a.down, kind, a)}</span>`, 1],
+  ['up', 'Up', w, (a) => `<span class="up">${liveRates(a.up, kind, a)}</span>`, 1],
 ];
 const dot = (val) => (val ? N(val) : '—');
 const has = (a, keys, search = q) =>
@@ -9151,8 +9187,8 @@ function appsTable(short = false) {
             ['name', 'Executable', 25],
             ['pid', 'PID', 9, null, 1],
             ['ppid', 'Parent', 10, null, 1],
-            ['cpu', 'CPU', 10, (t) => pct(t.cpu), 1],
-            ['rss', 'Memory', 11, (t) => byte(t.rss), 1],
+            ['cpu', 'CPU', 10, (t) => (t.cpuKnown === false ? '—' : pct(t.cpu)), 1],
+            ['rss', 'Memory', 11, (t) => (t.rssKnown === false ? '—' : byte(t.rss)), 1],
             ['started', 'Start', 11, (t) => ts(t.started), 1],
           ],
           tasks.slice(page * 60, page * 60 + 60),
@@ -9237,7 +9273,7 @@ function flowsTable() {
       'Endpoint',
       24,
       (f) =>
-        `<div class="clip" title="${esc(endpoint(f))}">${mono(f.peer ? endpoint(f) : local(f))}<small>${esc(f.peer ? f.scope : 'Local binding')} · ${esc(f.interface || 'Any')}</small></div>`,
+        `<div class="clip" title="${esc(endpoint(f))}">${mono(f.peer ? endpoint(f) : local(f))}<small>${esc(f.peer ? f.scope : 'Local binding')} · ${esc(f.interface || (windowsHost ? 'Unassigned' : 'Any'))}</small></div>`,
     ],
     ['proto', 'Type', 8, (f) => esc(f.service || f.proto)],
     ['state', 'State', 14, (f) => state(f.state)],
@@ -9354,8 +9390,8 @@ function historyTable() {
     : [
         ...common,
         ['ppid', 'Parent PID', 12, null, 1],
-        ['cpu', 'Peak CPU', 13, (t) => pct(t.cpu), 1],
-        ['rss', 'Peak RSS', 16, (t) => byte(t.rss), 1],
+        ['cpu', 'Peak CPU', 13, (t) => (t.cpuKnown === false ? '—' : pct(t.cpu)), 1],
+        ['rss', 'Peak RSS', 16, (t) => (t.rssKnown === false ? '—' : byte(t.rss)), 1],
       ];
   return panel(
     title(
@@ -9389,6 +9425,9 @@ async function history() {
   }
 }
 function labPage() {
+  if (windowsHost)
+    return panel(title('Packet Lab') +
+      '<p class="bodycopy">Saved capture analysis currently requires the macOS packet sandbox. Live monitoring and Site Inspector run without a packet driver.</p>');
   let ready = S.tools.wireshark && S.tools.zeek;
   let tools = panel(
     title('Analysis tools', 'Local processing only') +
@@ -9481,8 +9520,8 @@ function settings() {
       pref('Browser activity','Review request sources, certificate errors and insecure redirects. Choose which checks to record and when to flag a pattern.',
          btn('transportOpen','Browser activity','shield-check')) +
       pref(
-        'Menu bar monitor',
-        'Show throughput in the menu bar while this app is running.',
+        windowsHost ? 'Notification area' : 'Menu bar monitor',
+        windowsHost ? 'Show current rates when you hover over the Sillage icon.' : 'Show throughput in the menu bar while this app is running.',
         btn(
           'menu',
           S.menuBar ? 'Enabled' : 'Off',
@@ -9504,7 +9543,9 @@ function settings() {
     title('Visibility limits') +
       pref(
         'Process and connection sampling',
-        'Very short events, protected processes and some UDP peers may be missed. Sillage groups helper processes with their app when possible. No command arguments are saved.',
+        windowsHost
+          ? 'Windows reports TCP counters and active UDP peers. An asterisk marks partial app rates. A dash means no measurement. Protected processes and short connections can be missed. HTTP/3 requires browser confirmation in Precision.'
+          : 'Very short events, protected processes and some UDP peers may be missed. Sillage groups helper processes with their app when possible. No command arguments are saved.',
       ) +
       pref(
         'Traffic and encryption',
@@ -9541,8 +9582,8 @@ function drawDetail() {
     } else {
       head = byApp ? who(a) : '<h2>' + esc(a.name) + '</h2>';
       body = metrics([
-        ['Download', liveRates(a.down, byApp ? 'rates' : 'physical'), 'down'],
-        ['Upload', liveRates(a.up, byApp ? 'rates' : 'physical'), 'up'],
+        ['Download', liveRates(a.down, byApp ? 'rates' : 'physical', a), 'down'],
+        ['Upload', liveRates(a.up, byApp ? 'rates' : 'physical', a), 'up'],
         ...(byApp
           ? [
               ['CPU · per core', pct(a.cpu)],
@@ -9642,13 +9683,13 @@ function drawDetail() {
       );
       if (type === 'flow')
         fields.push(
-          ['Download', liveRates(r.down)],
-          ['Upload', liveRates(r.up)],
-          ['Socket received', byte(r.rx)],
-          ['Socket sent', byte(r.tx)],
+          ['Download', liveRates(r.down, 'rates', r)],
+          ['Upload', liveRates(r.up, 'rates', r)],
+          ['Socket received', r.observed === false ? '—' : byte(r.rx)],
+          ['Socket sent', r.observed === false ? '—' : byte(r.tx)],
           ['Retransmitted', byte(r.retrans)],
         );
-      fields.push(['Observed in', byte(r.seenRx ?? r.rx)], ['Observed out', byte(r.seenTx ?? r.tx)]);
+      fields.push(['Observed in', r.observed === false ? '—' : byte(r.seenRx ?? r.rx)], ['Observed out', r.observed === false ? '—' : byte(r.seenTx ?? r.tx)]);
     } else
       fields.push(
         [type === 'saved' ? 'Peak CPU' : 'CPU', pct(r.cpu)],
@@ -9836,8 +9877,8 @@ async function refresh(action = 'snapshot', params = {}) {
       changed = S?.span !== data.span || S?.tick !== data.tick || Boolean(S?.sample) !== Boolean(data.sample);
     const prevTasks = S?.sample?.processes;
     if (cached.size && prevTasks && data.sample?.processes) {
-      const ids = new Map(data.sample.processes.map((p) => [p.pid, p.started]));
-      for (const p of prevTasks) if (p.started !== ids.get(p.pid) || !ids.has(p.pid)) cached.delete(p.pid);
+      const ids = new Map(data.sample.processes.map((p) => [p.pid, p.lifetime || p.started]));
+      for (const p of prevTasks) if ((p.lifetime || p.started) !== ids.get(p.pid) || !ids.has(p.pid)) cached.delete(p.pid);
     }
     S = data;
     if (caseState && caseState.note.t < S.now - S.retention) {
@@ -10114,7 +10155,7 @@ document.addEventListener('keydown', (e) => {
     render();
   }
   if (e.key === 'Enter' && e.target.matches('tr[data-act],th[data-sort],.signal[data-act]')) e.target.click();
-  if (e.metaKey && e.key.toLowerCase() === 'f' && !inspect) {
+  if ((e.metaKey || (windowsHost && e.ctrlKey)) && e.key.toLowerCase() === 'f' && !inspect) {
     e.preventDefault();
     if (inDesk()) {
       if (view === 'links') go('flows');
@@ -10171,11 +10212,13 @@ function crumbReset() {
 function setTools() {
   const b = el('freeze');
   b.innerHTML = icon(frozen ? 'play' : 'scan-line');
-  b.title = frozen ? 'Return to live data (⇧⌘F)' : 'Freeze the view while monitoring continues (⇧⌘F)';
+  b.title = (frozen ? 'Return to live data' : 'Freeze the view while monitoring continues') +
+    (windowsHost ? ' (Ctrl Shift F)' : ' (⇧⌘F)');
   b.setAttribute('aria-label', b.title);
   b.className = frozen ? 'highlight' : '';
   b.disabled = !S.live || !S.sample;
-  el('toggle').title = S.live ? 'Pause collection (⇧⌘P)' : 'Resume collection (⇧⌘P)';
+  el('toggle').title = (S.live ? 'Pause collection' : 'Resume collection') +
+    (windowsHost ? ' (Ctrl Shift P)' : ' (⇧⌘P)');
   el('savedList').innerHTML = savedViews().length
     ? '<h3>Saved views</h3>' +
       savedViews()
@@ -10262,7 +10305,7 @@ function inspectorID() {
     ['Developer', id.developer],
     ['Team ID', id.teamID],
     ['Code identifier', id.identifier],
-    ['Hardened runtime', id.hardened == null ? 'Unknown' : id.hardened ? 'Yes' : 'No'],
+    ['Hardened runtime', windowsHost ? '' : id.hardened == null ? 'Unknown' : id.hardened ? 'Yes' : 'No'],
     ['Architecture', id.architectures?.join(' · ')],
     ['Bundle', id.bundleName],
     ['Version', id.version],
@@ -10286,7 +10329,8 @@ function inspectionExtras(type, r) {
   const live = type !== 'saved';
   const tasks = S.sample?.processes || [],
     proc =
-      live && tasks.find((p) => p.pid === r.pid && (!r.started || r.started === p.started) && p.app === r.app);
+      live && tasks.find((p) => p.pid === r.pid && p.app === r.app &&
+        (windowsHost ? r.lifetime === p.lifetime : !r.started || r.started === p.started));
   const peer = r.remote && r.scope !== 'Any';
   const relation = (p, k) =>
     `<button data-act="relative" data-val="${+p.pid}" class="relative"><small>${k}</small><span class="clip">${esc(p.name)}</span><span class="mono">${p.pid}</span>${icon('chevron-right')}</button>`;
@@ -10365,7 +10409,7 @@ function searchCommands() {
       }
   }
   for (const [k, [label, ic]] of Object.entries(pages))
-    add(label, '⌘ ' + (1 + Object.keys(pages).indexOf(k)), ic, () => go(k));
+    add(label, (windowsHost ? 'Ctrl ' : '⌘ ') + (1 + Object.keys(pages).indexOf(k)), ic, () => go(k));
   add('Site traffic', 'Browser activity', 'panels-top-left', () => openTransport('traffic'));
   savedViews().forEach((s, i) => add(s.label, 'Saved view', 'bookmark', () => openSaved(i)));
   add('Inspect download peak', 'Current timeline', 'chart-no-axes-combined', () => inspectTrack('down'));
@@ -10374,8 +10418,8 @@ function searchCommands() {
   add('Bound UDP sockets', 'Connections', 'radio-tower', () => go('flows', 'bound'));
   add('Listening ports', 'Connections', 'radio-tower', () => go('flows', 'listen'));
   add('Pinned apps', 'Applications', 'pin', () => go('apps', 'pins'));
-  if (S.live) add(frozen ? 'Return to live' : 'Freeze view', '⇧ ⌘ F', 'snowflake', freezeToggle);
-  add(S.live ? 'Pause collection' : 'Resume collection', '⇧ ⌘ P', S.live ? 'pause' : 'play', () =>
+  if (S.live) add(frozen ? 'Return to live' : 'Freeze view', windowsHost ? 'Ctrl Shift F' : '⇧ ⌘ F', 'snowflake', freezeToggle);
+  add(S.live ? 'Pause collection' : 'Resume collection', windowsHost ? 'Ctrl Shift P' : '⇧ ⌘ P', S.live ? 'pause' : 'play', () =>
     refresh(S.live ? 'pause' : 'resume'),
   );
   if (term) {
@@ -10599,11 +10643,14 @@ async function extraAction(a, v, b) {
     case 'identity': {
       const target = inspect,
         p = S.sample?.processes.find((p) => p.pid === +v);
-      if (!p || !target) return true;
+      if (!p || !target || (windowsHost && target.item.lifetime !== p.lifetime)) {
+        toast('Process no longer visible.');
+        return true;
+      }
       identityRecord = { busy: true };
       render();
       try {
-        const data = await request('identity', { pid: p.pid, started: p.started });
+        const data = await request('identity', { pid: p.pid, started: p.started, lifetime: p.lifetime });
         if (inspect === target) identityRecord = data;
       } catch (e) {
         if (inspect === target) identityRecord = { error: e.message };
@@ -11654,8 +11701,9 @@ function vitalList() {
       'errors',
       'Retransmitted',
       diagram('spread'),
-      byte(h.retrans),
-      'New retransmissions since the last poll. Physical interface errors in this sample · ' +
+      s.sources?.retrans === false ? '—' : byte(h.retrans),
+      (s.sources?.retrans === false ? 'Retransmission counts unavailable. ' : 'New retransmissions since the last poll. ') +
+        'Physical interface errors in this sample · ' +
         N(h.rxErrors + h.txErrors) +
         '.',
       link('nav', 'Interfaces', 'links'),
@@ -11768,7 +11816,7 @@ function deskControls() {
               listen: 'TCP listen',
               tcp: 'TCP',
               udp: 'UDP',
-              bound: 'UDP bound',
+              ...(!windowsHost ? { bound: 'UDP bound' } : {}),
             }
           : null;
     search = `<div class="filters">${query}${options ? segments('scope', options, scope) : ''}${tab === 'flows' ? glyph('moreFilters', 'sliders-horizontal', 'Advanced filters', '', filterOpen ? 'highlight' : '') : ''}${glyph('clearFilters', 'x', 'Clear and close filters')}</div>${tab === 'flows' ? filterPanel() : ''}`;
@@ -11781,9 +11829,13 @@ function inspectorMarkup(obj) {
   const head = `<div class="selectedName">${type === 'app' ? appGlyph(r) : ''}<strong class="clip" title="${esc(r.app || r.name)}">${esc(r.app || r.name)}</strong>${type === 'app' ? glyph('pin', pinned(r.app) ? 'pin-off' : 'pin', pinned(r.app) ? 'Unpin' : 'Pin app', r.app) : ''}${glyph('expandItem', 'maximize-2', 'Open full inspector')}</div>${r.app ? appPriority(r.app, true) : ''}`;
   const show = (a, b) => `<div class="sideStat"><small>${esc(a)}</small><span>${esc(b)}</span></div>`;
   const peer = (r) =>
-    `<button class="peerRow" data-act="peerDetail" data-val="${S.sample.flows.indexOf(r)}"><span class="clip" title="${esc(endpoint(r))}">${esc(r.peer ? endpoint(r) : local(r))}</span><small>${esc(r.service || r.proto)}</small><span>${liveRates(r.up + r.down)}</span></button>`;
+    `<button class="peerRow" data-act="peerDetail" data-val="${S.sample.flows.indexOf(r)}"><span class="clip" title="${esc(endpoint(r))}">${esc(r.peer ? endpoint(r) : local(r))}</span><small>${esc(r.service || r.proto)}</small><span>${liveRates(r.up + r.down, 'rates', r)}</span></button>`;
   const flows = S.sample.flows
-    .filter((f) => (type === 'link' ? f.interface === r.name : type === 'app' ? f.app === r.app : f.pid === r.pid))
+    .filter((f) => {
+      if (type === 'link') return f.interface === r.name;
+      if (type === 'app') return f.app === r.app;
+      return f.pid === r.pid && (!windowsHost || (f.lifetime && f.lifetime === r.lifetime));
+    })
     .sort((a, b) => b.up + b.down - a.up - a.down);
   const visibleFlows =
     type === 'app' && peerScope !== 'all' ? flows.filter((f) => peerClass(f) === peerScope) : flows;
@@ -11818,11 +11870,12 @@ function inspectorMarkup(obj) {
         ['Process', r.name + ' · ' + r.pid],
         ['Local', local(r)],
         ['Remote', ip ? endpoint(r) : 'No fixed peer'],
-        ['Interface', r.interface || 'Any'],
+        ['Interface', r.interface || (windowsHost ? 'Unassigned' : 'Any')],
+        ...(r.status ? [['Counters', r.status]] : []),
         ['State', r.state],
         ['Round trip', r.rtt ? r.rtt + ' ms' : '—'],
-        ['Observed in', byte(r.seenRx)],
-        ['Observed out', byte(r.seenTx)],
+        ['Observed in', r.observed === false ? '—' : byte(r.seenRx)],
+        ['Observed out', r.observed === false ? '—' : byte(r.seenTx)],
         ['Retransmitted', byte(r.retrans)],
       ]) +
       btn('expandItem', 'Process and signature', 'fingerprint', 'ghost')
@@ -11836,8 +11889,8 @@ function inspectorMarkup(obj) {
         ['PID', r.pid],
         ['Parent', r.ppid],
         ['Started', ts(r.started, true)],
-        ['Resident', byte(r.rss)],
-        ['CPU', pct(r.cpu)],
+        ['Resident', r.rssKnown === false ? '—' : byte(r.rss)],
+        ['CPU', r.cpuKnown === false ? '—' : pct(r.cpu)],
       ]) +
       `<h3 class="sideHeading">Sockets · ${flows.length}</h3>` +
       list
@@ -11866,7 +11919,7 @@ function inspectorMarkup(obj) {
     addresses = new Set(observed.map((f) => f.remote)),
     pub = new Set(observed.filter((f) => f.scope === 'Internet').map((f) => f.remote)),
     out = observed.reduce((sum, f) => sum + (f.seenTx || 0), 0);
-  const summary = `<div class="appStats">${show('Distinct IPs', sourceAvailable('network') ? N(addresses.size) : '—')}${show('Public IPs', sourceAvailable('network') ? N(pub.size) : '—')}${show('Observed out', sourceAvailable('network') ? byte(out) : '—')}</div>`;
+  const summary = `<div class="appStats">${show('Distinct IPs', sourceAvailable('network') ? N(addresses.size) : '—')}${show('Public IPs', sourceAvailable('network') ? N(pub.size) : '—')}${show('Observed out', sourceAvailable('network') && (!windowsHost || observed.some((f) => f.observed)) ? byte(out) : '—')}</div>`;
   const focus = btn(
     'solo',
     solo === r.app ? 'Show totals' : 'Isolate traffic',
@@ -11895,7 +11948,7 @@ function rowId(o) {
       ? r.name
       : o.type === 'flow'
         ? [r.pid, r.started, r.id, local(r), endpoint(r), r.proto].join('|')
-        : r.pid + '|' + r.started;
+        : r.pid + '|' + (r.lifetime || r.started);
 }
 function paintSide() {
   const box = el('inspector'),
@@ -13540,7 +13593,7 @@ function peerClass(f) {
 function networkOverview(flows) {
   const totals = { all: 0, external: 0, near: 0, other: 0 },
     counts = { all: 0, external: 0, near: 0, other: 0 };
-  const available = sourceAvailable('rates');
+  const available = sourceAvailable('rates') && (!windowsHost || flows.some((f) => f.measured));
   for (const f of flows) {
     const k = peerClass(f);
     const n = (f.down || 0) + (f.up || 0);
@@ -13567,8 +13620,9 @@ function networkOverview(flows) {
   return `<section class="mix"><div class="mixSummary"><span>Socket traffic</span><strong>${available ? rate(totals.all) : 'Unavailable'}</strong></div><div class="mixBar" aria-hidden="true">${available ? kinds.map(bar).join('') : ''}</div>
  <div class="mixSelect">${['all', ...kinds].map(pick).join('')}</div></section>`;
 }
-function liveRates(a, k = 'rates') {
-  return sourceAvailable(k) ? rate(a) : '—';
+function liveRates(a, k = 'rates', row) {
+  if (!sourceAvailable(k) || row?.measured === false) return '—';
+  return rate(a) + (row?.partial ? ' *' : '');
 }
 function statusSummary() {
   if (!S) return '';
@@ -14098,14 +14152,14 @@ function braveSettings() {
     .join('');
   return `<div id="braveSetup"><div class="preference"><div><h3>Request sources · <span id="braveStatus">${esc(state)}</span></h3>
  <p>Site Inspector matches public responses to sockets in the same browser. It also records connection warnings. Sillage keeps browser names, hosts, initiators or extension IDs, IPs, ports and times locally for up to ${S.retention === 3600 ? '1 hour' : S.retention === 86400 ? '1 day' : '7 days'}. It excludes page contents, URL paths, queries and cookies.</p>
- <p>Open each browser you plan to use before setup. Sillage supports Chrome, Brave, Chromium, Edge and Vivaldi.</p>
+ <p>${windowsHost ? 'Use a standard installation under Program Files or Local AppData.' : 'Open each browser you plan to use before setup.'} Sillage supports Chrome, Brave, Chromium, Edge and Vivaldi.</p>
  </div>${btn('caseToggle', status.enabled ? 'Turn off…' : 'Set up…', '', '', status.enabled ? 'off' : 'on')}</div>
  ${
    status.enabled
      ? `<div class="cfSetup"><details ${status.last ? '' : 'open'}><summary>Connect Site Inspector in each browser</summary>
  <ol><li>Open the Extensions page and turn on <b>Developer mode</b>.
  <div class="cfExtensionPage"><select id="extensionPage" aria-label="Extensions page by browser">${pages}</select>${caseButton('caseBraveURL', 'Copy address')}</div></li>
- <li>Choose <b>Load unpacked</b> and select the same folder in each browser. ${caseButton('caseBraveFolder', 'Show folder')}</li>
+ <li>Choose <b>Load unpacked</b> and select the same folder in each browser.${windowsHost ? ' For per-tab measurements, choose Sillage Precision from the extracted package instead. It requires debugger permission.' : ''} ${caseButton('caseBraveFolder', 'Show folder')}</li>
  <li>Allow access to the sites you want to monitor. With monitoring on, open a public site and check <b>Link</b> in the extension. It can take 30 seconds to connect.</li></ol>
  <p>After an update or a new browser installation, choose <b>Set up again</b>. Reload Site Inspector in each browser where it’s already installed.</p></details>
  <small>Site Inspector skips private windows. Remove it in one browser to revoke its access. Turning off this link deletes saved matches, checks and related alerts for every browser. ${caseButton('caseToggle', 'Set up again', 'on')}</small></div>`
@@ -15000,7 +15054,7 @@ function stSchedule(c, delay) {
   const st = c.traffic;
   if (!st.data || !st.range.span || st.paused || st.draft) return;
   c.liveTicket = ++ticket;
-  window.webkit.messageHandlers.bridge.postMessage({
+  postNative({
     action: 'siteTrafficTick',
     id: c.liveTicket,
     delay: Math.ceil(delay),

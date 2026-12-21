@@ -115,6 +115,39 @@ let S = null,
   dead = false;
 const pending = new Map(),
   cached = new Map();
+const windowsHost = !!window.chrome?.webview;
+const postNative = (payload) => {
+  if (windowsHost) window.chrome.webview.postMessage(payload);
+  else window.webkit.messageHandlers.bridge.postMessage(payload);
+};
+if (windowsHost) {
+  window.chrome.webview.addEventListener('message', ({ data }) => {
+    if (data.siteTrafficTick) return window.__siteTrafficTick(data.siteTrafficTick);
+    const reply = data.packet || data;
+    if (data.settings && typeof reply.data?.live === 'boolean' && 'tick' in reply.data) {
+      Object.assign(reply.data, data.settings);
+      if (reply.data.menuBar) {
+        const { live, sample } = reply.data;
+        const text = !live ? 'Paused' : sample?.sources.physicalRates
+          ? '↓ ' + rate(sample.down) + '   ↑ ' + rate(sample.up)
+          : 'Waiting for network counters';
+        postNative({ id: ++ticket, action: 'trayText', text: 'Sillage · ' + text });
+      }
+    }
+    window.receive(reply);
+  });
+  document.querySelector('.command kbd').textContent = 'Ctrl K';
+  document.querySelector('.command').title = 'Search everything (Ctrl K)';
+  document.addEventListener('keydown', (e) => {
+    if (!e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog[open]')) return;
+    if (!e.shiftKey && /^[1-9]$/.test(e.key)) window.__go(+e.key);
+    else if (e.shiftKey && e.key.toLowerCase() === 'p') window.__pause();
+    else if (e.shiftKey && e.key.toLowerCase() === 'f') window.__freeze();
+    else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+}
 function request(action, params = {}) {
   const id = ++ticket;
   return new Promise((resolve, reject) => {
@@ -126,7 +159,7 @@ function request(action, params = {}) {
       ['saveReport', 'pickTrace', 'braveLink'].includes(action) ? 900000 : action === 'demoTrace' ? 60000 : 18000,
     );
     pending.set(id, { resolve, reject, timeout });
-    window.webkit.messageHandlers.bridge.postMessage({ id, action, ...params });
+    postNative({ id, action, ...params });
   });
 }
 window.receive = (msg) => {
@@ -163,11 +196,11 @@ async function getIcons() {
   ].slice(0, 40);
   if (!ids.length) return;
   getting = true;
-  const before = new Map((S.sample?.processes || []).map((p) => [p.pid, p.started]));
+  const before = new Map((S.sample?.processes || []).map((p) => [p.pid, p.lifetime || p.started]));
   try {
     const got = await request('icons', { pids: ids });
     if (cached.size > 3000) cached.clear();
-    const after = new Map((S?.sample?.processes || []).map((p) => [p.pid, p.started]));
+    const after = new Map((S?.sample?.processes || []).map((p) => [p.pid, p.lifetime || p.started]));
     for (const pid of ids)
       if (before.has(pid) && after.get(pid) === before.get(pid))
         cached.set(pid, got[pid]?.startsWith('data:image/png;base64,') ? got[pid] : null);
@@ -184,7 +217,7 @@ function mountNavigation() {
   for (const [i, key] of Object.keys(pages).entries()) {
     if (['apps', 'flows', 'links'].includes(key)) continue;
     const [label, symbol] = pages[key];
-    const title = `title="${esc(label)} (⌘${i + 1})"`;
+    const title = `title="${esc(label)} (${windowsHost ? 'Ctrl ' : '⌘'}${i + 1})"`;
     if (key === 'settings') {
       el('preferences').innerHTML = btn('nav', '', symbol, '', key, title + ' aria-label="Settings"');
     } else {
@@ -240,6 +273,9 @@ function sidebar() {
       : '',
     S.error,
     ...(S.sample?.warnings || []),
+    windowsHost && S.apps.some((a) => a.measured && a.partial)
+      ? '* App rates include only connections with verified counters.'
+      : '',
   ]
     .filter(Boolean)
     .join('  ');
@@ -345,8 +381,8 @@ function pager(total, size = 60, off = page * size, act = 'page') {
 }
 const mono = (v) => `<span class="mono">${esc(v)}</span>`;
 const speedCols = (w, kind = 'rates') => [
-  ['down', 'Down', w, (a) => `<span class="down">${liveRates(a.down, kind)}</span>`, 1],
-  ['up', 'Up', w, (a) => `<span class="up">${liveRates(a.up, kind)}</span>`, 1],
+  ['down', 'Down', w, (a) => `<span class="down">${liveRates(a.down, kind, a)}</span>`, 1],
+  ['up', 'Up', w, (a) => `<span class="up">${liveRates(a.up, kind, a)}</span>`, 1],
 ];
 const dot = (val) => (val ? N(val) : '—');
 const has = (a, keys, search = q) =>
@@ -370,8 +406,8 @@ function appsTable(short = false) {
             ['name', 'Executable', 25],
             ['pid', 'PID', 9, null, 1],
             ['ppid', 'Parent', 10, null, 1],
-            ['cpu', 'CPU', 10, (t) => pct(t.cpu), 1],
-            ['rss', 'Memory', 11, (t) => byte(t.rss), 1],
+            ['cpu', 'CPU', 10, (t) => (t.cpuKnown === false ? '—' : pct(t.cpu)), 1],
+            ['rss', 'Memory', 11, (t) => (t.rssKnown === false ? '—' : byte(t.rss)), 1],
             ['started', 'Start', 11, (t) => ts(t.started), 1],
           ],
           tasks.slice(page * 60, page * 60 + 60),
@@ -456,7 +492,7 @@ function flowsTable() {
       'Endpoint',
       24,
       (f) =>
-        `<div class="clip" title="${esc(endpoint(f))}">${mono(f.peer ? endpoint(f) : local(f))}<small>${esc(f.peer ? f.scope : 'Local binding')} · ${esc(f.interface || 'Any')}</small></div>`,
+        `<div class="clip" title="${esc(endpoint(f))}">${mono(f.peer ? endpoint(f) : local(f))}<small>${esc(f.peer ? f.scope : 'Local binding')} · ${esc(f.interface || (windowsHost ? 'Unassigned' : 'Any'))}</small></div>`,
     ],
     ['proto', 'Type', 8, (f) => esc(f.service || f.proto)],
     ['state', 'State', 14, (f) => state(f.state)],
@@ -573,8 +609,8 @@ function historyTable() {
     : [
         ...common,
         ['ppid', 'Parent PID', 12, null, 1],
-        ['cpu', 'Peak CPU', 13, (t) => pct(t.cpu), 1],
-        ['rss', 'Peak RSS', 16, (t) => byte(t.rss), 1],
+        ['cpu', 'Peak CPU', 13, (t) => (t.cpuKnown === false ? '—' : pct(t.cpu)), 1],
+        ['rss', 'Peak RSS', 16, (t) => (t.rssKnown === false ? '—' : byte(t.rss)), 1],
       ];
   return panel(
     title(
@@ -608,6 +644,9 @@ async function history() {
   }
 }
 function labPage() {
+  if (windowsHost)
+    return panel(title('Packet Lab') +
+      '<p class="bodycopy">Saved capture analysis currently requires the macOS packet sandbox. Live monitoring and Site Inspector run without a packet driver.</p>');
   let ready = S.tools.wireshark && S.tools.zeek;
   let tools = panel(
     title('Analysis tools', 'Local processing only') +
@@ -700,8 +739,8 @@ function settings() {
       pref('Browser activity','Review request sources, certificate errors and insecure redirects. Choose which checks to record and when to flag a pattern.',
          btn('transportOpen','Browser activity','shield-check')) +
       pref(
-        'Menu bar monitor',
-        'Show throughput in the menu bar while this app is running.',
+        windowsHost ? 'Notification area' : 'Menu bar monitor',
+        windowsHost ? 'Show current rates when you hover over the Sillage icon.' : 'Show throughput in the menu bar while this app is running.',
         btn(
           'menu',
           S.menuBar ? 'Enabled' : 'Off',
@@ -723,7 +762,9 @@ function settings() {
     title('Visibility limits') +
       pref(
         'Process and connection sampling',
-        'Very short events, protected processes and some UDP peers may be missed. Sillage groups helper processes with their app when possible. No command arguments are saved.',
+        windowsHost
+          ? 'Windows reports TCP counters and active UDP peers. An asterisk marks partial app rates. A dash means no measurement. Protected processes and short connections can be missed. HTTP/3 requires browser confirmation in Precision.'
+          : 'Very short events, protected processes and some UDP peers may be missed. Sillage groups helper processes with their app when possible. No command arguments are saved.',
       ) +
       pref(
         'Traffic and encryption',
@@ -760,8 +801,8 @@ function drawDetail() {
     } else {
       head = byApp ? who(a) : '<h2>' + esc(a.name) + '</h2>';
       body = metrics([
-        ['Download', liveRates(a.down, byApp ? 'rates' : 'physical'), 'down'],
-        ['Upload', liveRates(a.up, byApp ? 'rates' : 'physical'), 'up'],
+        ['Download', liveRates(a.down, byApp ? 'rates' : 'physical', a), 'down'],
+        ['Upload', liveRates(a.up, byApp ? 'rates' : 'physical', a), 'up'],
         ...(byApp
           ? [
               ['CPU · per core', pct(a.cpu)],
@@ -861,13 +902,13 @@ function drawDetail() {
       );
       if (type === 'flow')
         fields.push(
-          ['Download', liveRates(r.down)],
-          ['Upload', liveRates(r.up)],
-          ['Socket received', byte(r.rx)],
-          ['Socket sent', byte(r.tx)],
+          ['Download', liveRates(r.down, 'rates', r)],
+          ['Upload', liveRates(r.up, 'rates', r)],
+          ['Socket received', r.observed === false ? '—' : byte(r.rx)],
+          ['Socket sent', r.observed === false ? '—' : byte(r.tx)],
           ['Retransmitted', byte(r.retrans)],
         );
-      fields.push(['Observed in', byte(r.seenRx ?? r.rx)], ['Observed out', byte(r.seenTx ?? r.tx)]);
+      fields.push(['Observed in', r.observed === false ? '—' : byte(r.seenRx ?? r.rx)], ['Observed out', r.observed === false ? '—' : byte(r.seenTx ?? r.tx)]);
     } else
       fields.push(
         [type === 'saved' ? 'Peak CPU' : 'CPU', pct(r.cpu)],
@@ -1055,8 +1096,8 @@ async function refresh(action = 'snapshot', params = {}) {
       changed = S?.span !== data.span || S?.tick !== data.tick || Boolean(S?.sample) !== Boolean(data.sample);
     const prevTasks = S?.sample?.processes;
     if (cached.size && prevTasks && data.sample?.processes) {
-      const ids = new Map(data.sample.processes.map((p) => [p.pid, p.started]));
-      for (const p of prevTasks) if (p.started !== ids.get(p.pid) || !ids.has(p.pid)) cached.delete(p.pid);
+      const ids = new Map(data.sample.processes.map((p) => [p.pid, p.lifetime || p.started]));
+      for (const p of prevTasks) if ((p.lifetime || p.started) !== ids.get(p.pid) || !ids.has(p.pid)) cached.delete(p.pid);
     }
     S = data;
     if (caseState && caseState.note.t < S.now - S.retention) {
@@ -1333,7 +1374,7 @@ document.addEventListener('keydown', (e) => {
     render();
   }
   if (e.key === 'Enter' && e.target.matches('tr[data-act],th[data-sort],.signal[data-act]')) e.target.click();
-  if (e.metaKey && e.key.toLowerCase() === 'f' && !inspect) {
+  if ((e.metaKey || (windowsHost && e.ctrlKey)) && e.key.toLowerCase() === 'f' && !inspect) {
     e.preventDefault();
     if (inDesk()) {
       if (view === 'links') go('flows');

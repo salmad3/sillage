@@ -167,7 +167,7 @@ function peerClass(f) {
 function networkOverview(flows) {
   const totals = { all: 0, external: 0, near: 0, other: 0 },
     counts = { all: 0, external: 0, near: 0, other: 0 };
-  const available = sourceAvailable('rates');
+  const available = sourceAvailable('rates') && (!windowsHost || flows.some((f) => f.measured));
   for (const f of flows) {
     const k = peerClass(f);
     const n = (f.down || 0) + (f.up || 0);
@@ -194,8 +194,9 @@ function networkOverview(flows) {
   return `<section class="mix"><div class="mixSummary"><span>Socket traffic</span><strong>${available ? rate(totals.all) : 'Unavailable'}</strong></div><div class="mixBar" aria-hidden="true">${available ? kinds.map(bar).join('') : ''}</div>
  <div class="mixSelect">${['all', ...kinds].map(pick).join('')}</div></section>`;
 }
-function liveRates(a, k = 'rates') {
-  return sourceAvailable(k) ? rate(a) : '—';
+function liveRates(a, k = 'rates', row) {
+  if (!sourceAvailable(k) || row?.measured === false) return '—';
+  return rate(a) + (row?.partial ? ' *' : '');
 }
 function statusSummary() {
   if (!S) return '';

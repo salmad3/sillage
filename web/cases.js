@@ -441,14 +441,14 @@ function braveSettings() {
     .join('');
   return `<div id="braveSetup"><div class="preference"><div><h3>Request sources · <span id="braveStatus">${esc(state)}</span></h3>
  <p>Site Inspector matches public responses to sockets in the same browser. It also records connection warnings. Sillage keeps browser names, hosts, initiators or extension IDs, IPs, ports and times locally for up to ${S.retention === 3600 ? '1 hour' : S.retention === 86400 ? '1 day' : '7 days'}. It excludes page contents, URL paths, queries and cookies.</p>
- <p>Open each browser you plan to use before setup. Sillage supports Chrome, Brave, Chromium, Edge and Vivaldi.</p>
+ <p>${windowsHost ? 'Use a standard installation under Program Files or Local AppData.' : 'Open each browser you plan to use before setup.'} Sillage supports Chrome, Brave, Chromium, Edge and Vivaldi.</p>
  </div>${btn('caseToggle', status.enabled ? 'Turn off…' : 'Set up…', '', '', status.enabled ? 'off' : 'on')}</div>
  ${
    status.enabled
      ? `<div class="cfSetup"><details ${status.last ? '' : 'open'}><summary>Connect Site Inspector in each browser</summary>
  <ol><li>Open the Extensions page and turn on <b>Developer mode</b>.
  <div class="cfExtensionPage"><select id="extensionPage" aria-label="Extensions page by browser">${pages}</select>${caseButton('caseBraveURL', 'Copy address')}</div></li>
- <li>Choose <b>Load unpacked</b> and select the same folder in each browser. ${caseButton('caseBraveFolder', 'Show folder')}</li>
+ <li>Choose <b>Load unpacked</b> and select the same folder in each browser.${windowsHost ? ' For per-tab measurements, choose Sillage Precision from the extracted package instead. It requires debugger permission.' : ''} ${caseButton('caseBraveFolder', 'Show folder')}</li>
  <li>Allow access to the sites you want to monitor. With monitoring on, open a public site and check <b>Link</b> in the extension. It can take 30 seconds to connect.</li></ol>
  <p>After an update or a new browser installation, choose <b>Set up again</b>. Reload Site Inspector in each browser where it’s already installed.</p></details>
  <small>Site Inspector skips private windows. Remove it in one browser to revoke its access. Turning off this link deletes saved matches, checks and related alerts for every browser. ${caseButton('caseToggle', 'Set up again', 'on')}</small></div>`

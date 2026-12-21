@@ -26,11 +26,13 @@ function crumbReset() {
 function setTools() {
   const b = el('freeze');
   b.innerHTML = icon(frozen ? 'play' : 'scan-line');
-  b.title = frozen ? 'Return to live data (⇧⌘F)' : 'Freeze the view while monitoring continues (⇧⌘F)';
+  b.title = (frozen ? 'Return to live data' : 'Freeze the view while monitoring continues') +
+    (windowsHost ? ' (Ctrl Shift F)' : ' (⇧⌘F)');
   b.setAttribute('aria-label', b.title);
   b.className = frozen ? 'highlight' : '';
   b.disabled = !S.live || !S.sample;
-  el('toggle').title = S.live ? 'Pause collection (⇧⌘P)' : 'Resume collection (⇧⌘P)';
+  el('toggle').title = (S.live ? 'Pause collection' : 'Resume collection') +
+    (windowsHost ? ' (Ctrl Shift P)' : ' (⇧⌘P)');
   el('savedList').innerHTML = savedViews().length
     ? '<h3>Saved views</h3>' +
       savedViews()
@@ -117,7 +119,7 @@ function inspectorID() {
     ['Developer', id.developer],
     ['Team ID', id.teamID],
     ['Code identifier', id.identifier],
-    ['Hardened runtime', id.hardened == null ? 'Unknown' : id.hardened ? 'Yes' : 'No'],
+    ['Hardened runtime', windowsHost ? '' : id.hardened == null ? 'Unknown' : id.hardened ? 'Yes' : 'No'],
     ['Architecture', id.architectures?.join(' · ')],
     ['Bundle', id.bundleName],
     ['Version', id.version],
@@ -141,7 +143,8 @@ function inspectionExtras(type, r) {
   const live = type !== 'saved';
   const tasks = S.sample?.processes || [],
     proc =
-      live && tasks.find((p) => p.pid === r.pid && (!r.started || r.started === p.started) && p.app === r.app);
+      live && tasks.find((p) => p.pid === r.pid && p.app === r.app &&
+        (windowsHost ? r.lifetime === p.lifetime : !r.started || r.started === p.started));
   const peer = r.remote && r.scope !== 'Any';
   const relation = (p, k) =>
     `<button data-act="relative" data-val="${+p.pid}" class="relative"><small>${k}</small><span class="clip">${esc(p.name)}</span><span class="mono">${p.pid}</span>${icon('chevron-right')}</button>`;
@@ -220,7 +223,7 @@ function searchCommands() {
       }
   }
   for (const [k, [label, ic]] of Object.entries(pages))
-    add(label, '⌘ ' + (1 + Object.keys(pages).indexOf(k)), ic, () => go(k));
+    add(label, (windowsHost ? 'Ctrl ' : '⌘ ') + (1 + Object.keys(pages).indexOf(k)), ic, () => go(k));
   add('Site traffic', 'Browser activity', 'panels-top-left', () => openTransport('traffic'));
   savedViews().forEach((s, i) => add(s.label, 'Saved view', 'bookmark', () => openSaved(i)));
   add('Inspect download peak', 'Current timeline', 'chart-no-axes-combined', () => inspectTrack('down'));
@@ -229,8 +232,8 @@ function searchCommands() {
   add('Bound UDP sockets', 'Connections', 'radio-tower', () => go('flows', 'bound'));
   add('Listening ports', 'Connections', 'radio-tower', () => go('flows', 'listen'));
   add('Pinned apps', 'Applications', 'pin', () => go('apps', 'pins'));
-  if (S.live) add(frozen ? 'Return to live' : 'Freeze view', '⇧ ⌘ F', 'snowflake', freezeToggle);
-  add(S.live ? 'Pause collection' : 'Resume collection', '⇧ ⌘ P', S.live ? 'pause' : 'play', () =>
+  if (S.live) add(frozen ? 'Return to live' : 'Freeze view', windowsHost ? 'Ctrl Shift F' : '⇧ ⌘ F', 'snowflake', freezeToggle);
+  add(S.live ? 'Pause collection' : 'Resume collection', windowsHost ? 'Ctrl Shift P' : '⇧ ⌘ P', S.live ? 'pause' : 'play', () =>
     refresh(S.live ? 'pause' : 'resume'),
   );
   if (term) {
@@ -454,11 +457,14 @@ async function extraAction(a, v, b) {
     case 'identity': {
       const target = inspect,
         p = S.sample?.processes.find((p) => p.pid === +v);
-      if (!p || !target) return true;
+      if (!p || !target || (windowsHost && target.item.lifetime !== p.lifetime)) {
+        toast('Process no longer visible.');
+        return true;
+      }
       identityRecord = { busy: true };
       render();
       try {
-        const data = await request('identity', { pid: p.pid, started: p.started });
+        const data = await request('identity', { pid: p.pid, started: p.started, lifetime: p.lifetime });
         if (inspect === target) identityRecord = data;
       } catch (e) {
         if (inspect === target) identityRecord = { error: e.message };

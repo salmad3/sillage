@@ -84,7 +84,7 @@ function stSchedule(c, delay) {
   const st = c.traffic;
   if (!st.data || !st.range.span || st.paused || st.draft) return;
   c.liveTicket = ++ticket;
-  window.webkit.messageHandlers.bridge.postMessage({
+  postNative({
     action: 'siteTrafficTick',
     id: c.liveTicket,
     delay: Math.ceil(delay),

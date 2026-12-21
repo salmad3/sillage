@@ -97,7 +97,7 @@ function deskControls() {
               listen: 'TCP listen',
               tcp: 'TCP',
               udp: 'UDP',
-              bound: 'UDP bound',
+              ...(!windowsHost ? { bound: 'UDP bound' } : {}),
             }
           : null;
     search = `<div class="filters">${query}${options ? segments('scope', options, scope) : ''}${tab === 'flows' ? glyph('moreFilters', 'sliders-horizontal', 'Advanced filters', '', filterOpen ? 'highlight' : '') : ''}${glyph('clearFilters', 'x', 'Clear and close filters')}</div>${tab === 'flows' ? filterPanel() : ''}`;
@@ -110,9 +110,13 @@ function inspectorMarkup(obj) {
   const head = `<div class="selectedName">${type === 'app' ? appGlyph(r) : ''}<strong class="clip" title="${esc(r.app || r.name)}">${esc(r.app || r.name)}</strong>${type === 'app' ? glyph('pin', pinned(r.app) ? 'pin-off' : 'pin', pinned(r.app) ? 'Unpin' : 'Pin app', r.app) : ''}${glyph('expandItem', 'maximize-2', 'Open full inspector')}</div>${r.app ? appPriority(r.app, true) : ''}`;
   const show = (a, b) => `<div class="sideStat"><small>${esc(a)}</small><span>${esc(b)}</span></div>`;
   const peer = (r) =>
-    `<button class="peerRow" data-act="peerDetail" data-val="${S.sample.flows.indexOf(r)}"><span class="clip" title="${esc(endpoint(r))}">${esc(r.peer ? endpoint(r) : local(r))}</span><small>${esc(r.service || r.proto)}</small><span>${liveRates(r.up + r.down)}</span></button>`;
+    `<button class="peerRow" data-act="peerDetail" data-val="${S.sample.flows.indexOf(r)}"><span class="clip" title="${esc(endpoint(r))}">${esc(r.peer ? endpoint(r) : local(r))}</span><small>${esc(r.service || r.proto)}</small><span>${liveRates(r.up + r.down, 'rates', r)}</span></button>`;
   const flows = S.sample.flows
-    .filter((f) => (type === 'link' ? f.interface === r.name : type === 'app' ? f.app === r.app : f.pid === r.pid))
+    .filter((f) => {
+      if (type === 'link') return f.interface === r.name;
+      if (type === 'app') return f.app === r.app;
+      return f.pid === r.pid && (!windowsHost || (f.lifetime && f.lifetime === r.lifetime));
+    })
     .sort((a, b) => b.up + b.down - a.up - a.down);
   const visibleFlows =
     type === 'app' && peerScope !== 'all' ? flows.filter((f) => peerClass(f) === peerScope) : flows;
@@ -147,11 +151,12 @@ function inspectorMarkup(obj) {
         ['Process', r.name + ' · ' + r.pid],
         ['Local', local(r)],
         ['Remote', ip ? endpoint(r) : 'No fixed peer'],
-        ['Interface', r.interface || 'Any'],
+        ['Interface', r.interface || (windowsHost ? 'Unassigned' : 'Any')],
+        ...(r.status ? [['Counters', r.status]] : []),
         ['State', r.state],
         ['Round trip', r.rtt ? r.rtt + ' ms' : '—'],
-        ['Observed in', byte(r.seenRx)],
-        ['Observed out', byte(r.seenTx)],
+        ['Observed in', r.observed === false ? '—' : byte(r.seenRx)],
+        ['Observed out', r.observed === false ? '—' : byte(r.seenTx)],
         ['Retransmitted', byte(r.retrans)],
       ]) +
       btn('expandItem', 'Process and signature', 'fingerprint', 'ghost')
@@ -165,8 +170,8 @@ function inspectorMarkup(obj) {
         ['PID', r.pid],
         ['Parent', r.ppid],
         ['Started', ts(r.started, true)],
-        ['Resident', byte(r.rss)],
-        ['CPU', pct(r.cpu)],
+        ['Resident', r.rssKnown === false ? '—' : byte(r.rss)],
+        ['CPU', r.cpuKnown === false ? '—' : pct(r.cpu)],
       ]) +
       `<h3 class="sideHeading">Sockets · ${flows.length}</h3>` +
       list
@@ -195,7 +200,7 @@ function inspectorMarkup(obj) {
     addresses = new Set(observed.map((f) => f.remote)),
     pub = new Set(observed.filter((f) => f.scope === 'Internet').map((f) => f.remote)),
     out = observed.reduce((sum, f) => sum + (f.seenTx || 0), 0);
-  const summary = `<div class="appStats">${show('Distinct IPs', sourceAvailable('network') ? N(addresses.size) : '—')}${show('Public IPs', sourceAvailable('network') ? N(pub.size) : '—')}${show('Observed out', sourceAvailable('network') ? byte(out) : '—')}</div>`;
+  const summary = `<div class="appStats">${show('Distinct IPs', sourceAvailable('network') ? N(addresses.size) : '—')}${show('Public IPs', sourceAvailable('network') ? N(pub.size) : '—')}${show('Observed out', sourceAvailable('network') && (!windowsHost || observed.some((f) => f.observed)) ? byte(out) : '—')}</div>`;
   const focus = btn(
     'solo',
     solo === r.app ? 'Show totals' : 'Isolate traffic',
@@ -224,7 +229,7 @@ function rowId(o) {
       ? r.name
       : o.type === 'flow'
         ? [r.pid, r.started, r.id, local(r), endpoint(r), r.proto].join('|')
-        : r.pid + '|' + r.started;
+        : r.pid + '|' + (r.lifetime || r.started);
 }
 function paintSide() {
   const box = el('inspector'),

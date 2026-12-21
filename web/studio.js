@@ -136,8 +136,9 @@ function vitalList() {
       'errors',
       'Retransmitted',
       diagram('spread'),
-      byte(h.retrans),
-      'New retransmissions since the last poll. Physical interface errors in this sample · ' +
+      s.sources?.retrans === false ? '—' : byte(h.retrans),
+      (s.sources?.retrans === false ? 'Retransmission counts unavailable. ' : 'New retransmissions since the last poll. ') +
+        'Physical interface errors in this sample · ' +
         N(h.rxErrors + h.txErrors) +
         '.',
       link('nav', 'Interfaces', 'links'),
