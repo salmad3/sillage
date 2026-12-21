@@ -252,11 +252,15 @@
   width: 26%;
 }
 #ivEvidence p,
-#ivNote {
+.ivFooter {
   color: var(--dim);
   font-size: 13px;
 }
-#ivNote {
+.ivFooter {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 16px;
   border-top: 1px solid var(--line);
   padding: 10px var(--gutter);
 }
@@ -290,7 +294,7 @@
     font-size: 12px;
   }
   #ivEvidence p,
-  #ivNote {
+  .ivFooter {
     font-size: 12px;
   }
   #ivEvidence {

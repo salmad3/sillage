@@ -10,6 +10,7 @@ function ivClose() {
   const s = ivSession;
   if (!s) return;
   ivSession = null;
+  aiRelease(s);
   ivDialog.removeAttribute('aria-busy');
   ivDialog.close();
   ivDialog.replaceChildren();
@@ -19,6 +20,7 @@ function ivClose() {
   origin?.focus({ preventScroll: true });
 }
 function ivValidate(action, state) {
+  aiValidateSession(action, state);
   const s = ivSession;
   if (!s) return;
   if (
@@ -75,6 +77,7 @@ function ivAlert(d, button) {
   if (state.now - state.retention > floor) return loadCase(caseState);
   const s = ivOpen(button, null, floor);
   ivShow(s, d, d.findings[0]);
+  if (aiAutomatic) aiStart(s);
 }
 function ivSpike(c, t, button) {
   const d = c.traffic.data;
@@ -383,6 +386,7 @@ function ivShow(s, d, initial, scroll = 0) {
       <div><div class="ivKicker">${site ? 'Site investigation' : 'Alert investigation'}</div>
         <h1 id="ivHeading" title="${esc(label)}">${esc(label)}</h1><p>${esc(title)}</p>
       </div>
+      ${site ? '' : aiHeader()}
       <button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>
     </div>
     <div class="ivStrip${site ? ' withTrace' : ''}">
@@ -395,8 +399,9 @@ function ivShow(s, d, initial, scroll = 0) {
         ${site ? '' : '<p class="ivAdvice">' + esc(d.assessment.action) + '</p>'}
       </section>
       <section id="ivEvidence" aria-label="Linked evidence"></section>
+      ${site ? '' : aiPanel()}
     </div>
-    <div id="ivNote" role="status">${esc(note)}</div>
+    <div class="ivFooter"><span id="ivNote" role="status">${esc(note)}</span>${site ? '' : aiOption()}</div>
   </section>`;
   ivView(s, Math.max(0, d.findings.indexOf(initial)));
   if (scroll) el('ivScroll').scrollTop = scroll;
@@ -628,15 +633,19 @@ function ivAlertRows(d, f) {
   }
 }
 function ivView(s, index) {
+  if (s.ai) aiShow(s, false);
   const item = s.items[index];
   s.section = item;
   const evidence = el('ivEvidence');
   const [html, caption] = s.chart ? ivSpikeRows(s, item) : ivAlertRows(s.data, item);
+  const check = s.ai?.steps.find(
+    (step) => step.finding === index && ['socket_link', 'follow_up', 'connection_pattern'].includes(step.key),
+  );
   const label =
     item.section === 'peers' && s.chart?.group === 'destination' ? 'Sources' : ivSections[item.section];
   evidence.innerHTML = `<h2 data-iv-view="${esc(item.section)}" aria-live="polite">${esc(label)}</h2>
     <div id="ivScroll" tabindex="0" role="region" aria-label="${esc(label)}">${html}</div>
-    <p>${esc(caption)}</p>`;
+    <p>${esc(check?.text || caption)}</p>`;
   el('ivFindings')
     .querySelectorAll('button')
     .forEach((b) => b.setAttribute('aria-pressed', +b.dataset.item === index));
