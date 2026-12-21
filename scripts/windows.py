@@ -24,10 +24,11 @@ RUNTIMES = {
     "win-arm64": ("arm64", "e3468b4af2bec7dd6390a271f347213b1a18658b0bf33a9d2b73554a2fba536e"),
 }
 MODULES = (
-    "browser", "browsers", "collector", "host", "identity", "native", "storage", "system", "udp", "udp_etw",
+    "browser", "browsers", "collector", "host", "identity", "lab", "native", "packet",
+    "protocols", "sandbox", "storage", "system", "udp", "udp_etw", "worker",
 )
 DESKTOP = (
-    *SHARED, *WINDOWS_LIVE, "components.py", "popup_site.py", "windows_workbench.py",
+    *SHARED, *WINDOWS_LIVE, "components.py", "popup_site.py", "windows_workbench.py", "Network-demo.pcapng",
     *("platforms/windows/" + name + ".py" for name in MODULES),
     *("BraveSource/" + name for name in SITE_INSPECTOR),
 )

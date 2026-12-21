@@ -20,16 +20,20 @@ CLASSIC = {
 }
 
 
+class CaptureError(ValueError):
+    """Safe, fixed messages for the application. Never include input data."""
+
+
 def _require(valid):
     if not valid:
-        raise ValueError("Invalid or incomplete capture. Select a complete PCAP or PCAPNG file.")
+        raise CaptureError("Invalid or incomplete capture. Select a complete PCAP or PCAPNG file.")
 
 
 def _link(kind, previous=None):
     if kind not in (0, 1, 101, 108, 113, 228, 229, 276):
-        raise ValueError("Unsupported link type. Export Ethernet, loopback, raw IP or Linux cooked packets.")
+        raise CaptureError("Unsupported link type. Export Ethernet, loopback, raw IP or Linux cooked packets.")
     if previous is not None and kind != previous:
-        raise ValueError("Mixed link types are unsupported. Export one interface.")
+        raise CaptureError("Mixed link types are unsupported. Export one interface.")
     return kind
 
 
@@ -290,7 +294,7 @@ class _Conversation:
 
 def analyze(data):
     if len(data) > MAX_INPUT:
-        raise ValueError("Select a capture of at most 50 MiB.")
+        raise CaptureError("Select a capture of at most 50 MiB.")
     magic = bytes(data[:4])
     _require(magic in CLASSIC or magic == SECTION)
     frames = _pcapng(memoryview(data)) if magic == SECTION else _classic(memoryview(data), *CLASSIC[magic])
@@ -302,7 +306,7 @@ def analyze(data):
     for interface, link, stamp, wire, frame, owner in frames:
         packets += 1
         if packets > MAX_PACKETS:
-            raise ValueError("Select a capture with at most 250,000 packets.")
+            raise CaptureError("Select a capture with at most 250,000 packets.")
         total += wire
         truncated += len(frame) < wire
         if stamp is None:
@@ -331,7 +335,7 @@ def analyze(data):
         outgoing = conn.record(a, length, seq, flags, stamp, owner)
         inspector.observe(conn.flow, outgoing, payload, seq, flags)
     if not packets:
-        raise ValueError("Select a capture with at least one packet.")
+        raise CaptureError("Select a capture with at least one packet.")
     records = inspector.records()
     flows = [c.project() for c in conversations]
     if limited:

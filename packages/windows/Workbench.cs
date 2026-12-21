@@ -26,7 +26,7 @@ sealed class Workbench : Form
     static readonly HashSet<string> Actions = new HashSet<string> {
         "snapshot", "pause", "resume", "clear", "retention", "history", "identity",
         "preferences", "rules", "triage", "review", "ackGroup", "investigate", "eventDetail",
-        "siteTraffic", "tabTraffic", "transportReport", "transportOptions", "braveLink"
+        "siteTraffic", "tabTraffic", "transportReport", "transportOptions", "braveLink", "demoTrace", "pickTrace"
     };
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, AllowExternalDrop = false };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 16 * MiB, RecursionLimit = 16 };
@@ -249,6 +249,11 @@ sealed class Workbench : Form
                     Clipboard.SetText(Report(q, MiB));
                     Reply(id, true);
                     return;
+                case "pickTrace":
+                    var capture = PickCapture();
+                    if (capture == null) { Reply(id, null); return; }
+                    q = new Map { { "id", id }, { "action", action }, { "path", capture } };
+                    break;
                 case "saveReport": Reply(id, Export(q)); return;
                 case "layout": Setting(id, action, LayoutValue((Map)q["layout"])); return;
                 case "appearance":
@@ -296,6 +301,19 @@ sealed class Workbench : Form
         if (String.IsNullOrEmpty(text) || text.Contains('\0') || Utf8.GetByteCount(text) > max)
             throw new ArgumentException();
         return text;
+    }
+
+    string PickCapture()
+    {
+        if (dialog || verify || !connected) return null;
+        using (var picker = new OpenFileDialog {
+            Title = "Open capture", Filter = "Packet captures|*.pcap;*.pcapng",
+            RestoreDirectory = true, DereferenceLinks = false, CheckFileExists = true
+        }) {
+            dialog = true;
+            try { return picker.ShowDialog(this) == DialogResult.OK ? picker.FileName : null; }
+            finally { dialog = false; }
+        }
     }
 
     bool Export(Map q)
@@ -413,6 +431,17 @@ sealed class Workbench : Form
         await until(() => !!document.querySelector('.msOverview'));
         step++;
         await request('tabTraffic');
+        go('lab');
+        await until(() => el('scroll').querySelector('[data-act=sample]:enabled'));
+        step++;
+        if (await request('pickTrace', {path:'blocked'}).then(() => true, () => false)) throw Error();
+        if (await request('pickTrace') !== null) throw Error();
+        el('scroll').querySelector('[data-act=sample]').click();
+        await until(() => !labBusy && lab?.packets === 12 && lab?.flows.length === 2);
+        for (const tab of ['dns', 'http']) {
+          el('scroll').querySelector('[data-act=labTab][data-val=' + tab + ']').click();
+          await until(() => labTab === tab && el('scroll').innerText.includes('hello.example'));
+        }
         const paused = await request('pause');
         const cleared = await request('clear');
         const resumed = await request('resume');

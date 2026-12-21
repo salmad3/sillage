@@ -83,8 +83,9 @@ def inspect_process(pid, started, lifetime):
 
 
 def tools():
-    return {"wireshark": False, "zeek": False}
+    return {"packetLab": True}
 
 
 def analyze(path):
-    raise ValueError("Capture import requires the macOS packet analysis sandbox.")
+    from . import lab
+    return lab.analyze(path)

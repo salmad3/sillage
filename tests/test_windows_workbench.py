@@ -57,7 +57,10 @@ class PackagingTests(unittest.TestCase):
                 names = archive.namelist()
                 self.assertEqual(names, sorted(set(names)))
                 for name in ("runtime/python.exe", "Sillage.exe", "SiteInspector.exe",
-                             "scope/windows_workbench.py", "scope/platforms/windows/udp_etw.py"):
+                             "scope/windows_workbench.py", "scope/platforms/windows/udp_etw.py",
+                             "scope/Network-demo.pcapng", "scope/platforms/windows/lab.py",
+                             "scope/platforms/windows/sandbox.py", "scope/platforms/windows/worker.py",
+                             "scope/platforms/windows/packet.py", "scope/platforms/windows/protocols.py"):
                     self.assertIn(name, names)
                 self.assertNotIn("scope/platforms/windows/view.py", names)
                 self.assertFalse(any(name.endswith((".sqlite", ".log", ".cs", ".swift")) for name in names))

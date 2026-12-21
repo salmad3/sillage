@@ -10,7 +10,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import engine
-from platforms.windows import host
+from platforms.windows import host, lab
 
 
 def run(folder, reader, writer):
@@ -19,7 +19,10 @@ def run(folder, reader, writer):
         # The desktop asks for its first reading only after WebView2 loads.
         # Runtime errors and dismissed startup dialogs must not start a trace.
         if reader.readline().strip() == "start":
-            engine.main(host, folder, reader=reader, writer=writer)
+            try:
+                engine.main(host, folder, reader=reader, writer=writer)
+            finally:
+                lab.shutdown()
 
 
 def verify():

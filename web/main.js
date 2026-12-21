@@ -648,23 +648,28 @@ async function history() {
   }
 }
 function labPage() {
-  if (windowsHost)
-    return panel(title('Packet Lab') +
-      '<p class="bodycopy">Saved capture analysis currently requires the macOS packet sandbox. Live monitoring and Site Inspector run without a packet driver.</p>');
-  let ready = S.tools.wireshark && S.tools.zeek;
-  let tools = panel(
-    title('Analysis tools', 'Local processing only') +
-      ['wireshark', 'zeek']
-        .map(
-          (k) =>
-            `<div class="preference"><div><h3>${k === 'zeek' ? 'Zeek' : 'Wireshark · TShark'}</h3><p>${k === 'zeek' ? 'Connection records and visible DNS, TLS and HTTP metadata' : 'File statistics and process attribution from pcapng'}</p></div>${tag(S.tools[k] ? 'Available' : 'Missing', S.tools[k] ? 'good' : 'wait')}</div>`,
-        )
-        .join(''),
-  );
+  const ready = windowsHost ? S.tools.packetLab : S.tools.wireshark && S.tools.zeek;
+  const intro = windowsHost
+    ? 'Inspect connections, DNS answers, HTTP hosts and TLS handshakes in an isolated Windows process.'
+    : 'Combine Wireshark process details with Zeek connection logs.';
+  const tools = windowsHost
+    ? panel(
+        title('Capture details', 'Local processing only') +
+          '<p class="bodycopy">App names come from process records in the file. For TCP, the reader needs the opening handshake and inspects the first 16 KiB in each direction. Encrypted contents stay private.</p>',
+      )
+    : panel(
+        title('Analysis tools', 'Local processing only') +
+          ['wireshark', 'zeek']
+            .map(
+              (k) =>
+                `<div class="preference"><div><h3>${k === 'zeek' ? 'Zeek' : 'Wireshark · TShark'}</h3><p>${k === 'zeek' ? 'Connection records and visible DNS, TLS and HTTP metadata' : 'File statistics and process attribution from pcapng'}</p></div>${tag(S.tools[k] ? 'Available' : 'Missing', S.tools[k] ? 'good' : 'wait')}</div>`,
+            )
+            .join(''),
+      );
   if (!lab || labBusy)
     return (
       panel(
-        `<div class="labintro"><div class="sicon good">${icon('layers')}</div><h2>${labBusy ? 'Analyzing locally…' : 'Inspect a saved capture'}</h2><p class="bodycopy">${labBusy ? 'Extracting protocol and process details. You can use the other views while this runs.' : 'Combine Wireshark process details with Zeek connection logs. Open one local PCAP or PCAPNG file up to 50 MiB and 250,000 packets. Results stay out of your activity history.'}</p>${labBusy ? '' : `<div class="row">${btn('import', 'Open capture', 'folder-open', 'primary', '', ready ? '' : 'disabled')}${btn('sample', 'Try synthetic sample', 'flask-conical', '', '', ready ? '' : 'disabled')}</div>`}${labError ? `<p class="amber" style="margin-top:14px">${esc(labError)}</p>` : ''}</div>`,
+        `<div class="labintro"><div class="sicon good">${icon('layers')}</div><h2>${labBusy ? 'Analyzing locally…' : 'Inspect a saved capture'}</h2><p class="bodycopy">${labBusy ? 'Extracting protocol and process details. You can use the other views while this runs.' : intro + ' Open one local PCAP or PCAPNG file up to 50 MiB and 250,000 packets. Results stay out of your activity history.'}</p>${labBusy ? '' : `<div class="row">${btn('import', 'Open capture', 'folder-open', 'primary', '', ready ? '' : 'disabled')}${btn('sample', 'Try synthetic sample', 'flask-conical', '', '', ready ? '' : 'disabled')}</div>`}${labError ? `<p class="amber" style="margin-top:14px">${esc(labError)}</p>` : ''}</div>`,
       ) + tools
     );
   let options = { flows: 'Connections', dns: 'DNS', tls: 'TLS', http: 'HTTP' };
@@ -879,7 +884,7 @@ function drawDetail() {
         ['Name', r.host || 'Unavailable'],
         ['Protocol', r.proto],
         ['Service', r.service || 'Unknown'],
-        ['Zeek state', r.state],
+        [windowsHost ? 'Connection state' : 'Zeek state', r.state],
         ['Connection ID', r.uid],
         ['Duration', r.duration.toFixed(3) + ' seconds'],
         ['Originator IP bytes', byte(r.tx)],
