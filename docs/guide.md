@@ -2,13 +2,13 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
 
-For live TCP rates and connection ownership on Windows, see the [standalone monitor](../packages/windows/README.md).
+On Windows, [extract the workbench and open Sillage.exe](../packages/windows/workbench.md). For a live TCP view without history, use the [standalone monitor](../packages/windows/README.md).
 
 [Build and open the desktop workbench](development.md#platform-support). This guide covers Sillage 2.13.2, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab).
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
-**Monitoring runs on demand.** Opening Sillage starts a session. The first sample establishes a baseline. Press **⇧⌘P** to pause or resume collection. Press **⇧⌘F** to freeze a moving table while sampling continues. Closing the window or pressing **⌘Q** stops the engine. Minimizing keeps it running. Nothing starts at login.
+**Monitoring runs on demand.** Opening Sillage starts a session. The first sample establishes a baseline. For the shortcuts in this guide, use **Ctrl** in place of **⌘** on Windows. Press **⇧⌘P** to pause or resume collection. Press **⇧⌘F** to freeze a moving table while sampling continues. Close the window to stop the engine. Minimizing keeps it running. Nothing starts at login.
 
 ## Start with an unexpected transfer
 
@@ -31,7 +31,7 @@ Screenshots in this guide use fictional apps and simulated traffic.
 - Select a row in **Applications**, **Connections**, **Processes** or **Interfaces**. The right pane follows the selected row. Use **↑** and **↓** to move, then **Return**, double-click or the expand button for more detail. **Esc** closes the inspector drawer.
 - Right-click a row or press **Shift + F10** to see actions for that app, process, interface or connection. Use the arrow keys and Return, or Esc to dismiss. The menu holds the displayed row still while sampling continues.
 - In the inspector, select **Public**, **Local** or **Other** to filter sockets. The bar shows shares of combined incoming and outgoing rate across the app, and the counts describe visible sockets. Private, loopback and link-local peers appear under Local. Other includes listeners and multicast. Public describes the address range, without inferring who operates the service.
-- In **Connections**, use the filter button and **UDP bound** to find datagram sockets with a local port and no fixed peer. A binding alone cannot show whether a remote host can reach it. **TCP listen** is a separate view.
+- On macOS, in **Connections**, use the filter button and **UDP bound** to find datagram sockets with a local port and no fixed peer. A binding alone cannot show whether a remote host can reach it. **TCP listen** is a separate view.
 - Select **Isolate traffic** for one app’s latest 30 samples. Select another app to follow it, or **Show totals** to return to all physical interfaces. Isolating an app changes the display only. The app inspector’s observed outgoing bytes cover the peer sockets currently visible since their individual baselines.
 - Open **System** or **Review** in the right pane. The bottom status bar also links to processes, peers, listeners and health details.
 - The sliders beside **7d** control the tracks, right pane, compact rows and chart surface. Drag either pane divider to resize it. Double-click a divider to reset its position. Sillage saves these choices locally between sessions. **Settings** offers system, light and dark themes and an optional menu bar throughput display.
@@ -104,16 +104,22 @@ For a destination-count flag, Sillage shows **Lower concern if expected** only w
 
 The 1 MiB cutoff is a display heuristic. A small transfer can still matter. Resource-only alerts primarily warrant a performance check. If you were idle or do not recognize an app, inspect the recipient and process before marking the event reviewed.
 
+## Read Windows counters
+
+Open **Connections** and select a peer to check the counter status. A dash means Sillage lacks a measurement. An asterisk means the app total covers only some connections. If Windows withholds counters, verify the build before running it as administrator under the same account. Limited access can leave large gaps even when the sampler runs on schedule.
+
+UDP rows describe active peers. An idle interval can separate two bursts into different rows. A peer on UDP port 443 alone cannot establish that a browser used QUIC. For a confirmed HTTP/3 download, follow the site into **Measured**. The HTTP/3 amount under a destination is part of that destination’s total.
+
 ## Investigate an executable
 
-Select **Processes** or a running socket. Expand the inspector to follow parents and children. **Check signature** checks the selected executable on disk, with network access disabled for the inspection worker. It can show the path, bundle, signing identity, architecture and a SHA-256 digest for executables up to 32 MiB. The signature result checks executable integrity. It does not verify the entire bundle, notarization, current revocation status or safety. An ad hoc signature can be valid. Sillage runs the check on demand and leaves the results out of the activity database.
+Select **Processes** or a running socket. Expand the inspector to follow parents and children. **Check signature** inspects the file on disk. Windows checks the embedded Authenticode signature using cached trust information. A file signed through a catalog can lack an embedded signature. The macOS inspection worker runs with network access disabled. It can show the path, bundle, signing identity, architecture and a SHA-256 digest for executables up to 32 MiB. The signature result checks executable integrity. It does not verify the entire bundle, notarization, current revocation status or safety. An ad hoc signature can be valid. Sillage runs the check on demand and leaves the results out of the activity database.
 
 ## Set up Site Inspector
 
 Sillage can measure a browser’s connections on its own. To see which sites initiated requests, load Site Inspector in **Chrome, Brave, Edge, Chromium or Vivaldi**. The extension can only report requests made after setup. Sillage never reads browser history.
 
-1. Launch each browser once. In Sillage, choose **Settings → Request sources → Set up**. Review the prompt. Sillage registers its helper for your account and reveals the extension folder in Finder.
-2. Open `chrome://extensions` in Chrome or Chromium, `brave://extensions` in Brave, `edge://extensions` in Edge or `vivaldi://extensions` in Vivaldi. Enable **Developer mode**, choose **Load unpacked** and select the folder from Finder. You can also press **⇧⌘G** and enter `~/Library/Application Support/MacScope/BraveSource`.
+1. Launch each browser once. In Sillage, choose **Settings → Request sources → Set up**. Review the prompt. Sillage registers its helper for your account and opens the extension folder.
+2. Open `chrome://extensions` in Chrome or Chromium, `brave://extensions` in Brave, `edge://extensions` in Edge or `vivaldi://extensions` in Vivaldi. Enable **Developer mode**, choose **Load unpacked** and select the folder Sillage opened. On Windows it is `%LOCALAPPDATA%\Sillage\BraveSource`. On macOS you can press **⇧⌘G** and enter `~/Library/Application Support/MacScope/BraveSource`.
 3. Choose which sites the extension can observe. Repeat the second step in each browser, using the same folder. Leave it in place. After adding a browser, moving Sillage or updating the app, choose **Set up again**. This refreshes the helper registrations and the standard extension. Reload Site Inspector in each browser. [Precision updates separately](#measure-one-tab).
 4. With Sillage running, open a public website and check **Link** in the extension. Allow up to 30 seconds to reconnect after a pause. In **Browser activity**, choose a browser to see its traffic and connection checks. On a new alert, open **Request sources** to examine the matches for that app.
 
@@ -149,17 +155,17 @@ The popup covers five minutes. **Site traffic → Sources** defaults to seven. E
 
 ## Measure one tab
 
-Two tabs can load the same site over one HTTP/2 connection. The network sampler sees a single socket. **Site Inspector Precision** asks Chromium for each completed response in the tabs you choose. This works even when both tabs use the same server at the same time.
+Two tabs can load the same site over one HTTP/2 or HTTP/3 connection. The network sampler sees a single socket. **Site Inspector Precision** asks Chromium for each completed response in the tabs you choose. This works even when both tabs use the same server at the same time.
 
 Precision is a separate build for Chromium 125 or later with [debugger support](https://developer.chrome.com/docs/extensions/reference/api/debugger). Chrome requires the [debugger permission at installation](https://developer.chrome.com/docs/extensions/reference/api/permissions). That permission gives an extension broad access to a tab, including sensitive request details. The standard build leaves it out.
 
-1. Build with `make build precision`. Open the newly built Sillage app and choose **Settings → Request sources → Set up**. Resume monitoring. If you already use the standard extension, you can try Precision in a separate regular profile.
-2. Open that profile’s Extensions page. With **Developer mode** on, choose **Load unpacked** and select `release/Sillage Precision`. Keep the folder in place. Both builds use the same extension ID, so each profile can load only one. To switch builds within a profile, remove the existing extension first.
+1. On macOS, build with `make build precision`. Windows includes Precision in the workbench ZIP. Open Sillage and choose **Settings → Request sources → Set up**. Resume monitoring. If you already use the standard extension, you can try Precision in a separate regular profile.
+2. Open that profile’s Extensions page. With **Developer mode** on, choose **Load unpacked** and select `Sillage Precision` in the extracted ZIP or `release/Sillage Precision` on macOS. Keep the folder in place. Both builds use the same extension ID, so each profile can load only one. To switch builds within a profile, remove the existing extension first.
 3. On a public site, open the popup and choose **This tab → Start measuring**. Use the page or reload it to measure a fresh load. Choose **Site** to return to the site overview. The measurement continues there and when you close the popup. The **REC** badge marks the tab. Repeat in a second tab to compare them.
 4. In Sillage, open **Browser activity → Site traffic → Measured**. Select the site, then match the profile and tab labels to the popup. The destination list updates as responses finish. To filter by profile or compare protocols, open **Browser activity → Tabs** and choose **Refresh** after the next sample.
 5. Choose **This tab → Stop measuring** or cancel the browser’s debugger session. Each measurement lasts up to five minutes. Changing hostnames, moving the tab to another window, closing it or pausing Sillage ends the session. Up to eight tabs can run at once in each profile.
 
-After pulling changes, run `make precision` and reload the unpacked extension in the browser. If you originally loaded a copy from another location, update that copy before reloading.
+To update, extract the new Windows build or run `make precision` on macOS, then reload the unpacked extension in the browser. If you originally loaded a copy from another location, update that copy before reloading.
 
 **What the reading means.** The popup counts encoded bytes Chromium reports for completed public responses in the main tab target. It skips cache hits, service worker responses, failed loads and earlier hops in a redirect. Separate frame targets, workers, streaming connections and requests already underway at Start can be missing. A session without a qualifying response has no saved row. The dashboard shows responses delivered to Sillage, so a gap in delivery can leave its count lower.
 
@@ -254,7 +260,7 @@ If you installed Sillage in `~/Applications`, run `python3 -IB scripts/doctor.py
 
 ## Analyze a capture
 
-Packet Lab needs [local copies of Wireshark and Zeek](development.md#packet-lab). The rest of the workbench runs without them.
+Packet Lab runs on macOS and needs [local copies of Wireshark and Zeek](development.md#packet-lab). The rest of the workbench runs without them.
 
 Open **Packet Lab → Try synthetic sample**. This runs the installed Wireshark tools and Zeek on a fictional DNS lookup and web request. Switch between Connections, DNS, TLS and HTTP. The sample uses plain HTTP, so the TLS tab is empty.
 
@@ -266,5 +272,5 @@ To examine a saved trace, choose **Open capture** and select one local uncompres
 - **Monitor** measures physical network interfaces. **Interfaces** separates tunnels, loopback and other links. An app's socket activity can include local traffic and VPN layers, so the totals can differ. Avoid adding physical and VPN totals together.
 - Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. It does not change the VPN, firewall, DNS or proxy settings.
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 800,000 nonzero socket changes, 200,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
-- Sillage keeps history in a [local database](development.md#desktop-build). Only your account has normal file access. It has no separate database encryption. **Settings → Clear history** deletes activity, pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
-- To remove Sillage, first turn off the extension link and remove its extension if installed. Quit the app, then move the Sillage app and its data folder to the Trash. Wireshark and Zeek remain separate.
+- Sillage keeps history in a [local database](development.md#desktop-build). Windows stores it in `%LOCALAPPDATA%\Sillage` with access for the account, administrators and SYSTEM. It has no separate database encryption. **Settings → Clear history** deletes activity, pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
+- To remove Sillage, first turn off the extension link and remove its extension if installed. Quit the app, then remove the application and its data folder. Wireshark and Zeek remain separate.

@@ -69,18 +69,18 @@ When several tabs share a connection, its byte count alone can’t tell you whic
   </picture>
 </p>
 
-Here, Precision started two minutes into the seven-minute interval. The 47.7 MiB shown for `atlas.example` covers completed downloads in three tabs over the last five minutes. Uploads and connection overhead stay outside that total.
+Here, Precision started two minutes into the seven-minute interval. The 47.7 MiB shown for `atlas.example` covers completed downloads in three tabs over the last five minutes. Uploads and connection overhead stay outside that total. When Chromium reports HTTP/3, the destination row shows how much of its download used QUIC.
 
 ## Run locally
 
-[Choose a build](docs/development.md#platform-support) for your system. The [standalone TCP monitor](packages/windows/README.md) shows live rates by app. Select an app to see which processes and connections account for its traffic. Closing the monitor ends the session without saving a history file.
+[Choose a build](docs/development.md#platform-support) for your system. The desktop workbench runs on macOS and [Windows x64 and ARM64](packages/windows/workbench.md). On Windows, extract the ZIP and open **Sillage.exe**. The smaller [TCP monitor](packages/windows/README.md) runs without a history file.
 
-The full workbench samples every three seconds and keeps up to seven days of metadata on your device. You can pause collection, [shorten retention or clear history](docs/guide.md#coverage-and-privacy).
+The workbench samples every three seconds and keeps up to seven days of metadata on your device. You can pause collection, [shorten retention or clear history](docs/guide.md#coverage-and-privacy).
 
 Two workbench features need separate setup.
 
 - [Site Inspector](docs/guide.md#set-up-site-inspector) runs in Chrome, Brave, Edge, Chromium and Vivaldi. Load it in each browser you use and choose which sites it can observe.
-- [Packet Lab](docs/guide.md#analyze-a-capture) uses Wireshark and Zeek to open saved captures. The live monitor records no packet contents.
+- [Packet Lab](docs/guide.md#analyze-a-capture) uses Wireshark and Zeek on macOS to open saved captures. The live monitor records no packet contents.
 
 ## Monorepo
 

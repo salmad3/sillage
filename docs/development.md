@@ -5,7 +5,8 @@
 | Target | What you can run | Requirements |
 | --- | --- | --- |
 | [Desktop workbench](#desktop-build) | Live monitoring, local history and optional [browser](guide.md#set-up-site-inspector) and [packet tools](#packet-lab) | macOS 13 or later with Xcode Command Line Tools |
-| [TCP monitor](#windows) | Live app and process rates, connection ownership and JSON output | Windows x64 or ARM64 with Python 3.12 or later. The window also uses Tcl/Tk |
+| [Windows workbench](#windows) | The same dashboard, TCP and UDP monitoring, history, Site Inspector and Precision | Windows x64 or ARM64, .NET Framework 4.8 or later and WebView2 |
+| [TCP monitor](#standalone-tcp-monitor) | Live app and process rates, connection ownership and JSON output | Windows x64 or ARM64 with Python 3.12 or later. The window also uses Tcl/Tk |
 | [Development archive](../packages/windows/development.md) | Offline analysis and TCP ownership checks | Windows x64 or ARM64 with Python 3.12 or later |
 
 ### Desktop build
@@ -23,6 +24,22 @@ The engine uses the Python standard library. The app looks for `/opt/homebrew/bi
 
 ### Windows
 
+Choose the x64 or ARM64 workbench artifact from a successful [Sillage workflow](https://github.com/salmad3/sillage/actions/workflows/ci.yml) run on `main`. Extract the inner ZIP and open **Sillage.exe**. The [Windows guide](../packages/windows/workbench.md) covers permissions and setup. These are unsigned builds. Check the source and the run before using an elevated account.
+
+To build locally, use a native 64-bit Python 3.12 or later, the .NET 10 SDK and the .NET Framework 4.8 targeting pack on Windows. The [build script](../scripts/windows.py) checks the SHA-256 digests of the WebView2 SDK and the matching embedded Python archive. It compiles the desktop and the browser helper, then packages both extensions in separate directories.
+
+```powershell
+python -X utf8 -IB scripts/windows.py release
+Expand-Archive release/sillage-workbench-windows.zip release/workbench
+Start-Process release/workbench/Sillage.exe
+```
+
+The [Windows desktop](../packages/windows/Workbench.cs) loads the same packed page as the Swift host. It permits one local document, blocks external navigation and passes JSON through inherited pipes. The [engine process](../scope/windows_workbench.py) waits for the dashboard’s first read before starting the collector. A byte-range lock permits one writer to `%LOCALAPPDATA%\Sillage\history.sqlite`. Pausing stops the trace and browser receiver. Resuming starts a new baseline.
+
+The [collector](../scope/platforms/windows/collector.py) combines TCP counters with [UDP events](../scope/platforms/windows/udp_etw.py) from Microsoft-Windows-Kernel-Network. The [UDP reader](../scope/platforms/windows/udp.py) uses the event payload’s owner PID, validates its creation time against the event and groups payload bytes by local and remote endpoint. Lost events or a full table invalidate the interval. Batching can shift bytes across sample boundaries. Windows exposes active peers here. It cannot supply idle UDP bindings, a QUIC stream ID or a tab from these events. The workbench has no Windows readings for socket RTT or retransmission counters. Saved capture import still depends on the macOS parser sandbox.
+
+### Standalone TCP monitor
+
 Run the [TCP monitor](../packages/windows/README.md) from the repository root in PowerShell. The first command opens the viewer. The second prints ten samples to the terminal.
 
 ```powershell
@@ -36,7 +53,7 @@ The [sampler](../scope/platforms/windows/monitor.py) checks each endpoint pair b
 
 The [process lookup](../scope/platforms/windows/process.py) uses the executable path to group processes. It returns a basename and a keyed identifier that changes each time the program starts. Two programs called `client.exe` in different directories remain separate. The full path stays out of the samples and JSON output.
 
-[DataBytesIn and DataBytesOut](https://learn.microsoft.com/en-us/windows/win32/api/tcpestats/ns-tcpestats-tcp_estats_data_rod_v0) count TCP data, including retransmissions. Polling can miss short connections. The monitor excludes UDP and QUIC. It keeps no history and has no browser integration.
+[DataBytesIn and DataBytesOut](https://learn.microsoft.com/en-us/windows/win32/api/tcpestats/ns-tcpestats-tcp_estats_data_rod_v0) count TCP data, including retransmissions. Polling can miss short connections. This standalone viewer excludes UDP and QUIC. It keeps no history and has no browser integration.
 
 To build the live package and run the tests, use
 
@@ -52,11 +69,11 @@ For offline engine work, build the [development archive](../packages/windows/dev
 
 ## Runtime and packaging
 
-The [engine](../scope/engine.py) owns the history schema, retention rules and traffic reports. The [desktop host](../scope/platforms/macos.py) opens the database, holds the session lock and provides the sampler, process inspection and packet tools. Its [browser receiver](../scope/platforms/macos_browser.py) manages registrations and the private socket. [Browser history](../scope/browserlink.py) validates observations and matches them to transfers independently of the receiver.
+The [engine](../scope/engine.py) owns the history schema, retention rules and traffic reports. The [macOS](../scope/platforms/macos.py) and [Windows](../scope/platforms/windows/host.py) adapters supply storage, session locking, sampling and process inspection. Their browser receivers use a [Unix socket](../scope/platforms/macos_browser.py) and a [local named pipe](../scope/platforms/windows/native.py), respectively. [Browser history](../scope/browserlink.py) validates observations and matches them to transfers independently of the receiver.
 
 Tests select [replay](../scope/platforms/replay.py) explicitly. Synthetic observations go through the same analysis, with a separate `replay.sqlite` and no browser listener. On an unsupported system the live entry point stops before opening a database.
 
-The [packager](../scripts/bundle.py) lists shared files once and adds only the files for the requested target. The desktop app includes the standard [Site Inspector files](../scope/components.py). The standalone monitor contains the live TCP modules and viewer. The development archive includes the shared engine and replay. Precision requires a separate build.
+The [packager](../scripts/bundle.py) lists shared files once and adds only the files for the requested target. The desktop app includes the standard [Site Inspector files](../scope/components.py). The standalone monitor contains the live TCP modules and viewer. The development archive includes the shared engine and replay. The Mac build produces Precision separately. The Windows workbench ZIP keeps Precision beside the standard extension. Only the selected build runs in a browser profile.
 
 ## Build and test
 
@@ -95,7 +112,9 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | `make precision` | Builds an unpacked copy with debugger and local storage permissions in `release/Sillage Precision` |
 | `make test-precision` | Tests two tabs on one HTTP/2 connection and a second profile. Uses the same cached browser as `make test-native` and an ephemeral loopback server |
 
-The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS job](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The two native browser tests run locally.
+The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS job](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The two native macOS browser tests run locally.
+
+The Windows jobs build x64 and ARM64 packages and launch each extracted desktop with `--verify` in temporary storage. They exercise IPv4 and IPv6 [UDP transfers](../tests/test_windows_udp.py), [history](../tests/test_windows_history.py), the dashboard, native messaging and both extensions. The [browser test](../qa/windows.cjs) runs Chrome for Testing in disposable profiles against a [local HTTP/3 server](../qa/h3/Program.cs). The server checks that the two responses share a connection. An independent browser observer checks the encoded lengths. The test verifies loopback exclusion first, then maps the fixture peer to a public address in the test worker and, for the standard extension, the test sampler. All transfers stay on loopback. Only the package is uploaded.
 
 `make test-native` and `make test-precision` require a separate Apple silicon build of Chrome for Testing at `~/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app`. Both tests ignore `MACSCOPE_CHROMIUM`. The Playwright version in the lockfile installs a different build.
 
@@ -111,7 +130,7 @@ The [site fixture](../qa/site-fixture.py) calls the same report query as Site In
 
 ## Reconstructing the alert minute
 
-The [Swift shell](../scope/Sillage.swift) owns the native window, file picker and process pipe. The [collector](../scope/collector.py) compares successive Darwin counters. The [engine](../scope/engine.py) stores those readings, evaluates rules and prunes history. The app reads the same history when the user returns to an alert.
+On macOS, the [Swift shell](../scope/Sillage.swift) owns the native window, file picker and process pipe. The [collector](../scope/collector.py) compares successive Darwin counters. The [engine](../scope/engine.py) stores those readings, evaluates rules and prunes history. The app reads the same history when the user returns to an alert.
 
 The collector and [executable inspector](../scope/identity.py) both ask `ps` for process start times in UTC. A local timestamp can occur twice when clocks go back. Comparing UTC seconds lets the inspector distinguish those processes and reject a reused process ID. The dashboard still displays local time.
 
@@ -119,7 +138,7 @@ The collector and [executable inspector](../scope/identity.py) both ask `ps` for
 
 ## Estimating traffic by hostname
 
-The [extension worker](../scope/BraveSource/worker.js) reduces browser events to eligible metadata. The [native host](../scope/brave_host) checks the extension origin and [identifies the launching browser](../scope/browsers.py) from the parent executable, bundle name and identifier. It tags each batch before sending it to a private socket. Unknown parents and untagged batches are rejected. This separates browsers in ordinary use. A process running as the same user could still forge local metadata. [Browser matching](../scope/browserlink.py) and [connection checks](../scope/transport.py) use separate records. A certificate error can arrive before a socket has any measurable transfer.
+The [extension worker](../scope/BraveSource/worker.js) reduces browser events to eligible metadata. The [macOS native host](../scope/brave_host) checks the extension origin and [identifies the launching browser](../scope/browsers.py) from the parent executable, bundle name and identifier. It tags each batch before sending it to a private socket. Unknown parents and untagged batches are rejected. This separates browsers in ordinary use. A process running as the same user could still forge local metadata. [Browser matching](../scope/browserlink.py) and [connection checks](../scope/transport.py) use separate records. A certificate error can arrive before a socket has any measurable transfer.
 
 The worker buffers up to 512 observations including the batch in flight. It sends at most 64 at a time and drops stale records before sending. When macOS rejects a local datagram because the receive buffer is full, the helper retries only the rejected datagram with a 100 ms budget for the batch. A lost acknowledgement never causes a replay.
 
@@ -130,6 +149,8 @@ Source attribution can reconcile a direct visit to a host with a request from th
 Range selection and retention use the same rule at a partial poll. An earlier observation can disqualify an owner but never supply a name or add a match. When the retention cutoff splits a poll, `browser_clips` keeps the source ambiguity reason and a destination conflict flag against the surviving browser, poll and endpoint. Expired names are deleted. The flags expire with the last observation for that endpoint in the poll.
 
 The [ranking query](../scope/traffic.py) groups evidence by source or destination. The [popup query](../scope/popup_site.py) runs on a read-only connection and accepts one public hostname. It returns at most 64 destinations over 300 seconds. The worker verifies the active tab before and after the query. The helper restricts the query to its parent browser. The estimate can include other regular tabs and profiles in that browser on the same hostname. The supplementary **Seen** rows come from the active tab only.
+
+On Windows, [setup](../scope/platforms/windows/browser.py) registers a [relay](../packages/windows/SiteInspector.cs) under the current user’s Chrome, Chromium and Edge native messaging keys. The receiver verifies the helper image and [launching browser](../scope/platforms/windows/browsers.py) from the pipe client process. Both the sampler and receiver recognize standard installation paths under Program Files and Local AppData. Chrome derivatives need compatible native messaging lookup. Unknown images cannot contribute browser evidence. Only the owning account can connect to the local pipe. Same-user software can still interfere with local evidence.
 
 On macOS, [Brave](https://github.com/brave/brave-core/blob/master/app/brave_main_delegate.cc#L847-L888) shares [Chrome’s native host directory](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). Chromium and [Edge](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging) have their own locations. Setup also checks for existing data directories for Vivaldi, Arc, Dia and Chrome for Testing. Support for a derivative depends on the bundle and the browser’s native messaging policy. Use **Check link** to verify an installation.
 
@@ -163,6 +184,7 @@ make test-import test-ui
 
 ## Bundled assets
 
+- The Windows workbench includes [embedded CPython 3.14.11](https://www.python.org/downloads/release/python-31411/) and [Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50). The archive carries the upstream terms in `runtime/LICENSE.txt` and `WebView2/`.
 - The [MIT license](../LICENSE) covers Sillage. The build includes it in the app.
 - [Instrument Sans](../fonts/instrument-sans-LICENSE.txt) ships under the SIL Open Font License 1.1. The [extension](../scope/BraveSource/OFL.txt) carries its own copy of that notice.
 - [Lucide](../Lucide-LICENSE) supplies the dashboard icons. The page includes the upstream notices from the version in the [lockfile](../qa/package-lock.json).
