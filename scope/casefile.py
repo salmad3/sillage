@@ -39,25 +39,21 @@ def describe(engine, now, query):
 
 def assess(r):
     """Conservative, explainable review priorities. No reputation or malware scoring."""
-    kinds = {item["kind"] for item in r["related"]}
     kind = r["note"]["kind"]
-    kinds.add(kind)
+    events = [r["note"], *r["related"]]
     w = r["during"]
     prior = r["before"]
     after = r["after"]
 
-    def result(level, title, reason, action):
-        return dict(level=level, title=title, reason=reason, action=action)
+    def result(level, title, reason, action, *contributors):
+        # The selected note already has an anchor. Preserve the IDs of the
+        # other observations used here so the UI never has to infer a pair.
+        related = [e["id"] for e in contributors if e is not r["note"] and "id" in e]
+        return dict(level=level, title=title, reason=reason, action=action, relatedIds=related)
 
-    events = [r["note"], *r["related"]]
-    paired = {
-        b["kind"]
-        for a in events
-        for b in events
-        if a["kind"] == "burst"
-        and b["kind"] in ("listen", "spread")
-        and abs(a["t"] - b["t"]) <= 600
-    }
+    def nearest(*kinds):
+        return next((e for e in events if e["kind"] in kinds), None)
+
     if kind == "transport":
         tctx = r.get("transport") or {}
         finding = tctx.get("pattern")
@@ -101,10 +97,23 @@ def assess(r):
             else "The browser reported a secure connection problem.",
             "Check the system date and network sign-in status. Keep certificate warnings in place and compare the affected hosts.",
         )
-    if paired:
+    # Prefer the listener when both kinds qualify. Each partner can be a
+    # neighbor, so check their distance from each other as well.
+    pair = next(
+        (
+            (burst, partner)
+            for signal in ("listen", "spread")
+            for burst in events
+            if burst["kind"] == "burst"
+            for partner in events
+            if partner["kind"] == signal and abs(burst["t"] - partner["t"]) <= 600
+        ),
+        None,
+    )
+    if pair:
         other = (
             "a newly observed listening port"
-            if "listen" in paired
+            if pair[1]["kind"] == "listen"
             else "a high public IP count"
         )
         return result(
@@ -114,21 +123,26 @@ def assess(r):
             + other
             + " for this app within ten minutes.",
             "Confirm a sync, call or file transfer. If unexplained, check the sending process and the largest recipients.",
+            *pair,
         )
-    if "transport" in kinds:
+    warning = nearest("transport")
+    if warning:
         return result(
             "review",
             "Check the nearby connection warning",
             "The browser also reported a connection problem within ten minutes. The events may have different causes.",
             "Open the connection alert to compare times and hostnames.",
+            warning,
         )
     if kind in ("ram", "cpu"):
-        if "burst" in kinds or "listen" in kinds or "upload" in kinds:
+        network = nearest("burst", "listen", "upload")
+        if network:
             return result(
                 "review",
                 "Review nearby network activity",
                 "A separate network alert occurred close to the resource alert. A shared app name alone cannot link their causes.",
                 "Inspect the nearby event and compare the process IDs.",
+                network,
             )
         if kind == "ram":
             return result(
@@ -150,12 +164,14 @@ def assess(r):
             "A process opened a port beyond loopback. This alone cannot establish that anyone connected.",
             "Check whether you enabled sharing or started a server. Inspect the process if you don’t recognize it.",
         )
-    if "burst" in kinds:
+    burst = nearest("burst")
+    if burst:
         return result(
             "review",
             "Check the public upload",
             "An upload exceeded this app’s recent baseline. The original event records the measured rate.",
             "Confirm that you expected the transfer and check which addresses received the most data.",
+            burst,
         )
     if not w["endValid"] or w["coverage"] < 54 or r["truncated"]:
         return result(
@@ -178,12 +194,14 @@ def assess(r):
             "Outgoing traffic stayed above the configured rate. This rule includes local sockets.",
             "Inspect recipients and compare their send volumes with any sync or call you started.",
         )
-    if kinds.intersection({"upload", "listen"}):
+    network = nearest("upload", "listen")
+    if network:
         return result(
             "review",
             "Check the other network alert",
             "An upload or listening port was also flagged for this app name within ten minutes.",
             "Compare the recorded events and confirm that you expected both activities.",
+            network,
         )
     if kind == "first":
         return result(

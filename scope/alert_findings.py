@@ -90,18 +90,21 @@ def describe(report):
         findings = [window, _recipient(report, usable), _process(report, metric, usable)]
         browser = report["browser"]
         if browser:
-            index = None
+            indices = []
             if usable and browser["enabled"] and not browser["truncated"]:
                 matches = browser["matches"]
-                index = _only(i for i, m in enumerate(matches) if m["atEvent"])
-                if index is not None and not matches[index]["source"]:
-                    index = None
-            findings.append(dict(kind="requests", section="requests", index=index))
+                rows = [i for i, m in enumerate(matches) if m["atEvent"]]
+                sources = {(matches[i]["kind"], matches[i]["source"]) for i in rows}
+                if len(sources) == 1 and matches[rows[0]]["source"]:
+                    indices = rows
+            findings.append(dict(kind="requests", section="requests",
+                                 index=indices[0] if indices else None, indices=indices))
 
-    # casefile orders nearby events by distance in time for this same app.
-    # Prefer the alert pair behind an urgent review priority when present.
+    # Keep other nearby alerts accessible as context. Proximity alone
+    # cannot select a substitute for an observation used by the assessment.
     if report["related"]:
-        pair = {"burst": ("listen", "spread"), "listen": ("burst",), "spread": ("burst",)}
-        index = next((i for i, r in enumerate(report["related"]) if r["kind"] in pair.get(kind, ())), 0)
-        findings.append(dict(kind="related", section="related", index=index))
+        rows = {r["id"]: i for i, r in enumerate(report["related"])}
+        indices = [rows[n] for n in report["assessment"]["relatedIds"] if n in rows]
+        for index in indices or [None]:
+            findings.append(dict(kind="related", section="related", index=index))
     return findings

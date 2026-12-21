@@ -28,14 +28,21 @@ class AlertFindings(unittest.TestCase):
         self.engine = replay_engine(folder.name)
         self.addCleanup(self.engine.stop)
 
-    def report(self, kind, app="Example"):
-        e = self.engine
-        with e.db:
-            note = e.db.execute(
+    def note(self, kind, app="Example", offset=0):
+        with self.engine.db:
+            return self.engine.db.execute(
                 "INSERT INTO notes(t,kind,app,title,body,level) VALUES(?,?,?,?,?,?)",
-                (self.t, kind, app, "Review", "Original observation", "Review"),
+                (self.t + offset, kind, app, "Review", "Original observation", "Review"),
             ).lastrowid
-        return e.handle(dict(action="eventDetail", note=note, time=self.t, app=app))
+
+    def report(self, kind, app="Example"):
+        note = self.note(kind, app)
+        return self.engine.handle(dict(action="eventDetail", note=note, time=self.t, app=app))
+
+    def assert_related(self, report, *expected):
+        self.assertEqual(report["assessment"]["relatedIds"], list(expected))
+        links = [f for f in report["findings"] if f["kind"] == "related"]
+        self.assertEqual([report[f["section"]][f["index"]]["id"] for f in links], list(expected))
 
     def populate(self, app="Example"):
         for offset in range(0, 121, 3):
@@ -66,6 +73,55 @@ class AlertFindings(unittest.TestCase):
         link = findings(paired)["related"]
         self.assertEqual(link["index"], 1)
         self.assertEqual(paired["related"][link["index"]]["kind"], "spread")
+
+    def test_listener_takes_precedence_over_a_closer_spread(self):
+        self.note("spread", offset=-1)
+        listener = self.note("listen", offset=-60)
+        report = self.report("burst")
+        self.assertIn("listening port", report["assessment"]["reason"])
+        self.assert_related(report, listener)
+
+    def test_urgent_pair_can_involve_two_other_alerts(self):
+        for kind in ("first", "upload", "cpu", "ram"):
+            with self.subTest(kind=kind):
+                app = "Example " + kind
+                self.note("transport", app, -1)
+                listener = self.note("listen", app, -60)
+                burst = self.note("burst", app, -120)
+                report = self.report(kind, app)
+                self.assertEqual(report["assessment"]["level"], "urgent")
+                self.assert_related(report, burst, listener)
+
+    def test_each_pair_must_fit_in_its_own_ten_minute_window(self):
+        anchor = self.note("ram", offset=-600)
+        self.note("listen", offset=-1)
+        burst = self.note("burst", offset=-1200)
+        spread = self.note("spread", offset=-600)
+        report = self.engine.handle(
+            dict(action="eventDetail", note=anchor, time=self.t - 600, app="Example")
+        )
+        self.assertIn("high public IP count", report["assessment"]["reason"])
+        self.assert_related(report, burst, spread)
+
+    def test_review_links_only_the_event_named_by_the_assessment(self):
+        for kind, partner in (("spread", "transport"), ("ram", "upload"), ("first", "burst")):
+            with self.subTest(kind=kind):
+                app = "Example " + kind
+                self.note("cpu", app, -1)
+                linked = self.note(partner, app, -90)
+                self.assert_related(self.report(kind, app), linked)
+        self.populate()
+        self.note("cpu", offset=-1)
+        listener = self.note("listen", offset=-90)
+        self.assert_related(self.report("first"), listener)
+
+    def test_unrelated_neighbors_remain_context_without_a_highlight(self):
+        self.note("cpu", offset=-1)
+        report = self.report("ram")
+        self.assertEqual(report["assessment"]["relatedIds"], [])
+        self.assertIsNone(findings(report)["related"]["index"])
+        report["assessment"]["relatedIds"] = [9999]
+        self.assertIsNone(findings(report)["related"]["index"])
 
     def test_incomplete_trigger_ties_and_wildcard_uploads(self):
         self.populate()
@@ -124,6 +180,9 @@ class AlertFindings(unittest.TestCase):
                 )
             r = self.report("first", app)
             self.assertEqual(findings(r)["requests"]["index"], None if count else 0)
+            if not count:
+                r["browser"]["matches"].append(dict(r["browser"]["matches"][0], host="other.example"))
+                self.assertEqual(findings(r)["requests"]["indices"], [0, 1])
             r["browser"]["truncated"] = True
             self.assertIsNone(findings(r)["requests"]["index"])
 

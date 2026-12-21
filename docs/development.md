@@ -139,7 +139,7 @@ The [Site traffic fixture](../qa/traffic_examples.py) builds seven minutes of so
 
 ## Linked investigations
 
-Both desktop hosts use the [investigation module](../scope/investigations.py). Each `sillage.investigation/v1` response carries a kind, an anchor, a revision, observation times and findings. A finding names an evidence section. Its optional row index refers only to the array in that response. A missing index leaves the whole section available for inspection. A client must discard the links when it replaces the response.
+Both desktop hosts use the [investigation module](../scope/investigations.py). Each `sillage.investigation/v1` response carries a kind, an anchor, a revision, observation times and findings. A finding names an evidence section. Its optional row index refers only to the array in that response. A request source can link several rows when one initiator contacted several hosts. A missing index leaves the whole section available for inspection. A client must discard the links when it replaces the response.
 
 - `eventDetail` checks the note ID, app and event time. The [alert checks](../scope/alert_findings.py) read the same report as Review, including its coverage and truncation flags.
 - `siteTraffic` retains the displayed graph and one replacement in memory. `spikeDetail` accepts its revision, a plotted timestamp and an optional track. The [comparison](../scope/spike.py) uses those points directly. Running the socket query again over a shorter interval could hide a competing site on a reused connection.
