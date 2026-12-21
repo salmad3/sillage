@@ -10732,6 +10732,7 @@ function crumbReset() {
   choices = [];
   closeModal();
 }
+let savedMenuLabels = null;
 function setTools() {
   const b = el('freeze');
   b.innerHTML = icon(frozen ? 'play' : 'scan-line');
@@ -10742,12 +10743,18 @@ function setTools() {
   b.disabled = !S.live || !S.sample;
   el('toggle').title = (S.live ? 'Pause collection' : 'Resume collection') +
     (windowsHost ? ' (Ctrl Shift P)' : ' (⇧⌘P)');
-  el('savedList').innerHTML = savedViews().length
+  // Replacing a focused or pressed button mid-sample can swallow the click.
+  // Actions look up the current view by index, so only the labels affect this menu.
+  const labels = savedViews().map((v) => v.label);
+  if (savedMenuLabels?.length === labels.length && labels.every((label, i) => label === savedMenuLabels[i]))
+    return;
+  savedMenuLabels = labels;
+  el('savedList').innerHTML = labels.length
     ? '<h3>Saved views</h3>' +
-      savedViews()
+      labels
         .map(
-          (v, i) =>
-            `<div class="row saved">${btn('openSaved', v.label, 'bookmark', '', i, 'title="' + esc(v.label) + '"')}${btn('removeSaved', '', 'x', '', i, 'title="Remove saved view" aria-label="Remove saved view"')}</div>`,
+          (label, i) =>
+            `<div class="row saved">${btn('openSaved', label, 'bookmark', '', i, 'title="' + esc(label) + '"')}${btn('removeSaved', '', 'x', '', i, 'title="Remove saved view" aria-label="Remove saved view"')}</div>`,
         )
         .join('')
     : '<div class="tipline">Use the bookmark in Applications or Connections to save filters.</div>';

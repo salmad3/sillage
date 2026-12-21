@@ -517,7 +517,14 @@ function mockBridge(f) {
     assert.equal(await page.inputValue('[data-filter=port]'), '443');
     assert(await page.isChecked('[data-filter=pinned]'));
     await click('bookmarks');
-    await click('removeSaved', index);
+    // A live sample can arrive while the user is pressing the remove button.
+    const removeView = button('removeSaved', index);
+    await removeView.hover();
+    await page.mouse.down();
+    await page.evaluate(() => refresh());
+    await page.mouse.up();
+    assert.deepEqual((await last('preferences')).saved, fixture.snapshot.preferences.saved);
+    await removeView.waitFor({ state: 'detached' });
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#savedList [data-act=openSaved]').count(), index);
     await click('resetFilters');
