@@ -5,6 +5,6 @@ import sys
 
 def native():
     if sys.platform != "darwin":
-        raise RuntimeError("Live monitoring is currently available only on macOS.")
+        raise RuntimeError("The history workbench requires macOS. On Windows, run the standalone TCP monitor.")
     from . import macos
     return macos

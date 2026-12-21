@@ -1,5 +1,7 @@
 """Prove attribution boundaries without sampling a machine's TCP table."""
 
+import io
+import json
 from pathlib import Path
 import socket
 import sys
@@ -7,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
+import windows_live
 from platforms.windows.estats import Counts
 from platforms.windows.monitor import Monitor
 from platforms.windows.process import Process
@@ -159,3 +162,21 @@ class AttributionTests(unittest.TestCase):
         self.assertEqual(len(app["connections"]), 1)
         self.assertEqual(app["connections"][0]["status"], "listener")
         self.assertIsNone(app["tx"])
+
+    def test_json_stream_preserves_unavailable_values(self):
+        self.owner = self.owner._replace(created=133000000000000001)
+        self.rows = [(self.conn, self.owner.created + 1)]
+        output = io.StringIO()
+        with patch.object(sys, "stdout", output), patch.object(windows_live.time, "sleep") as delay:
+            windows_live.stream(self.monitor, 1, 2)
+        delay.assert_called_once()
+        frames = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(len(frames), 2)
+        self.assertEqual(frames[0]["schema"], "sillage.tcp/v1")
+        group = frames[0]["applications"][0]
+        self.assertNotIn("connections", group)
+        app = frames[0]["processes"][0]
+        self.assertEqual(group["id"], app["image_id"])
+        self.assertIsNone(app["rx"])
+        self.assertEqual(app["created"], "133000000000000001")
+        self.assertEqual(app["connections"][0]["created"], "133000000000000002")
