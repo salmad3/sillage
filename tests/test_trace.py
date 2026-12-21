@@ -11,6 +11,7 @@ from unittest.mock import patch
 WORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WORK / "scope"))
 import trace
+from platforms.windows import packet
 
 SAMPLE = WORK / "scope" / "Network-demo.pcapng"
 TLS = WORK / "test-tls" / "hello.pcap"
@@ -25,9 +26,20 @@ class ImportTests(unittest.TestCase):
         redirect.start()
         self.addCleanup(redirect.stop)
 
+    def assert_windows_summary(self, path, expected):
+        # Zeek assigns fresh UIDs and emits records in log order.
+        def flows(result):
+            return [{k: v for k, v in f.items() if k != "uid"} for f in result["flows"]]
+
+        actual = packet.analyze(path.read_bytes())
+        for key in ("packets", "bytes", "duration", "dns", "tls", "http"):
+            self.assertEqual(actual[key], expected[key], key)
+        self.assertCountEqual(flows(actual), flows(expected))
+
     def test_offline_demo(self):
         original = SAMPLE.read_bytes()
         data = trace.analyze(str(SAMPLE))
+        self.assert_windows_summary(SAMPLE, data)
         self.assertEqual((data["packets"], data["bytes"], data["duration"]), (12, 899, .165))
         self.assertEqual(data["filename"], SAMPLE.name)
         self.assertFalse(data["warnings"])
@@ -46,6 +58,7 @@ class ImportTests(unittest.TestCase):
 
     def test_tls_without_process_blocks(self):
         data = trace.analyze(str(TLS))
+        self.assert_windows_summary(TLS, data)
         self.assertEqual(data["tls"][0]["host"], "hello.example")
         self.assertEqual(data["tls"][0]["app"], "Unknown")
         self.assertEqual(data["flows"][0]["rport"], 443)

@@ -99,7 +99,7 @@ jobs:
           if (!$browser) { throw 'Chrome or Edge is required' }
           "MACSCOPE_CHROMIUM=$browser" >> $env:GITHUB_ENV
           "PYTHON=$((Get-Command python.exe).Source)" >> $env:GITHUB_ENV
-      - name: Check shared analysis and native IPv4 and IPv6 socket ownership
+      - name: Check shared analysis, packet formats and live IPv4 and IPv6 TCP counters
         run: python -X utf8 -IB scripts/qa.py portable
       - name: Exercise the extension workers
         run: |
@@ -164,6 +164,11 @@ jobs:
           $dir = Join-Path $out 'unpacked'
           Expand-Archive -LiteralPath (Join-Path $out 'sillage-workbench-windows.zip') -DestinationPath $dir
           "SILLAGE_DESKTOP=$dir" >> $env:GITHUB_ENV
+      - name: Import synthetic captures in the packaged AppContainer
+        timeout-minutes: 2
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          & "$env:SILLAGE_DESKTOP/runtime/python.exe" -X utf8 -IB qa/windows_lab.py
       - name: Exercise the packaged WebView2 desktop
         timeout-minutes: 3
         run: |
