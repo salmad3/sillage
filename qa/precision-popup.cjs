@@ -40,12 +40,19 @@ async function main() {
       await p.clock.setFixedTime(new Date(fixture.end * 1000));
       await p.addInitScript((site) => {
         let active = false;
-        const totals = [725519, 216385, 80714, 3548, 1376, 741, 230];
-        const names = ['media', 'fonts', 'preview', 'api', 'identity', 'accounts', 'static'];
+        const rows = [
+          { host: 'media.example', rx: 725519, requests: 2 },
+          { host: 'fonts.example', rx: 216385, requests: 2 },
+          { host: 'preview.example', rx: 80714, requests: 2 },
+          { host: 'api.example', rx: 3548, requests: 2 },
+          { host: 'identity.example', rx: 1376, requests: 1 },
+          { host: 'accounts.example', rx: 741, requests: 2 },
+          { host: 'static.example', rx: 1, requests: 1 },
+        ];
         window.chrome = {
           tabs: { getCurrent: async () => undefined },
           runtime: {
-            getManifest: () => ({ version: '1.6.0' }),
+            getManifest: () => ({ version: '1.6.1' }),
             sendMessage: async (m) => {
               if (m.action === 'site') return { site, code: 'ready', host: site.host };
               if (m.action === 'health')
@@ -67,10 +74,10 @@ async function main() {
                 tab: 'ab61278c'.repeat(3),
                 profile: 'aee712ca'.repeat(3),
                 start: site.end - 29,
-                rx: totals.reduce((a, b) => a + b),
-                requests: totals.length * 2,
+                rx: rows.reduce((sum, row) => sum + row.rx, 0),
+                requests: rows.reduce((sum, row) => sum + row.requests, 0),
                 skipped: 2,
-                rows: totals.map((rx, i) => ({ host: names[i] + '.example', rx, requests: 2 })),
+                rows,
               };
             },
           },
@@ -93,7 +100,14 @@ async function main() {
       await shot('start');
       await p.getByRole('button', { name: 'Start measuring' }).click();
       await p.locator('#meterBytes').waitFor();
-      assert.equal(await p.locator('#meterCount').innerText(), '14');
+      assert.equal(await p.locator('#meterCount').innerText(), '12');
+      const destinations = p.locator('#meterList > div');
+      assert.equal(await destinations.last().getAttribute('title'), 'static.example · 1 response · 1 byte');
+      assert.equal(
+        await destinations.nth(5).getAttribute('title'),
+        'accounts.example · 2 responses · 741 bytes',
+      );
+      assert.match(await destinations.nth(4).getAttribute('title'), / · 1 response · .+ bytes$/);
       assert.match(await p.locator('#meterIDs').innerText(), /Profile AEE712CA\s*Tab AB61278C/);
       await shot('running');
       await p.locator('#showLink').click();

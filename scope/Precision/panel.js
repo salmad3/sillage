@@ -35,6 +35,10 @@
     return textNode('span', key + ' ' + token.slice(0, 8).toUpperCase());
   }
 
+  function quantity(count, unit) {
+    return number.format(count) + ' ' + unit + (count === 1 ? '' : 's');
+  }
+
   function display(result) {
     const wasRunning = running;
     const scroll = el('meterList').scrollTop;
@@ -62,13 +66,12 @@
       el('meterTime').textContent =
         Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0') + ' left';
       el('meterBytes').textContent = sizeSite(result.rx);
-      el('meterBytes').title = number.format(result.rx) + ' bytes';
+      el('meterBytes').title = quantity(result.rx, 'byte');
       el('meterCount').textContent = number.format(result.requests);
       el('meterIDs').append(label('Profile', result.profile), label('Tab', result.tab));
       for (const row of result.rows) {
         const item = document.createElement('div');
-        item.title =
-          row.host + ' · ' + number.format(row.requests) + ' responses · ' + number.format(row.rx) + ' bytes';
+        item.title = [row.host, quantity(row.requests, 'response'), quantity(row.rx, 'byte')].join(' · ');
         item.append(textNode('span', row.host), textNode('b', sizeSite(row.rx)));
         el('meterList').append(item);
       }
