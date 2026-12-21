@@ -252,12 +252,16 @@ def _timeline(engine, start, end, buckets, owners, others, selected):
     span = end - start
     step = 3 if span <= 420 else next(s for s in BIN_SECONDS if s * 180 >= span)
     width = 1 if step == 3 else step
-    bins = {}
-    for (_, tick, _, _), (_, samples) in buckets.items():
+    bins, earliest = {}, {}
+    for (_, tick, _, _), (events, samples) in buckets.items():
         if _owner(samples, owners) != selected:
             continue
         sid, rx, tx, opened = samples[0]
-        groups = bins.setdefault(tick // width * width, {})
+        key = tick // width * width
+        groups = bins.setdefault(key, {})
+        # The browser observation can predate its matching socket poll.
+        # Discard the whole point as soon as either side of a match expires.
+        earliest[key] = min(earliest.get(key, tick), min(event[0] for event in events))
         peer = others[sid]  # None if this socket had more than one counterpart.
         if peer not in groups:
             groups[peer] = _counts()
@@ -267,14 +271,30 @@ def _timeline(engine, start, end, buckets, owners, others, selected):
 
     # Count each measured interval once, including quiet polls, independent
     # of socket and browser counts. Missing detail cannot represent a zero.
+    # A long bin can have the expected total duration despite a gap inside
+    # it. Keep one continuity flag before discarding individual poll times.
+    # As in browserlink.record, intervals over four seconds have no match.
     coverage = engine.db.execute(
-        """SELECT k.t/?*?, SUM(r.elapsed)
+        """SELECT k.t, r.elapsed
            FROM detail_ticks k JOIN readings r ON r.t=k.t
            WHERE k.t BETWEEN ? AND ? AND r.elapsed>0 AND r.elapsed<=15
-           GROUP BY 1 ORDER BY 1""",
-        (width, width, start, end),
+           ORDER BY k.t""",
+        (start, end),
     )
-    return dict(step=step, points=[_point(t, elapsed, bins.get(t, {})) for t, elapsed in coverage])
+    points = []
+    previous = None
+    for t, elapsed in coverage:
+        key = t // width * width
+        if not points or points[-1]["t"] != key:
+            points.append(dict(_point(key, 0, bins.get(key, {})), complete=True,
+                               observedFrom=min(max(start, key), earliest.get(key, t))))
+        point = points[-1]
+        point["elapsed"] += elapsed
+        if elapsed > 4 or (previous is not None and
+                           (t - previous > 4 or abs(t - previous - elapsed) >= 1)):
+            point["complete"] = False
+        previous = t
+    return dict(step=step, points=points)
 
 
 def _keys(table, sort, desc, term=""):

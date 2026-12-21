@@ -16,6 +16,7 @@ from components import SITE_INSPECTOR
 # history, test output or an optional extension with broader permissions.
 SHARED = (
     "engine.py", "browserlink.py", "casefile.py", "evidence.py", "insights.py",
+    "investigations.py", "alert_findings.py", "spike.py",
     "routing.py", "routes.bin", "tabtraffic.py", "traffic.py", "transport.py",
     "triage.py", "platforms/__init__.py", "index.html",
 )

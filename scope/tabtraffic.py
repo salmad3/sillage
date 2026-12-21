@@ -114,6 +114,59 @@ def _limited(engine, start, end):
     )
 
 
+def sample_responses(engine, start, end, browser, site, *, tab_limit, host_limit):
+    """Summarize completions for one retained site pin, with sample-local labels.
+
+    The caller supplies the graph's site, browser and inclusive time bounds.
+    Window totals include all matching tabs before the display limit. Only
+    those displayed need a second lookup by session in the tab_scope index.
+    Reapply the site filter there because a tab may have navigated elsewhere.
+    """
+    missing = dict(state="unavailable", limited=False, tabs=[], rx=None, matches=None, total=None)
+    if not engine.browser.enabled:
+        return missing
+    rows = engine.rows(
+        """WITH ranked AS (
+               SELECT app,profile,tab,sum(rx) AS tab_rx,count(*) AS tab_matches,max(t) AS last,
+                      sum(sum(rx)) OVER () AS rx,sum(count(*)) OVER () AS matches,count(*) OVER () AS total
+               FROM tab_requests
+               WHERE t BETWEEN :start AND :end AND site=:site AND (:browser='' OR app=:browser)
+               GROUP BY app,profile,tab
+               ORDER BY tab_rx DESC,last DESC,app,profile,tab LIMIT :tab_limit
+           ), hosts AS (
+               SELECT r.*,q.host,sum(q.rx) AS host_rx,count(*) AS host_matches,
+                      row_number() OVER (PARTITION BY r.app,r.profile,r.tab
+                                         ORDER BY sum(q.rx) DESC,q.host) AS pos
+               FROM ranked r JOIN tab_requests q USING(app,profile,tab)
+               WHERE q.t BETWEEN :start AND :end AND q.site=:site
+               GROUP BY r.app,r.profile,r.tab,q.host
+           )
+           SELECT * FROM hosts WHERE pos<=:host_limit+1
+           ORDER BY tab_rx DESC,last DESC,app,profile,tab,pos""",
+        dict(start=start, end=end, browser=browser, site=site, tab_limit=tab_limit, host_limit=host_limit),
+    )
+    limited = _limited(engine, start, end)
+    if not rows:
+        return dict(missing, state="empty", limited=limited)
+    summary = rows[0]
+    if summary["rx"] >= 1 << 53:
+        # The desktop cannot represent these totals exactly.
+        return dict(missing, limited=True)
+
+    profiles, tabs = {}, []
+    for row in rows:
+        if row["pos"] == 1:
+            profile = profiles.setdefault((row["app"], row["profile"]), len(profiles) + 1)
+            tabs.append(dict(app=row["app"], profile=profile, tab=len(tabs) + 1, rx=row["tab_rx"],
+                             matches=row["tab_matches"], hosts=[], more=False))
+        if row["pos"] > host_limit:
+            tabs[-1]["more"] = True
+        else:
+            tabs[-1]["hosts"].append(dict(name=row["host"], rx=row["host_rx"], matches=row["host_matches"]))
+    return dict(state="observed", limited=limited, tabs=tabs, total=summary["total"],
+                rx=summary["rx"], matches=summary["matches"])
+
+
 def _page(rows, offset, key=None):
     """Follow a selected key as its rank changes, keeping only bounded pages."""
     requested, current, chosen = [], [], None

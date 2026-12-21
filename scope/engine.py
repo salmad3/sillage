@@ -19,7 +19,7 @@ import browserlink
 import tabtraffic
 import transport
 import traffic
-import casefile
+import investigations
 import platforms
 
 PERIOD = 3
@@ -184,6 +184,7 @@ class Engine:
         self.done = threading.Event()
         self.tick = 0
         self.epoch = 0
+        self.graphs = investigations.Graphs()
         self.start = now()
         self.error = ""
         self.reset()
@@ -207,6 +208,7 @@ class Engine:
         return row[0] if row else None
 
     def reset(self):
+        self.graphs.clear()
         self.coverage_cache = ()
         self.current = None
         self.apps = {}
@@ -254,6 +256,7 @@ class Engine:
 
     def clean(self, t):
         cutoff = t - self.retention
+        self.graphs.prune(cutoff)
         self.browser.save_request_gaps(self.db, cutoff)
         self._expire_memory(cutoff)
         classify.cache_clear()
@@ -930,6 +933,7 @@ class Engine:
         # pruning or flushing history must never leave the collector running.
         self.live = False
         self.epoch += 1
+        self.graphs.clear()
         previous, self.collector = self.collector, None
         self.active.set()
         try:
@@ -959,7 +963,9 @@ class Engine:
             ):
                 self.clean(t)
             if action == "siteTraffic":
-                return traffic.report(self, t, q)
+                return self.graphs.remember(traffic.report(self, t, q), q.get("displayed"))
+            if action == "spikeDetail":
+                return self.graphs.detail(self, t, q)
             if action == "tabTraffic":
                 return tabtraffic.report(self, t, q)
             if action == "transportOptions":
@@ -979,8 +985,9 @@ class Engine:
                 return data
             if action == "eventDetail":
                 self.flush()
-                return casefile.describe(self, t, q)
+                return investigations.alert(self, t, q)
             if action == "braveLink":
+                self.graphs.clear()
                 return self.browser.configure(self, q.get("enabled"))
             if action == "investigate":
                 return insights.investigate(self, q, t)
@@ -1052,6 +1059,7 @@ class Engine:
                     # Lengthening a policy must not resurrect stale rows.
                     self.clean(now())
                 self.retention = r
+                self.graphs.clear()
                 self.coverage_cache = ()
                 with self.db:
                     self.db.execute(
