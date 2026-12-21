@@ -102,7 +102,7 @@ class NativePortTests(unittest.TestCase):
         self.assertEqual(set(manifest["permissions"]), {"webRequest", "nativeMessaging"})
         self.assertEqual(set(manifest["host_permissions"]), {"https://*/*", "http://*/*"})
         self.assertEqual(manifest["incognito"], "not_allowed")
-        self.assertEqual(manifest["version"], "1.5.1")
+        self.assertEqual(manifest["version"], "1.5.2")
         self.assertIn("Sillage", manifest["name"])
         self.assertNotIn("content_scripts", manifest)
         self.assertTrue(os.access(HOST, os.X_OK))

@@ -44,7 +44,7 @@ if (figures) fs.mkdirSync(path.join(root, 'figures'), { recursive: true });
       const errs = [];
       p.on('pageerror', (e) => errs.push(e.message));
       p.setDefaultTimeout(2500);
-      await p.addInitScript((site) => {
+      await p.addInitScript(({ site, version }) => {
         window.input = { site, code: 'ready', host: site.host };
         window.original = structuredClone(window.input);
         window.health = {
@@ -65,7 +65,7 @@ if (figures) fs.mkdirSync(path.join(root, 'figures'), { recursive: true });
         };
         window.chrome = {
           runtime: {
-            getManifest: () => ({ version: '1.5.1' }),
+            getManifest: () => ({ version }),
             sendMessage: async (m) => {
               if (Object.keys(m).length !== 1) throw Error('Unexpected disclosure');
               return structuredClone(m.action === 'site' ? window.input : window.health);
@@ -73,7 +73,7 @@ if (figures) fs.mkdirSync(path.join(root, 'figures'), { recursive: true });
           },
           tabs: { getCurrent: async () => undefined },
         };
-      }, fixture);
+      }, { site: fixture, version: require('../scope/BraveSource/manifest.json').version });
       await p.goto(pathToFileURL(path.resolve(__dirname, '../scope/BraveSource/status.html')).href);
       await p.locator('#siteRows .ledger').first().waitFor();
       await p.evaluate(() => document.fonts.ready);

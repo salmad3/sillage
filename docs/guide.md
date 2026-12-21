@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
 
-[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.13.0 and Site Inspector 1.5.1.
+[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.13.1 and Site Inspector 1.5.2.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -159,7 +159,7 @@ Precision is a separate build for Chromium 125 or later with [debugger support](
 
 **What stays on this Mac.** The extension keeps a random profile label in local extension storage and makes a fresh tab label on every Start. Removing the extension resets that profile label. Sillage stores random identifiers for the profile, session and response along with the browser, time, site and destination hostnames, protocol and byte count. The labels can link sessions in a profile without recording its name, email address or browser tab number. The debugger can deliver URLs and headers while attached. Precision discards these details and never requests response bodies. Private windows are excluded.
 
-The usual retention setting applies, with a separate limit of 100,000 completed responses across profiles. Turning off Request sources or clearing history also erases these records. The profile label remains in the extension until removal.
+The usual retention setting applies, with a separate limit of 100,000 completed responses across profiles. When Sillage detects a dropped measurement, it records the affected second. The warning can appear for any browser in that interval because the record contains no site, tab or profile. Pausing or restarting preserves these warnings. Turning off Request sources or clearing history erases the measurements and warnings. The profile label remains in the extension until removal.
 
 ## Rank sites and destinations
 
@@ -199,6 +199,8 @@ The top bar separates the browser’s sampled public traffic by how confidently 
 - **Matched estimate** requires one active socket for that browser, public IP, port and poll. The session must have one consistent source throughout the selected period. A direct visit can appear beside a request the page makes to its own hostname. Sillage treats them as compatible only when that exact hostname appears on both sides of a request in the same poll at the same endpoint. The visit still appears under **Page navigation**. Destination rankings require a consistent destination instead. The right pane requires both ends to agree, so its subtotals can be lower.
 - Select **Shared / unclear** to see how much traffic each reason explains. Parallel sockets take precedence. For a single active socket, Sillage distinguishes missing sources, uncorroborated visits, competing names in one poll and conflicts elsewhere in the session. When only one name appears consistently alongside parallel sockets, the inspector shows how many bytes moved at the same time. Those bytes stay outside the site's estimate and graph. A zero estimate can still mean a busy page.
 - **Unmatched** includes the rest of the browser’s sampled public traffic, including activity before the companion was enabled and transfers between browser observations. The same connection can contribute different polls to different categories. The byte totals add up. Connection counts across categories can overlap.
+
+If your selection starts halfway through a sample, the Mac still has one byte count for the entire sample. A competing request just before the start can keep those bytes shared. Sillage shows only names observed inside the selection.
 
 These measurements can miss short-lived traffic or combine activity from several tabs. They exclude periods without valid socket data. No transfer is assigned solely because an IP belongs to an organization. The tool cannot recover request contents, determine what information a site sent or prove a specific extension caused a request.
 

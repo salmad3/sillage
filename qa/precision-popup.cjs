@@ -38,7 +38,7 @@ async function main() {
       const errors = [];
       p.on('pageerror', (error) => errors.push(error.message));
       await p.clock.setFixedTime(new Date(fixture.end * 1000));
-      await p.addInitScript((site) => {
+      await p.addInitScript(({ site, version }) => {
         let active = false;
         const rows = [
           { host: 'media.example', rx: 725519, requests: 2 },
@@ -52,7 +52,7 @@ async function main() {
         window.chrome = {
           tabs: { getCurrent: async () => undefined },
           runtime: {
-            getManifest: () => ({ version: '1.6.2' }),
+            getManifest: () => ({ version }),
             sendMessage: async (m) => {
               if (m.action === 'site') return { site, code: 'ready', host: site.host };
               if (m.action === 'health')
@@ -82,7 +82,7 @@ async function main() {
             },
           },
         };
-      }, fixture);
+      }, { site: fixture, version: require(path.join(ext, 'manifest.json')).version });
       await p.goto(pathToFileURL(path.join(ext, 'status.html')).href);
       const shot = async (view) => {
         const overflow = await p.evaluate(() => [document.body.scrollWidth, document.body.scrollHeight]);

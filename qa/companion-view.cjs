@@ -163,7 +163,7 @@ async function exercisePlot(p) {
         errs.push('Unexpected external request');
         return route.abort();
       });
-      await p.addInitScript((mode) => {
+      await p.addInitScript(({ mode, version }) => {
         const now = Date.now();
         window.fake = {
           code: 'ready',
@@ -197,7 +197,7 @@ async function exercisePlot(p) {
         });
         window.chrome = {
           runtime: {
-            getManifest: () => ({ version: '1.5.1' }),
+            getManifest: () => ({ version }),
             openOptionsPage: async () => window.opened++,
             sendMessage: async (m) => {
               if (m.action === 'checkLink') {
@@ -209,7 +209,7 @@ async function exercisePlot(p) {
           },
           tabs: { getCurrent: async () => (mode === 'page' ? { id: 12 } : undefined) },
         };
-      }, mode);
+      }, { mode, version: require('../scope/BraveSource/manifest.json').version });
       await p.goto(pathToFileURL(path.resolve(__dirname, '../scope/BraveSource/status.html')).href);
       if (mode === 'popup') await p.locator('#showLink').click();
       await p.getByText('Linked to Sillage').waitFor();

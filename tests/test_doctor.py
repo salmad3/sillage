@@ -32,7 +32,7 @@ class DoctorTests(unittest.TestCase):
             self.addCleanup(mock.stop)
         self.public = base64.b64encode(b"companion fixture public bytes").decode()
         self.manifest = {
-            "manifest_version": 3, "version": "1.5.1", "key": self.public,
+            "manifest_version": 3, "version": "1.5.2", "key": self.public,
             "incognito": "not_allowed",
             "permissions": ["webRequest", "nativeMessaging"],
             "host_permissions": ["http://*/*", "https://*/*"],
@@ -71,7 +71,7 @@ class DoctorTests(unittest.TestCase):
     def install(self, receiver=True):
         self.put(doctor.APP / "Info.plist", plistlib.dumps({
             "CFBundleIdentifier": "local.macscope.desktop",
-            "CFBundleShortVersionString": "2.13.0",
+            "CFBundleShortVersionString": "2.13.1",
             "CFBundleExecutable": "Sillage",
         }))
         self.put(doctor.APP / "MacOS/Sillage", b"fixture", 0o755)
