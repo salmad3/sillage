@@ -25,9 +25,17 @@ def _total(rows, field):
     return sum(values) if values else None
 
 
+def _retransmitted(path, previous):
+    # BytesRetrans is a 32-bit counter. A decrease could mean either a
+    # reset or a wrap. Skip that interval without disturbing data rates.
+    if path is None or previous is None or path.enabled_now or path.retrans < previous.retrans:
+        return None
+    return path.retrans - previous.retrans
+
+
 def _summarize(group):
     rows = group["connections"]
-    group.update(rx=_total(rows, "rx"), tx=_total(rows, "tx"),
+    group.update(rx=_total(rows, "rx"), tx=_total(rows, "tx"), retrans=_total(rows, "retrans"),
                  measured=sum(r["status"] == "measured" for r in rows),
                  established=sum(r["state"] == "ESTABLISHED" for r in rows))
 
@@ -50,13 +58,19 @@ def _applications(processes):
 class Monitor:
     """Keep only the immediately preceding, independently verified baseline."""
 
-    def __init__(self, *, pids=None, interval=1.0, read=None, table=tcp.tcp_connections,
-                 lookup=process.lookup, clock=time.monotonic):
+    def __init__(self, *, pids=None, interval=1.0, read=None, read_path=None,
+                 table=tcp.tcp_connections, lookup=process.lookup, clock=time.monotonic):
         self.pids = None if pids is None else frozenset(pids)
         self.interval = interval
         self.table = table
         self.lookup = lookup
-        self.read = estats.Counters().read if read is None else read
+        if read is None:
+            counters = estats.Counters()
+            read = counters.read
+            if read_path is None:
+                read_path = counters.read_path
+        self.read = read
+        self.read_path = read_path
         self.clock = clock
         self.previous = {}
         self.last = None
@@ -83,7 +97,7 @@ class Monitor:
         pending = []
         for row, stamp in entries:
             owner = owners[row.pid]
-            counts = None
+            counts = path = None
             if not owner or not 0 < owner.created <= stamp:
                 # A live PID can already belong to a different executable.
                 owner, status = None, "no owner"
@@ -103,7 +117,13 @@ class Monitor:
                         warnings.add("Run as administrator to enable TCP counters.")
                     else:
                         status = "unavailable"
-            pending.append((row, stamp, owner, status, counts))
+                if counts is not None and self.read_path is not None:
+                    try:
+                        path = self.read_path(row)
+                    except OSError:
+                        # A path read failure must not invalidate byte counts.
+                        warnings.add("TCP path counters unavailable for some connections.")
+            pending.append((row, stamp, owner, status, counts, path))
 
         # A socket can close and its ports can be reused during the counter
         # query. An observation must agree on both sides of that query.
@@ -125,7 +145,7 @@ class Monitor:
             self.last = midpoint
 
         processes = {}
-        for row, stamp, owner, status, counts in pending:
+        for row, stamp, owner, status, counts, path in pending:
             entry = (row, stamp)
             if entry not in present:
                 if row.state == "ESTABLISHED":
@@ -135,17 +155,20 @@ class Monitor:
                 owner, status, counts = None, "no owner", None
             if counts is not None and entry not in stable:
                 status, counts = "ambiguous", None
-            rx = tx = None
+            rx = tx = rtt = retrans = None
             if counts is not None and self.last is not None:
                 key = row, stamp, owner
-                self.previous[key] = counts
-                old = previous.get(key)
+                self.previous[key] = counts, path
+                old, prior_path = previous.get(key, (None, None))
+                if path is not None:
+                    rtt = path.rtt
                 if old is not None and elapsed is not None and not counts.enabled_now:
                     if counts.rx < old.rx or counts.tx < old.tx:
                         status = "counter reset"
                     else:
                         rx, tx = counts.rx - old.rx, counts.tx - old.tx
                         status = "measured"
+                        retrans = _retransmitted(path, prior_path)
             proc = processes.setdefault((row.pid, owner), dict(
                 pid=row.pid, created=owner.created if owner else None,
                 name=owner.name if owner else None, image_id=owner.image_id if owner else None,
@@ -154,7 +177,7 @@ class Monitor:
             proc["connections"].append(dict(
                 pid=row.pid, created=stamp or None, family=row.family, local=row.local, lport=row.lport,
                 remote=row.remote, rport=row.rport, state=row.state,
-                status=status, rx=rx, tx=tx,
+                status=status, rx=rx, tx=tx, rtt=rtt, retrans=retrans,
             ))
 
         for proc in processes.values():

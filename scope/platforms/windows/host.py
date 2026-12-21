@@ -51,7 +51,19 @@ def open_history(folder):
     path = folder / "history.sqlite"
     for suffix in ("", "-journal", "-wal", "-shm"):
         _regular(folder / (path.name + suffix))
-    return path, sqlite3.connect(path, check_same_thread=False, timeout=3)
+    db = sqlite3.connect(path, check_same_thread=False, timeout=3)
+    try:
+        # The Windows preview stored a placeholder zero on every socket.
+        # From version 1 onward, only a measured RTT can be zero.
+        if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+            with db:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='connections'").fetchone():
+                    db.execute("UPDATE connections SET rtt=NULL WHERE rtt=0")
+                db.execute("PRAGMA user_version=1")
+    except sqlite3.Error:
+        db.close()
+        raise
+    return path, db
 
 
 def collector():

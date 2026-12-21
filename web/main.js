@@ -15,6 +15,10 @@ const link = (act, label, v = '') =>
 const N = (n) => Number(n || 0).toLocaleString('en-US'),
   pct = (n) => (Number(n) || 0).toFixed(1) + '%',
   cl = (x, a, b) => Math.max(a, Math.min(x, b));
+function socketRTT(ms, round = false, missing = '—') {
+  if (!Number.isFinite(ms) || (!ms && !windowsHost)) return missing;
+  return (round ? Math.round(ms) : ms) + ' ms';
+}
 function byte(n, sp = false, html = false) {
   if (n == null || !Number.isFinite(+n)) return '—';
   let i = 0,
@@ -497,7 +501,7 @@ function flowsTable() {
     ['proto', 'Type', 8, (f) => esc(f.service || f.proto)],
     ['state', 'State', 14, (f) => state(f.state)],
     ...speedCols(12),
-    ['rtt', 'RTT', 9, (f) => (f.rtt ? Math.round(f.rtt) + ' ms' : '—'), 1],
+    ['rtt', 'RTT', 9, (f) => socketRTT(f.rtt, true), 1],
   ];
   return panel(
     title(
@@ -898,7 +902,7 @@ function drawDetail() {
         ['Local endpoint', local(r)],
         ['Remote endpoint', r.scope === 'Any' ? 'No fixed peer' : endpoint(r)],
         ['Address scope', r.scope],
-        ['Average RTT', r.rtt ? r.rtt + ' ms' : 'Unavailable'],
+        [windowsHost ? 'Smoothed RTT' : 'Average RTT', socketRTT(r.rtt, false, 'Unavailable')],
       );
       if (type === 'flow')
         fields.push(

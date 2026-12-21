@@ -58,6 +58,34 @@ class StatsTests(unittest.TestCase):
         self.assertEqual(self.stats.read(row()), estats.Counts(2**42 + 15, 2**41 + 14))
         self.enable.assert_not_called()
 
+    def test_path_reads_bytes_and_smoothed_milliseconds_from_native_offsets(self):
+        raw = bytearray(160)
+        struct.pack_into("<III", raw, 20, 7, 2**31 + 77, 3)  # packets, bytes, duplicate ACKs
+        struct.pack_into("<III", raw, 104, 90, 32, 9)  # last sample, smoothed RTT, variance
+        struct.pack_into("<I", raw, 128, 4)  # RTT sample count
+
+        def get(key, kind, rw, version, size, ro, v, n, data, rod_version, length):
+            self.assertEqual((kind, version, size, ro, v, n, rod_version, length),
+                             (3, 0, 1, None, 0, 0, 0, 160))
+            c.cast(rw, c.POINTER(c.c_ubyte))[0] = int(self.active)
+            c.memmove(data, bytes(raw), length)
+            return 0
+
+        self.stats.api[4] = get, self.enable
+        self.assertEqual(self.stats.read_path(row()), estats.PathStats(2**31 + 77, 32))
+        struct.pack_into("<I", raw, 108, 0xFFFFFFFF)
+        self.assertIsNone(self.stats.read_path(row()).rtt)
+        struct.pack_into("<I", raw, 108, 0)
+        self.assertEqual(self.stats.read_path(row()).rtt, 0)
+        struct.pack_into("<I", raw, 128, 0)
+        self.assertIsNone(self.stats.read_path(row()).rtt)
+        self.enable.assert_not_called()
+        self.active = False
+        self.enable.return_value = 5
+        with self.assertRaises(OSError):
+            self.stats.read_path(row())
+        self.assertEqual(self.enable.call_args.args[1], 3)
+
     def test_enable_once_and_require_confirmation(self):
         self.active = False
 

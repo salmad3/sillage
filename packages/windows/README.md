@@ -32,6 +32,8 @@ Each line has schema `sillage.tcp/v1`. The `applications` array contains app tot
 
 The `rx` and `tx` values are TCP data bytes received and sent during the interval. Divide each by `elapsed` in seconds for the displayed rates. Missing values are `null`. Process and socket `created` values are decimal strings of Windows FILETIME ticks. Output includes process names and IP addresses. Treat any redirected output as private.
 
+For each established connection, `rtt` gives the smoothed round-trip time in milliseconds. A reading of zero can occur on a local connection. The `retrans` field counts bytes retransmitted during the interval. App and process totals include only sockets with two comparable readings. These bytes already count toward `tx`. A missing reading, counter reset or wrap leaves the affected interval unknown.
+
 ## What the numbers cover
 
 Windows TCP data counters exclude TCP headers and include retransmitted data. They can include encrypted protocol overhead. Connections that open and close between polls and transfers before the first reading or after the last one can go unmeasured. UDP, including HTTP/3 over QUIC, is outside this view.

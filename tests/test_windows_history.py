@@ -5,6 +5,7 @@ import ctypes as c
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import sys
 import tempfile
 import time
@@ -56,6 +57,19 @@ class HistoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 host.open_history(self.folder)
             self.assertEqual(path.read_bytes(), b"untouched")
+
+    def test_upgrade_clears_placeholder_rtt_only_once(self):
+        with host.exclusive_session(self.folder):
+            with closing(sqlite3.connect(self.folder / "history.sqlite")) as db:
+                db.executescript(engine.SCHEMA)
+                db.execute("INSERT INTO connections(id,rtt) VALUES('legacy',0)")
+                db.commit()
+            with closing(host.open_history(self.folder)[1]) as db:
+                self.assertIsNone(db.execute("SELECT rtt FROM connections").fetchone()[0])
+                db.execute("INSERT INTO connections(id,rtt) VALUES('measured',0)")
+                db.commit()
+            with closing(host.open_history(self.folder)[1]) as db:
+                self.assertEqual(dict(db.execute("SELECT id,rtt FROM connections")), {"legacy": None, "measured": 0})
 
     def test_persist_pause_resume_expire_and_clear(self):
         with host.exclusive_session(self.folder), closing(socket.socket(

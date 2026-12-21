@@ -17,7 +17,7 @@ sys.path.insert(0, str(HERE if (HERE / "platforms").is_dir() else HERE.parent / 
 import engine
 from platforms import replay
 from platforms.windows import collector, identity, process, system
-from platforms.windows.estats import Counts
+from platforms.windows.estats import Counts, PathStats
 from platforms.windows.monitor import Monitor
 from platforms.windows.tcp import TcpConnection
 
@@ -66,7 +66,54 @@ class SampleTests(unittest.TestCase):
         self.wall += 2
         return self.sample.sample()
 
+    def test_path_gauge_and_deltas_stay_with_tcp_and_never_add_to_uploads(self):
+        self.tcp.read_path = Mock(side_effect=[
+            PathStats(9000, None), PathStats(9025, 0), PathStats(9025, 12),
+            PathStats(9200, 22), PathStats(9203, 15),
+        ])
+        baseline = self.poll()
+        self.assertFalse(baseline["sources"]["rtt"])
+        self.assertFalse(baseline["sources"]["retrans"])
+        self.assertIsNone(baseline["flows"][0]["retrans"])
+        self.counts = Counts(9100, 5100)
+        active = self.poll()
+        self.assertTrue(active["sources"]["rtt"])
+        self.assertTrue(active["sources"]["retrans"])
+        tcp, udp = active["flows"]
+        self.assertEqual((tcp["rtt"], tcp["dretrans"], tcp["retrans"]), (0, 25, 25))
+        self.assertEqual((tcp["dtx"], tcp["tx"]), (100, 100))
+        self.assertEqual((udp["rtt"], udp["dretrans"], udp["retrans"]), (None, None, None))
+        idle = self.poll()["flows"][0]
+        self.assertEqual((idle["rtt"], idle["dretrans"], idle["retrans"]), (12, 0, 25))
+        self.wall += 600
+        gap = self.poll()
+        self.assertFalse(gap["sources"]["retrans"])
+        self.assertIsNone(gap["flows"][0]["dretrans"])
+        self.assertIsNone(gap["flows"][0]["retrans"])
+        self.counts = Counts(9100, 5103)
+        self.assertEqual(self.poll()["flows"][0]["retrans"], 3)
+
+    def test_path_reset_leaves_measured_uploads_and_marks_partial_coverage(self):
+        self.tcp.read_path = Mock(side_effect=[
+            PathStats(1300, 30), PathStats(1, 25), PathStats(1, 24),
+        ])
+        self.poll()
+        self.counts = Counts(9100, 5100)
+        reset = self.poll()
+        self.assertTrue(reset["sources"]["partial"])
+        self.assertTrue(reset["sources"]["tcpRates"])
+        self.assertFalse(reset["sources"]["retrans"])
+        self.assertEqual(reset["flows"][0]["dtx"], 100)
+        self.assertIsNone(reset["flows"][0]["dretrans"])
+        valid = self.poll()
+        self.assertFalse(valid["sources"]["partial"])
+        self.assertTrue(valid["sources"]["retrans"])
+        self.assertEqual(valid["flows"][0]["dretrans"], 0)
+
     def test_deltas_and_history_keep_socket_and_udp_measurements_distinct(self):
+        self.tcp.read_path = Mock(side_effect=[
+            PathStats(35, None), PathStats(46, 13), PathStats(46, 16),
+        ])
         with tempfile.TemporaryDirectory() as folder:
             app = engine.Engine(folder, host=replay, collector_factory=lambda: self.sample)
             try:
@@ -96,6 +143,8 @@ class SampleTests(unittest.TestCase):
                 self.assertTrue(second["sources"]["physicalRates"])
                 self.assertTrue(second["sources"]["tcpRates"])
                 self.assertTrue(second["sources"]["udpRates"])
+                self.assertEqual(second["health"]["rtt"], 13)
+                self.assertEqual(second["health"]["retrans"], 11)
                 self.assertEqual(
                     [(r["proto"], r["service"], r["drx"], r["dtx"]) for r in second["flows"]],
                     [("TCP", "", 17, 30), ("UDP", "", 777, 32)],
@@ -106,6 +155,7 @@ class SampleTests(unittest.TestCase):
                 self.assertTrue(third["flows"][0]["measured"])
                 self.assertEqual(third["flows"][0]["drx"], 0)
                 self.assertEqual(third["flows"][0]["rx"], 17)
+                self.assertEqual(third["health"]["retrans"], 0)
                 self.assertEqual(app.val("SELECT sum(rx) FROM activity"), 794)
                 self.assertEqual(app.val("SELECT sum(tx) FROM socket_delta"), 62)
             finally:
@@ -117,6 +167,8 @@ class SampleTests(unittest.TestCase):
                     history.rows("SELECT proto,rx,tx FROM connections ORDER BY proto"),
                     [dict(proto="TCP", rx=17, tx=30), dict(proto="UDP", rx=777, tx=32)],
                 )
+                self.assertEqual(history.val("SELECT rtt FROM connections WHERE proto='TCP'"), 16)
+                self.assertIsNone(history.val("SELECT rtt FROM connections WHERE proto='UDP'"))
             finally:
                 history.stop()
 
@@ -331,6 +383,41 @@ class WindowsLayoutTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32", "Windows workbench sources")
 class LiveWindowsTests(unittest.TestCase):
+    def test_ipv4_and_ipv6_tcp_path_measurements(self):
+        for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+            with self.subTest(host=host), socket.socket(family) as server:
+                server.settimeout(10)
+                server.bind((host, 0))
+                server.listen()
+                port = server.getsockname()[1]
+                monitor = Monitor(pids=[os.getpid()], interval=3)
+                source = collector.Collector(monitor=monitor)
+                self.addCleanup(source.close)
+                with socket.create_connection((host, port), 10) as client, server.accept()[0] as peer:
+                    peer.settimeout(10)
+                    first = source.sample()
+                    self.assertFalse(first["sources"]["retrans"])
+                    # Exchange data both ways so the TCP stack can time ACKs.
+                    for _ in range(8):
+                        client.sendall(b"x")
+                        self.assertEqual(peer.recv(1), b"x")
+                        peer.sendall(b"y")
+                        self.assertEqual(client.recv(1), b"y")
+                    time.sleep(0.1)
+                    second = source.sample()
+                    ends = [f for f in second["flows"] if f["state"] == "ESTABLISHED"
+                            and port in (f["lport"], f["rport"])]
+                    self.assertEqual(len(ends), 2)
+                    for flow in ends:
+                        self.assertEqual((flow["drx"], flow["dtx"]), (8, 8))
+                        self.assertEqual((flow["retrans"], flow["dretrans"]), (0, 0),
+                                         second["warnings"])
+                        self.assertIsNotNone(flow["rtt"])
+                        self.assertGreaterEqual(flow["rtt"], 0)
+                        self.assertLess(flow["rtt"], 10_000)
+                    self.assertTrue(second["sources"]["retrans"])
+                    self.assertTrue(second["sources"]["rtt"])
+
     def test_real_system_and_loopback_transfer(self):
         pid = os.getpid()
         monitor = Monitor(pids=[pid], interval=3)

@@ -8796,6 +8796,10 @@ const link = (act, label, v = '') =>
 const N = (n) => Number(n || 0).toLocaleString('en-US'),
   pct = (n) => (Number(n) || 0).toFixed(1) + '%',
   cl = (x, a, b) => Math.max(a, Math.min(x, b));
+function socketRTT(ms, round = false, missing = '—') {
+  if (!Number.isFinite(ms) || (!ms && !windowsHost)) return missing;
+  return (round ? Math.round(ms) : ms) + ' ms';
+}
 function byte(n, sp = false, html = false) {
   if (n == null || !Number.isFinite(+n)) return '—';
   let i = 0,
@@ -9278,7 +9282,7 @@ function flowsTable() {
     ['proto', 'Type', 8, (f) => esc(f.service || f.proto)],
     ['state', 'State', 14, (f) => state(f.state)],
     ...speedCols(12),
-    ['rtt', 'RTT', 9, (f) => (f.rtt ? Math.round(f.rtt) + ' ms' : '—'), 1],
+    ['rtt', 'RTT', 9, (f) => socketRTT(f.rtt, true), 1],
   ];
   return panel(
     title(
@@ -9679,7 +9683,7 @@ function drawDetail() {
         ['Local endpoint', local(r)],
         ['Remote endpoint', r.scope === 'Any' ? 'No fixed peer' : endpoint(r)],
         ['Address scope', r.scope],
-        ['Average RTT', r.rtt ? r.rtt + ' ms' : 'Unavailable'],
+        [windowsHost ? 'Smoothed RTT' : 'Average RTT', socketRTT(r.rtt, false, 'Unavailable')],
       );
       if (type === 'flow')
         fields.push(
@@ -11656,6 +11660,11 @@ function vitalList() {
       22,
     );
   const rtt = ms(h.rtt);
+  const retransNote = s.sources?.retrans === false
+    ? 'Retransmission counters unavailable. '
+    : windowsHost
+      ? 'Bytes resent since the last poll across ' + N(s.flows.filter((f) => f.dretrans != null).length) + ' measured TCP sockets. '
+      : 'New retransmissions since the last poll. ';
   const data = [
     [
       'cpu',
@@ -11702,7 +11711,7 @@ function vitalList() {
       'Retransmitted',
       diagram('spread'),
       s.sources?.retrans === false ? '—' : byte(h.retrans),
-      (s.sources?.retrans === false ? 'Retransmission counts unavailable. ' : 'New retransmissions since the last poll. ') +
+      retransNote +
         'Physical interface errors in this sample · ' +
         N(h.rxErrors + h.txErrors) +
         '.',
@@ -11873,7 +11882,7 @@ function inspectorMarkup(obj) {
         ['Interface', r.interface || (windowsHost ? 'Unassigned' : 'Any')],
         ...(r.status ? [['Counters', r.status]] : []),
         ['State', r.state],
-        ['Round trip', r.rtt ? r.rtt + ' ms' : '—'],
+        ['Round trip', socketRTT(r.rtt)],
         ['Observed in', r.observed === false ? '—' : byte(r.seenRx)],
         ['Observed out', r.observed === false ? '—' : byte(r.seenTx)],
         ['Retransmitted', byte(r.retrans)],
@@ -12035,7 +12044,7 @@ function mountStudio() {
   el('deskFoot').innerHTML =
     status('system', 'CPU', pct(m.cpu)) +
     status('ram', 'Memory', byte(m.usedRam)) +
-    status('rtt', 'Median RTT', h?.rtt ? h.rtt + ' ms' : '—') +
+    status('rtt', 'Median RTT', h?.rtt != null ? h.rtt + ' ms' : '—') +
     status('peers', 'Peers', sourceAvailable('network') ? N(S.sample.peers) : '—') +
     status('listen', 'TCP listen', sourceAvailable('network') ? N(S.sample.listeners) : '—') +
     status('processes', 'Processes', sourceAvailable('processes') ? N(S.sample.processes.length) : '—') +

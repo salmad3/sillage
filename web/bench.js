@@ -154,7 +154,7 @@ function inspectorMarkup(obj) {
         ['Interface', r.interface || (windowsHost ? 'Unassigned' : 'Any')],
         ...(r.status ? [['Counters', r.status]] : []),
         ['State', r.state],
-        ['Round trip', r.rtt ? r.rtt + ' ms' : '—'],
+        ['Round trip', socketRTT(r.rtt)],
         ['Observed in', r.observed === false ? '—' : byte(r.seenRx)],
         ['Observed out', r.observed === false ? '—' : byte(r.seenTx)],
         ['Retransmitted', byte(r.retrans)],
@@ -316,7 +316,7 @@ function mountStudio() {
   el('deskFoot').innerHTML =
     status('system', 'CPU', pct(m.cpu)) +
     status('ram', 'Memory', byte(m.usedRam)) +
-    status('rtt', 'Median RTT', h?.rtt ? h.rtt + ' ms' : '—') +
+    status('rtt', 'Median RTT', h?.rtt != null ? h.rtt + ' ms' : '—') +
     status('peers', 'Peers', sourceAvailable('network') ? N(S.sample.peers) : '—') +
     status('listen', 'TCP listen', sourceAvailable('network') ? N(S.sample.listeners) : '—') +
     status('processes', 'Processes', sourceAvailable('processes') ? N(S.sample.processes.length) : '—') +

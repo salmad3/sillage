@@ -1,13 +1,14 @@
-"""Read per-connection TCP data counters with Windows IP Helper."""
+"""Read per-connection TCP data and path statistics with Windows IP Helper."""
 
 import ctypes as c
 import socket
 import sys
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 from .tcp import _LOAD_LIBRARY_SEARCH_SYSTEM32, _Row4, _Row6, _STATES
 
 _DATA = 1  # TcpConnectionEstatsData
+_PATH = 3  # TcpConnectionEstatsPath
 
 
 class _Tcp4(c.Structure):
@@ -31,9 +32,31 @@ class _Data(c.Structure):
     ]
 
 
+class _Path(c.Structure):
+    # TCP_ESTATS_PATH_ROD_v0 in tcpestats.h consists entirely of ULONGs.
+    _fields_ = [(name, c.c_uint32) for name in (
+        "FastRetran", "Timeouts", "SubsequentTimeouts", "CurTimeoutCount",
+        "AbruptTimeouts", "PktsRetrans", "BytesRetrans", "DupAcksIn",
+        "SacksRcvd", "SackBlocksRcvd", "CongSignals", "PreCongSumCwnd",
+        "PreCongSumRtt", "PostCongSumRtt", "PostCongCountRtt", "EcnSignals",
+        "EceRcvd", "SendStall", "QuenchRcvd", "RetranThresh",
+        "SndDupAckEpisodes", "SumBytesReordered", "NonRecovDa", "NonRecovDaEpisodes",
+        "AckAfterFr", "DsackDups", "SampleRtt", "SmoothedRtt",
+        "RttVar", "MaxRtt", "MinRtt", "SumRtt",
+        "CountRtt", "CurRto", "MaxRto", "MinRto",
+        "CurMss", "MaxMss", "MinMss", "SpuriousRtoDetections",
+    )]
+
+
 class Counts(NamedTuple):
     rx: int
     tx: int
+    enabled_now: bool = False
+
+
+class PathStats(NamedTuple):
+    retrans: int
+    rtt: Optional[int]
     enabled_now: bool = False
 
 
@@ -67,26 +90,38 @@ class Counters:
         dll = c.WinDLL("iphlpapi.dll", winmode=_LOAD_LIBRARY_SEARCH_SYSTEM32)
         self.api = {4: _functions(dll, "Tcp"), 6: _functions(dll, "Tcp6")}
 
-    def read(self, connection):
-        """Enable Data statistics only if needed. Never reset another reader's counters."""
+    def _read(self, connection, kind, data):
+        """Each statistics class has its own one-byte EnableCollection flag."""
         row = _key(connection)
         get, enable = self.api[connection.family]
-        active = c.c_ubyte()  # TCP_ESTATS_DATA_RW_v0.EnableCollection
-        data = _Data()
+        active = c.c_ubyte()
 
         def fetch():
             active.value = 0
-            error = get(c.byref(row), _DATA, c.byref(active), 0, 1, None, 0, 0,
+            error = get(c.byref(row), kind, c.byref(active), 0, 1, None, 0, 0,
                         c.byref(data), 0, c.sizeof(data))
             if error:
-                raise OSError(error, "Cannot read TCP data counters")
+                raise OSError(error, "Cannot read TCP counters")
             return active.value == 1
 
         enabled_now = not fetch()
         if enabled_now:
-            error = enable(c.byref(row), _DATA, c.byref(c.c_ubyte(1)), 0, 1, 0)
+            error = enable(c.byref(row), kind, c.byref(c.c_ubyte(1)), 0, 1, 0)
             if error:
-                raise OSError(error, "Cannot enable TCP data counters")
+                raise OSError(error, "Cannot enable TCP counters")
             if not fetch():
-                raise OSError("TCP data collection is inactive")
+                raise OSError("TCP counter collection is inactive")
+        return enabled_now
+
+    def read(self, connection):
+        data = _Data()
+        enabled_now = self._read(connection, _DATA, data)
         return Counts(data.in_bytes, data.out_bytes, enabled_now)
+
+    def read_path(self, connection):
+        path = _Path()
+        enabled_now = self._read(connection, _PATH, path)
+        # SmoothedRtt is in milliseconds. A sub-millisecond path can round
+        # to zero. CountRtt distinguishes that case from an empty sample.
+        rtt = path.SmoothedRtt if path.CountRtt and path.SmoothedRtt != 0xFFFFFFFF else None
+        return PathStats(path.BytesRetrans, rtt, enabled_now)

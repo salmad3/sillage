@@ -91,6 +91,11 @@ function vitalList() {
       22,
     );
   const rtt = ms(h.rtt);
+  const retransNote = s.sources?.retrans === false
+    ? 'Retransmission counters unavailable. '
+    : windowsHost
+      ? 'Bytes resent since the last poll across ' + N(s.flows.filter((f) => f.dretrans != null).length) + ' measured TCP sockets. '
+      : 'New retransmissions since the last poll. ';
   const data = [
     [
       'cpu',
@@ -137,7 +142,7 @@ function vitalList() {
       'Retransmitted',
       diagram('spread'),
       s.sources?.retrans === false ? '—' : byte(h.retrans),
-      (s.sources?.retrans === false ? 'Retransmission counts unavailable. ' : 'New retransmissions since the last poll. ') +
+      retransNote +
         'Physical interface errors in this sample · ' +
         N(h.rxErrors + h.txErrors) +
         '.',

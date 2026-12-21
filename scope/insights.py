@@ -221,11 +221,15 @@ class SessionHealth:
                 if name in active or a["connections"]
                 else []
             )
+        # EStats distinguishes a measured 0 ms from a missing sample.
+        # nettop uses zero for sockets without a reading.
+        sources = s.get("sources", {})
+        zero_valid = sources.get("rtt") is True
         rtts = sorted(
             f["rtt"]
             for f in s["flows"]
             if f["peer"]
-            and f.get("rtt", 0) > 0
+            and f.get("rtt") is not None and (f["rtt"] > 0 or (zero_valid and f["rtt"] == 0))
             and f["state"] in ("CONNECTED", "ESTABLISHED")
         )
         errors = {
@@ -242,7 +246,8 @@ class SessionHealth:
             samples=len(rtts),
             clock=list(self.clock),
             rateValidity=list(self.rate_validity),
-            retrans=sum(f.get("dretrans", 0) for f in s["flows"]),
+            retrans=(sum(f.get("dretrans") or 0 for f in s["flows"])
+                     if sources.get("retrans", True) else None),
             rxErrors=deltas[0],
             txErrors=deltas[1],
         )
@@ -458,7 +463,7 @@ def _lists(e, q, start, end, note_where, note_args, sample):
         """
        SELECT f.id,f.first,f.last,c.app,c.name,c.pid,c.proto,c.local,c.lport,c.remote,c.rport,
         c.interface,CASE WHEN c.last>? OR c.last<f.last THEN 'UNKNOWN' ELSE c.state END AS state,c.scope,
-        f.rx,f.tx,CASE WHEN c.last>? OR c.last<f.last THEN 0 ELSE c.rtt END AS rtt
+        f.rx,f.tx,CASE WHEN c.last>? OR c.last<f.last THEN NULL ELSE c.rtt END AS rtt
        FROM (SELECT * FROM focus ORDER BY rx+tx DESC,last DESC,id LIMIT ?) f
        JOIN connections c ON c.id=f.id ORDER BY f.rx+f.tx DESC,f.last DESC,f.id
        """,

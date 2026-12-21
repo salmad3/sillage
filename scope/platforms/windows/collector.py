@@ -57,7 +57,11 @@ def _flow(owner, endpoint, proto, rates, previous):
         status = "baseline"
     measured = status == "measured"
     drx, dtx = (endpoint["rx"], endpoint["tx"]) if measured else (0, 0)
-    rx, tx = previous.get(token, (0, 0))
+    rx, tx, retrans = previous.get(token, (0, 0, None))
+    dretrans = endpoint["retrans"] if tcp and measured else None
+    if dretrans is not None:
+        # Retransmissions are already included in sent TCP data bytes.
+        retrans = (retrans or 0) + dretrans
     return dict(
         id=token, pid=owner["pid"], started=_started(owner["created"]),
         lifetime=str(owner["created"] or ""), observed=measured or token in previous,
@@ -66,7 +70,8 @@ def _flow(owner, endpoint, proto, rates, previous):
         remote=endpoint["remote"], rport=endpoint["rport"], interface="",
         state=endpoint["state"] if tcp else "ACTIVE",
         measured=measured, status=status, rx=rx + drx, tx=tx + dtx,
-        drx=drx, dtx=dtx, retrans=None, rtt=0, sockets=1,
+        drx=drx, dtx=dtx, retrans=retrans, dretrans=dretrans,
+        rtt=endpoint["rtt"] if tcp else None, sockets=1,
     )
 
 
@@ -219,11 +224,12 @@ class Collector:
                 add(owner, row, "TCP")
         for row in udp:
             add(row, row, "UDP")
-        self.totals = {f["id"]: (f["rx"], f["tx"]) for f in flows if f["observed"]}
+        self.totals = {f["id"]: (f["rx"], f["tx"], f["retrans"]) for f in flows if f["observed"]}
         tcp_rates = any(f["measured"] and f["proto"] == "TCP" for f in flows)
         physical_rates = self._interfaces(links, elapsed)
         host = self._system(processes.values(), elapsed, warnings)
-        incomplete = any(f["state"] == "ESTABLISHED" and not f["measured"] for f in flows)
+        incomplete = any(f["state"] == "ESTABLISHED" and
+                         (not f["measured"] or f["dretrans"] is None) for f in flows)
         return dict(
             ts=ts, elapsed=elapsed, processes=list(processes.values()), flows=flows,
             interfaces=list(links.values()), warnings=warnings, system=host,
@@ -231,7 +237,9 @@ class Collector:
                 network=network, processes=bool(processes), interfaces=interfaces,
                 tcpRates=tcp_rates, udp=valid, udpRates=udp_rates,
                 networkRates=tcp_rates or udp_rates, physicalRates=physical_rates,
-                retrans=False, gap=gap, partial=not valid or incomplete or bool(warnings),
+                rtt=any(f["rtt"] is not None for f in flows),
+                retrans=any(f["dretrans"] is not None for f in flows),
+                gap=gap, partial=not valid or incomplete or bool(warnings),
             ),
         )
 

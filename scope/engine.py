@@ -538,10 +538,12 @@ class Engine:
         sources.update(networkRates=socket_rates, physicalRates=physical_rates)
         self.physical_ready = has_physical
         if self.first or not socket_rates:
+            if "retrans" in sources:
+                sources["retrans"] = False
             for row in s["flows"]:
                 row["drx"] = row["dtx"] = 0
                 if "dretrans" in row:
-                    row["dretrans"] = 0
+                    row["dretrans"] = None if "retrans" in sources else 0
         if self.first or not physical_rates:
             for row in s["interfaces"]:
                 if self.first or row["kind"] == "physical":

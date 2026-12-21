@@ -6,11 +6,11 @@ from pathlib import Path
 import socket
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
 import windows_live
-from platforms.windows.estats import Counts
+from platforms.windows.estats import Counts, PathStats
 from platforms.windows.monitor import Monitor
 from platforms.windows.process import Process
 from platforms.windows.tcp import TcpConnection
@@ -55,12 +55,17 @@ class AttributionTests(unittest.TestCase):
         self.assertEqual((app["rx"], app["tx"], app["measured"]), (124, 84, 2))
 
     def test_reused_pid_or_endpoint_never_inherits_a_delta(self):
+        self.monitor.read_path = lambda row: PathStats(500, 20)
         self.app()
         self.data[self.conn] = Counts(48000, 53000)
         self.rows = [(self.conn, 220)]
-        self.assertIsNone(self.app()["tx"])
+        app = self.app()
+        self.assertIsNone(app["tx"])
+        self.assertIsNone(app["retrans"])
         self.owner = self.owner._replace(created=219)
-        self.assertIsNone(self.app()["tx"])
+        app = self.app()
+        self.assertIsNone(app["tx"])
+        self.assertIsNone(app["retrans"])
         self.owner = self.owner._replace(created=221)
         self.assertIsNone(self.app()["name"])
         self.assertFalse(self.monitor.previous)
@@ -73,11 +78,14 @@ class AttributionTests(unittest.TestCase):
         self.assertEqual(app["connections"][0]["status"], "no owner")
 
     def test_owner_changed_while_reading(self):
+        self.monitor.read_path = lambda row: PathStats(500, 20)
         self.app()
         identities = iter([self.owner, self.owner._replace(created=145)])
         self.monitor.lookup = lambda pid: next(identities)
         app = self.app()
         self.assertEqual((app["name"], app["rx"]), (None, None))
+        self.assertIsNone(app["connections"][0]["rtt"])
+        self.assertIsNone(app["retrans"])
         self.assertFalse(self.monitor.previous)
 
     def test_replacement_between_tables_discards_counter(self):
@@ -116,6 +124,39 @@ class AttributionTests(unittest.TestCase):
         self.time += 10
         self.assertIsNone(self.app()["tx"])
         self.assertEqual(self.app()["tx"], 0)
+
+    def test_path_requires_adjacent_monotone_observations(self):
+        self.monitor.read_path = Mock(side_effect=[
+            PathStats(2**32 - 1, 0), PathStats(1, 20), PathStats(15, None),
+            PathStats(35, 12, enabled_now=True), PathStats(35, 11), PathStats(700, 31),
+        ])
+        first = self.app()["connections"][0]
+        self.assertIsNone(first["retrans"])
+        self.assertEqual(first["rtt"], 0)
+        self.assertIsNone(self.app()["retrans"])  # wrap or reset
+        measured = self.app()["connections"][0]
+        self.assertEqual(measured["retrans"], 14)
+        self.assertIsNone(measured["rtt"])
+        self.assertIsNone(self.app()["retrans"])  # re-enabled
+        self.assertEqual(self.app()["retrans"], 0)
+        self.time += 10
+        self.assertIsNone(self.app()["retrans"])
+
+    def test_path_failure_loses_no_data_and_cannot_replay_old_retransmissions(self):
+        self.monitor.read_path = Mock(side_effect=[
+            PathStats(12, 17), PermissionError(5, "denied"), PathStats(300, 12), PathStats(311, 14),
+        ])
+        self.app()
+        self.data[self.conn] = Counts(390, 640)
+        self.time += 1
+        report = self.monitor.sample()
+        self.assertTrue(report["warnings"])
+        group, = report["applications"]
+        self.assertEqual((group["rx"], group["tx"]), (90, 40))
+        self.assertIsNone(group["retrans"])
+        self.assertIsNone(group["connections"][0]["rtt"])
+        self.assertIsNone(self.app()["retrans"])
+        self.assertEqual(self.app()["retrans"], 11)
 
     def test_table_failure_invalidates_baseline(self):
         self.app()

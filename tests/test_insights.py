@@ -263,7 +263,7 @@ class InsightsTest(unittest.TestCase):
         result = self.ask(app="Example", **q)
         (item,) = result["flows"]
         self.assertEqual([item["first"], item["last"]], [CLOCK + 6] * 2)
-        self.assertEqual([item["state"], item["rtt"]], ["UNKNOWN", 0])
+        self.assertEqual([item["state"], item["rtt"]], ["UNKNOWN", None])
         self.assertEqual(result["totals"]["tx"], 300)
         self.assertEqual(result["series"][0]["tx"], 300)
         self.assertEqual(self.ask(search="established", **q)["flows"], [])
@@ -362,6 +362,18 @@ class InsightsTest(unittest.TestCase):
         self.ask("clear")
         for table in ["socket_delta", "detail_ticks"]:
             self.assertEqual(self.e.val("SELECT COUNT(*) FROM " + table), 0)
+
+    def test_path_readings_distinguish_submillisecond_and_unavailable(self):
+        for i, delta in enumerate((125, 0, None, 31)):
+            s = sample(CLOCK + i * 3, flows=[
+                dict(flow(), dretrans=delta, rtt=0),
+                dict(flow(ip="192.0.2.15"), dretrans=None, rtt=None),
+            ])
+            s.setdefault("sources", {}).update(retrans=delta is not None, rtt=True)
+            self.e.ingest(s)
+            h = s["health"]
+            self.assertEqual((h["samples"], h["rtt"], h["p95"]), (1, 0, 0))
+            self.assertEqual(h["retrans"], delta if i else None)
 
     def test_health_and_sparklines(self):
         for i in range(34):
