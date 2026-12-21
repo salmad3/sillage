@@ -21,6 +21,16 @@ def datagram(port=54000, reverse=False):
     return struct.pack("!BBHHHBBH4s4sHHHH", 0x45, 0, 28, 1, 0, 64, 17, 0, src, dst, a, b, 8, 0)
 
 
+def echo(version, reply=False, identifier=50013):
+    src, dst = (SERVER, CLIENT) if reply else (CLIENT, SERVER)
+    kind = (0 if reply else 8) if version == 4 else (129 if reply else 128)
+    body = struct.pack("!BBHHH", kind, 0, 0, identifier, 7) + b"secret"
+    if version == 4:
+        return struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(body), 1, 0, 64, 1, 0, src, dst) + body
+    prefix = bytes.fromhex("20010db8" + "00" * 8)
+    return struct.pack("!IHBB16s16s", 6 << 28, len(body), 58, 64, prefix + src, prefix + dst) + body
+
+
 def classic(frames, link=101, order="<", nanos=False):
     magic = 0xa1b23c4d if nanos else 0xa1b2c3d4
     header = struct.pack(order + "IHHIIII", magic, 2, 4, 0, 0, 65535, link)
@@ -89,6 +99,49 @@ class CaptureTests(unittest.TestCase):
                         flow, = result["flows"]
                         self.assertEqual((flow["tx"], flow["rx"]), (28, 28))
                         self.assertEqual(flow["duration"], .000001 if nanos else .001)
+
+    def test_icmp_echo_matches_zeek_types_and_first_observed_direction(self):
+        for version, request, reply, size in ((4, 8, 0, 34), (6, 128, 129, 54)):
+            for reversed_order in (False, True):
+                frames = [echo(version, reversed_order), echo(version, not reversed_order)]
+                result = packet.analyze(classic(frames))
+                flow, = result["flows"]
+                types = (reply, request) if reversed_order else (request, reply)
+                self.assertEqual((flow["proto"], flow["state"], flow["service"]), ("ICMP", "OTH", ""))
+                self.assertEqual((flow["lport"], flow["rport"]), types)
+                self.assertEqual((flow["tx"], flow["rx"], flow["duration"]), (size, size, .001))
+                self.assertNotIn("secret", json.dumps(result))
+                self.assertNotIn("50013", json.dumps(result))
+
+    def test_concurrent_echo_identifiers_keep_capture_owners_separate(self):
+        capture = section() + interface()
+        for pid, name in ((11, b"Ping"), (12, b"Monitor")):
+            capture += block(0x80000001, struct.pack("<I", pid) + option(2, name))
+        for index in (0, 1):
+            ref = option(0x8001, struct.pack("<I", index))
+            capture += enhanced(echo(6, identifier=50013 + index), ref)
+        for index in (1, 0):
+            capture += enhanced(echo(6, True, identifier=50013 + index))
+        result = packet.analyze(capture)
+        self.assertEqual([(f["pid"], f["rx"]) for f in result["flows"]], [(11, 54), (12, 54)])
+        self.assertFalse(result["warnings"])
+
+    def test_other_icmp_messages_bad_codes_and_short_headers_are_skipped(self):
+        for version, offset, other in ((4, 20, 3), (6, 40, 135)):
+            frame = echo(version)
+            control = frame[:offset] + bytes([other]) + frame[offset + 1:]
+            invalid = frame[:offset + 1] + bytes([1]) + frame[offset + 2:]
+            short = enhanced(frame[:offset + 7], wire=len(frame))
+            result = packet.analyze(section() + interface() + enhanced(control) + enhanced(invalid) + short)
+            self.assertEqual(result["packets"], 3)
+            self.assertFalse(result["flows"])
+            self.assertIn("unsupported", result["warnings"][0])
+
+    def test_one_minute_of_inactivity_starts_another_datagram_conversation(self):
+        for frame in (echo(4), datagram()):
+            capture = (section() + interface() + enhanced(frame) + enhanced(frame, stamp=59_000_000) +
+                       enhanced(frame, stamp=119_000_000))
+            self.assertEqual([f["duration"] for f in packet.analyze(capture)["flows"]], [59, 0])
 
     def test_ipv6_extension_headers_fragments_and_truncated_frames(self):
         src = bytes.fromhex("20010db8" + "00" * 12)

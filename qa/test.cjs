@@ -686,6 +686,10 @@ function mockBridge(f) {
     await click('sample');
     await page.waitForSelector('#content table');
     await shot('lab');
+    assert.deepEqual(await page.evaluate(() => {
+      const ping = {proto:'ICMP',local:'2001:db8::1',remote:'2001:db8::2',lport:128,rport:129};
+      return [local(ping),endpoint(ping),endpoint({...ping,proto:'TCP'})];
+    }), ['2001:db8::1','2001:db8::2','[2001:db8::2]:129']);
     await click('labTab', 'dns');
     assert.equal(await count(), 1);
     await csv(1, 'query');

@@ -235,6 +235,16 @@ def _transport(link, frame, wire):
         if size < 8 or size != length - pos or len(segment) < 8:
             return
         proto, start, seq, flags = "udp", 8, None, 0
+    elif (version, kind) in ((4, 1), (6, 58)):
+        # Match Zeek's convention of putting echo message types in the
+        # port fields. The identifier separates concurrent senders on
+        # the same interface but never crosses the projection boundary.
+        request, reply = (8, 0) if version == 4 else (128, 129)
+        message, code, identifier = struct.unpack_from("!BB2xH2x", segment)
+        if code or message not in (request, reply):
+            return
+        peer = reply if message == request else request
+        return "icmp", (src, message, identifier), (dst, peer, identifier), length, b"", None, 0
     else:
         return
     payload = bytes(segment[start:]) if length <= len(ip) else b""
@@ -253,7 +263,7 @@ class _Conversation:
 
     def reused(self, stamp, seq, flags, source):
         if seq is None:
-            return stamp is not None and self.end is not None and stamp - self.end > 60 * NS
+            return stamp is not None and self.end is not None and stamp - self.end >= 60 * NS
         return (flags & 0x12 == 2 and
                 (seq != self.syn or self.initiator != source or any(f & 5 for f in self.flags)))
 
@@ -285,7 +295,7 @@ class _Conversation:
             flow["state"] = "RSTO" if sent & 4 else "RSTR"
         elif sent & reply & 1:
             flow["state"] = "SF"
-        elif self.syn is None:
+        elif flow["proto"] == "ICMP" or self.syn is None:
             flow["state"] = "OTH"
         elif flow["rx"]:
             flow["state"] = "S2" if sent & 1 else "S3" if reply & 1 else "S1"
@@ -333,7 +343,8 @@ def analyze(data):
             current[key] = conn
             conversations.append(conn)
         outgoing = conn.record(a, length, seq, flags, stamp, owner)
-        inspector.observe(conn.flow, outgoing, payload, seq, flags)
+        if proto != "icmp":
+            inspector.observe(conn.flow, outgoing, payload, seq, flags)
     if not packets:
         raise CaptureError("Select a capture with at least one packet.")
     records = inspector.records()
@@ -349,7 +360,7 @@ def analyze(data):
     if any(c.flow["proto"] == "TCP" and c.syn is None for c in conversations):
         warnings.append("Some TCP connections lack an opening SYN. Check the endpoints before relying on direction.")
     if not flows:
-        warnings.append("No supported TCP or UDP connections were found.")
+        warnings.append("No supported TCP, UDP or ICMP echo traffic was found.")
     elif all(not flow["pid"] for flow in flows):
         warnings.append("No unambiguous process metadata was available. App names are unknown.")
     elif any(not flow["pid"] for flow in flows):

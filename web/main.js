@@ -50,8 +50,8 @@ const ago = (t) => {
         : Math.floor(n / 86400) + 'd ago';
 };
 const addr = (a, b) => (a ? (a.includes(':') ? '[' + a + ']' : a) + (b ? ':' + b : '') : '—'),
-  endpoint = (f) => addr(f.remote, f.rport),
-  local = (f) => addr(f.local, f.lport);
+  endpoint = (f) => (f.proto === 'ICMP' ? f.remote : addr(f.remote, f.rport)),
+  local = (f) => (f.proto === 'ICMP' ? f.local : addr(f.local, f.lport));
 const tag = (label, c = '') => `<span class="tag ${c}">${esc(label)}</span>`;
 const state = (s) =>
   tag(
@@ -883,7 +883,7 @@ function drawDetail() {
         ['Responder', endpoint(r)],
         ['Name', r.host || 'Unavailable'],
         ['Protocol', r.proto],
-        ['Service', r.service || 'Unknown'],
+        r.proto === 'ICMP' ? ['ICMP type pair', r.lport + ' / ' + r.rport] : ['Service', r.service || 'Unknown'],
         [windowsHost ? 'Connection state' : 'Zeek state', r.state],
         ['Connection ID', r.uid],
         ['Duration', r.duration.toFixed(3) + ' seconds'],
