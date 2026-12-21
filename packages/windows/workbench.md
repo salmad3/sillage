@@ -37,4 +37,8 @@ For per-tab downloads, load **Sillage Precision** from this package in place of 
 
 To uninstall, turn off request sources, remove the extension from each browser and close Sillage. You can then remove the application folder. Removing `%LOCALAPPDATA%\Sillage` deletes the local history and helper files. Display preferences live under `HKEY_CURRENT_USER\Software\Sillage\Workbench`.
 
+## Packet Lab sources
+
+The full package includes [Zeek 9.0.2](https://github.com/zeek/zeek/releases/tag/v9.0.2) and [ZeroMQ 4.3.5](https://github.com/zeromq/libzmq/tree/v4.3.5). The [build script](https://github.com/salmad3/sillage/blob/v2.14.0/scripts/zeek.ps1) records the source hashes and the change to Zeek’s internal notification pipe. See `Packet Lab\Zeek` and `Packet Lab\Notices` for the third-party notices.
+
 [User guide](https://github.com/salmad3/sillage/blob/main/docs/guide.md) · [Build and test](https://github.com/salmad3/sillage/blob/main/docs/development.md#windows)

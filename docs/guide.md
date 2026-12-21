@@ -2,9 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
 
-On Windows, [extract the workbench and open Sillage.exe](../packages/windows/workbench.md). For a live TCP view without history, use the [standalone monitor](../packages/windows/README.md).
-
-[Build and open the desktop workbench](development.md#platform-support). This guide covers Sillage 2.13.2, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab).
+[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 2.14.0, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -161,13 +159,13 @@ Two tabs can load the same site over one HTTP/2 or HTTP/3 connection. The networ
 
 Precision is a separate build for Chromium 125 or later with [debugger support](https://developer.chrome.com/docs/extensions/reference/api/debugger). Chrome requires the [debugger permission at installation](https://developer.chrome.com/docs/extensions/reference/api/permissions). That permission gives an extension broad access to a tab, including sensitive request details. The standard build leaves it out.
 
-1. On macOS, build with `make build precision`. Windows includes Precision in the workbench ZIP. Open Sillage and choose **Settings → Request sources → Set up**. Resume monitoring. If you already use the standard extension, you can try Precision in a separate regular profile.
-2. Open that profile’s Extensions page. With **Developer mode** on, choose **Load unpacked** and select `Sillage Precision` in the extracted ZIP or `release/Sillage Precision` on macOS. Keep the folder in place. Both builds use the same extension ID, so each profile can load only one. To switch builds within a profile, remove the existing extension first.
+1. Both desktop downloads include the `Sillage Precision` folder. If you build from source on macOS, run `make build precision`. Open Sillage and choose **Settings → Request sources → Set up**. Resume monitoring. If you already use the standard extension, you can try Precision in a separate regular profile.
+2. Open that profile’s Extensions page. With **Developer mode** on, choose **Load unpacked** and select `Sillage Precision` in the extracted folder or `release/Sillage Precision` for a local Mac build. Keep the folder in place. Both builds use the same extension ID, so each profile can load only one. To switch builds within a profile, remove the existing extension first.
 3. On a public site, open the popup and choose **This tab → Start measuring**. Use the page or reload it to measure a fresh load. Choose **Site** to return to the site overview. The measurement continues there and when you close the popup. The **REC** badge marks the tab. Repeat in a second tab to compare them.
 4. In Sillage, open **Browser activity → Site traffic → Measured**. Select the site, then match the profile and tab labels to the popup. The destination list updates as responses finish. To filter by profile or compare protocols, open **Browser activity → Tabs** and choose **Refresh** after the next sample.
 5. Choose **This tab → Stop measuring** or cancel the browser’s debugger session. Each measurement lasts up to five minutes. Changing hostnames, moving the tab to another window, closing it or pausing Sillage ends the session. Up to eight tabs can run at once in each profile.
 
-To update, extract the new Windows build or run `make precision` on macOS, then reload the unpacked extension in the browser. If you originally loaded a copy from another location, update that copy before reloading.
+To update, replace the contents of the folder you originally loaded with the new `Sillage Precision` files, then reload the extension in the browser.
 
 **What the reading means.** The popup counts encoded bytes Chromium reports for completed public responses in the main tab target. It skips cache hits, service worker responses, failed loads and earlier hops in a redirect. Separate frame targets, workers, streaming connections and requests already underway at Start can be missing. A session without a qualifying response has no saved row. The dashboard shows responses delivered to Sillage, so a gap in delivery can leave its count lower.
 
@@ -273,6 +271,22 @@ With Wireshark and Zeek, **Connections** shows the service Zeek recognized, even
 Before setup, Windows shows **Built-in reader**. It counts TCP and UDP conversations and ICMP echo exchanges. Its DNS, HTTP/1 and TLS tables can miss fragments and requests late in a stream. It needs the opening SYN and reads up to 16 KiB in each TCP direction.
 
 The original file stays in place. The tools work locally on a temporary copy. Their temporary logs can contain more detail than the workbench shows. Sillage removes the working files after processing and keeps the results out of monitoring history.
+
+## Verify a download
+
+Download [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v2.14.0/SHA256SUMS) with your ZIP. Open a terminal in the download folder. On a Mac, run the following command.
+
+```sh
+shasum -a 256 Sillage-2.14.0-macos-universal.zip
+```
+
+On Windows, run this in PowerShell. Substitute `arm64` for `x64` on Arm.
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\Sillage-2.14.0-windows-x64.zip
+```
+
+Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignoring letter case. If the values differ, discard the ZIP. A match confirms that your file agrees with the published checksum. It cannot authenticate the publisher.
 
 ## Coverage and privacy
 

@@ -22,9 +22,11 @@ The build compiles the [Swift host](../scope/Sillage.swift) for the local archit
 
 The engine uses the Python standard library. The app looks for `/opt/homebrew/bin/python3` and falls back to `/usr/bin/python3`. The native messaging helper uses the system interpreter. A regular build uses the bundled [dashboard](../scope/index.html). To change the interface, edit [web](../web/), then run `make deps`, `make pack` and `make build`. Commit the regenerated page with its source.
 
+The [Mac release script](../scripts/macos.py) builds a universal executable for Apple silicon and Intel. It signs the combined app, packages Precision beside it and verifies both architectures after extraction. Run `make macos-release` for the same ZIP format as the public download.
+
 ### Windows
 
-Choose the x64 or ARM64 workbench artifact from a successful [Sillage workflow](https://github.com/salmad3/sillage/actions/workflows/ci.yml) run on `main`. Extract the inner ZIP and open **Sillage.exe**. The [Windows guide](../packages/windows/workbench.md) covers permissions and setup. These are unsigned builds. Check the source and the run before using an elevated account.
+For a packaged build, [download the Windows ZIP](../README.md#install) for your processor. The [Windows guide](../packages/windows/workbench.md) covers permissions and setup. If you use a development artifact from [GitHub Actions](https://github.com/salmad3/sillage/actions/workflows/ci.yml), extract the inner ZIP too.
 
 To build locally, use a native 64-bit Python 3.12 or later, the .NET 10 SDK and the .NET Framework 4.8 targeting pack on Windows. The [build script](../scripts/windows.py) checks the SHA-256 digests of the WebView2 SDK and the matching embedded Python archive. It compiles the desktop and the browser helper, then packages both extensions in separate directories.
 
@@ -103,6 +105,7 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | Target | What it checks |
 | --- | --- |
 | `make test` | SHA-256 sums for both packet samples and the routing index, synthetic Python tests and the extension worker |
+| `make macos-release` | Builds and verifies `release/sillage-macos-universal.zip` |
 | `make windows` | Builds `release/sillage-windows.zip` with the live TCP monitor |
 | `make windows-dev` | Builds `release/sillage-windows-dev.zip` from the same inputs as the PowerShell command |
 | `make test-portable` | Exercises the shared engine, process attribution, TCP counters and viewer. Windows also runs native checks |
@@ -120,7 +123,7 @@ The [test runner](../scripts/qa.py) gives Python a temporary home and disables b
 
 The Windows jobs test each extracted x64 and ARM64 workbench twice. They run the [built-in reader](../qa/windows_lab.py), invoke the same setup command a user would run, then [check the full analyzers](../qa/windows_deep.py) against the Mac reference. Both passes exercise the desktop with `--verify`. The [Zeek workflow](../.github/workflows/zeek.yml) builds the x64 runtime once and caches it by the build script digest. A first build can take about an hour.
 
-Other Windows checks cover live IPv4 and IPv6 [TCP path counters](../tests/test_windows_collector.py), [UDP transfers](../tests/test_windows_udp.py), [history](../tests/test_windows_history.py), the dashboard, native messaging and both extensions. The [browser test](../qa/windows.cjs) runs Chrome for Testing in disposable profiles against a [local HTTP/3 server](../qa/h3/Program.cs). The server checks that the two responses share a connection. An independent browser observer checks the encoded lengths. The test verifies loopback exclusion first, then maps the fixture peer to a public address in the test worker and, for the standard extension, the test sampler. All transfers stay on loopback. The workflow uploads the Zeek runtime and the two original workbench packages. It excludes captures, analyzer logs and browser profiles.
+Other Windows checks cover live IPv4 and IPv6 [TCP path counters](../tests/test_windows_collector.py), [UDP transfers](../tests/test_windows_udp.py), [history](../tests/test_windows_history.py), the dashboard, native messaging and both extensions. The [browser test](../qa/windows.cjs) runs Chrome for Testing in disposable profiles against a [local HTTP/3 server](../qa/h3/Program.cs). The server checks that the two responses share a connection. An independent browser observer checks the encoded lengths. The test verifies loopback exclusion first, then maps the fixture peer to a public address in the test worker and, for the standard extension, the test sampler. All transfers stay on loopback. The workflow uploads the Zeek runtime, the universal Mac ZIP and both Windows workbench ZIPs. It excludes captures, analyzer logs and browser profiles.
 
 `make test-native` and `make test-precision` require a separate Apple silicon build of Chrome for Testing at `~/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app`. Both tests ignore `MACSCOPE_CHROMIUM`. The Playwright version in the lockfile installs a different build.
 
@@ -224,7 +227,7 @@ Run `python3 -IB qa/packet_catalog.py` on a Mac with Wireshark 5.0.1 and Zeek 9.
 ## Bundled assets
 
 - The Windows workbench includes [embedded CPython 3.14.11](https://www.python.org/downloads/release/python-31411/) and [Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50). The archive carries the upstream terms in `runtime/LICENSE.txt` and `WebView2/`.
-- The full Windows package carries [Zeek 9.0.2](https://github.com/zeek/zeek/releases/tag/v9.0.2) and its notices under `Packet Lab/Zeek/`. The optional setup extracts [Wireshark](https://www.wireshark.org/) separately and keeps `COPYING.txt` with the tools.
+- The full Windows package carries [Zeek 9.0.2](https://github.com/zeek/zeek/releases/tag/v9.0.2) and its notices under `Packet Lab/Zeek/`. The [supplemental notices](../packages/windows/notices/) include the PCRE 8.45 license and notices from Zeek’s bundled dependencies. The optional setup extracts [Wireshark](https://www.wireshark.org/) separately and keeps `COPYING.txt` with the tools.
 - The [MIT license](../LICENSE) covers Sillage. The build includes it in the app.
 - [Instrument Sans](../fonts/instrument-sans-LICENSE.txt) ships under the SIL Open Font License 1.1. The [extension](../scope/BraveSource/OFL.txt) carries its own copy of that notice.
 - [Lucide](../Lucide-LICENSE) supplies the dashboard icons. The page includes the upstream notices from the version in the [lockfile](../qa/package-lock.json).

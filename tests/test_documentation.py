@@ -9,6 +9,18 @@ GUIDES = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
 
 
 class DocumentationTests(unittest.TestCase):
+    def test_downloads_point_to_the_desktop_version(self):
+        version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+        self.assertRegex(version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
+        readme = (ROOT / "README.md").read_text()
+        guide = (ROOT / "docs/guide.md").read_text()
+        base = f"https://github.com/salmad3/sillage/releases/download/v{version}/"
+        for target in ("macos-universal", "windows-x64", "windows-arm64"):
+            self.assertIn(base + f"Sillage-{version}-{target}.zip", readme)
+        for doc in (readme, guide):
+            self.assertIn(base + "SHA256SUMS", doc)
+        self.assertIn(f"Sillage {version}", guide)
+
     def test_local_targets_and_sections(self):
         for doc in GUIDES:
             for link in re.findall(r'(?:\]\(|src(?:set)?=")([^)"]+)', doc.read_text()):

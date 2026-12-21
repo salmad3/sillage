@@ -2,7 +2,7 @@
 
 Sillage is a local network monitor that shows where your apps connect and how much they send and receive. You can trace a spike back to the connections that carried the traffic, even after the app has quit.
 
-[Build from source](docs/development.md#platform-support) · [User guide](docs/guide.md) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [Development](docs/development.md)
+[Download and install](#install) · [User guide](docs/guide.md) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [Build from source](docs/development.md#platform-support)
 
 <p>
   <picture>
@@ -12,6 +12,38 @@ Sillage is a local network monitor that shows where your apps connect and how mu
 </p>
 
 *The screenshots use fictional apps and synthetic traffic. You can [render them locally](docs/development.md#screenshots) without using a personal browser profile or recording a session.*
+
+## Install
+
+Choose a ZIP for your computer. [Sillage 2.14.0](https://github.com/salmad3/sillage/releases/tag/v2.14.0) includes the desktop app, Site Inspector and the optional Precision extension.
+
+| Download | System |
+| --- | --- |
+| [Mac · Universal](https://github.com/salmad3/sillage/releases/download/v2.14.0/Sillage-2.14.0-macos-universal.zip) | Apple silicon or Intel, macOS 13 or later |
+| [Windows · x64](https://github.com/salmad3/sillage/releases/download/v2.14.0/Sillage-2.14.0-windows-x64.zip) | Intel or AMD |
+| [Windows · ARM64](https://github.com/salmad3/sillage/releases/download/v2.14.0/Sillage-2.14.0-windows-arm64.zip) | Windows 11 on Arm |
+
+You can [verify the download](docs/guide.md#verify-a-download) against the release [SHA-256 checksums](https://github.com/salmad3/sillage/releases/download/v2.14.0/SHA256SUMS).
+
+### macOS
+
+1. If you don’t have Apple’s [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/), run `xcode-select --install` in Terminal. Sillage uses the Python interpreter they provide.
+2. Unzip the download and move **Sillage.app** to the Applications folder in your home folder (`~/Applications`). Create the folder if needed.
+3. Open **Sillage.app**. The app is ad hoc signed and hasn’t been notarized by Apple. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it.
+
+### Windows
+
+1. Right-click the ZIP and choose **Extract All**. Keep the files together in a folder you control.
+2. Open **Sillage.exe** from that folder with your regular account. The executables are unsigned. If a counter is unavailable, check the [Windows coverage notes](packages/windows/workbench.md#first-reading).
+
+Python is included. The desktop uses .NET Framework 4.8 or later and the [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
+
+### First launch
+
+Opening Sillage starts monitoring. Rates appear after the second sample, about three seconds later. Sillage keeps up to seven days of metadata on your device. You can pause collection, [shorten retention or clear history](docs/guide.md#coverage-and-privacy).
+
+- To see which sites initiate requests, choose **Settings → Request sources → Set up**, then [load Site Inspector](docs/guide.md#set-up-site-inspector) in your browser.
+- To inspect a saved capture, open [Packet Lab](docs/guide.md#analyze-a-capture). On Windows, run **Set up Packet Lab.cmd** once for full analysis. On macOS, install Wireshark and Zeek separately. The live monitor records no packet contents.
 
 ## Follow a transfer
 
@@ -70,17 +102,6 @@ When several tabs share a connection, its byte count alone can’t tell you whic
 </p>
 
 Here, Precision started two minutes into the seven-minute interval. The 47.7 MiB shown for `atlas.example` covers completed downloads in three tabs over the last five minutes. Uploads and connection overhead stay outside that total. When Chromium reports HTTP/3, the destination row shows how much of its download used QUIC.
-
-## Run locally
-
-[Choose a build](docs/development.md#platform-support) for your system. The desktop workbench runs on macOS and [Windows x64 and ARM64](packages/windows/workbench.md). On Windows, extract the ZIP and open **Sillage.exe**. The smaller [TCP monitor](packages/windows/README.md) runs without a history file.
-
-The workbench samples every three seconds and keeps up to seven days of metadata on your device. You can pause collection, [shorten retention or clear history](docs/guide.md#coverage-and-privacy).
-
-For a closer look at a connection, start with the browser or a saved capture.
-
-- [Site Inspector](docs/guide.md#set-up-site-inspector) runs in Chrome, Brave, Edge, Chromium and Vivaldi. Load it in each browser you use and choose which sites it can observe.
-- [Packet Lab](docs/guide.md#analyze-a-capture) reads saved PCAP and PCAPNG files with Wireshark and Zeek. On Windows, run **Set up Packet Lab.cmd** once for full analysis. The live monitor records no packet contents.
 
 ## Monorepo
 
