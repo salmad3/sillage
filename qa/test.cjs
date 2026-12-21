@@ -703,9 +703,12 @@ function mockBridge(f) {
     assert.equal(await page.locator('html').getAttribute('data-ink'), 'dark');
     await click('appearance', 'system');
     await shot('settings');
-    await click('menu');
+    // Wait for the bridge reply and the rendered state before toggling again.
+    await button('menu').click();
+    await page.locator('[data-act="menu"].highlight').waitFor();
     assert.equal((await last('menuBar')).enabled, true);
-    await click('menu');
+    await button('menu').click();
+    await page.locator('[data-act="menu"]:not(.highlight)').waitFor();
     assert.equal((await last('menuBar')).enabled, false);
     await page.fill('#cpu_threshold', '95');
     await page.uncheck('#first_enabled');
