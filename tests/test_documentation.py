@@ -9,11 +9,20 @@ GUIDES = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
 
 
 class DocumentationTests(unittest.TestCase):
-    def test_downloads_point_to_the_desktop_version(self):
+    def test_downloads_point_to_the_published_release(self):
         version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
         self.assertRegex(version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
         readme = (ROOT / "README.md").read_text()
         guide = (ROOT / "docs/guide.md").read_text()
+        # The next desktop build can ship in CI before a release is published.
+        self.assertIn(f"Sillage {version}", guide)
+        release = re.search(
+            r"\[Sillage (\d+\.\d+\.\d+)\]\(https://github.com/salmad3/sillage/releases/tag/v\1\)", readme
+        )
+        self.assertIsNotNone(release)
+        published = release.group(1)
+        self.assertLessEqual(tuple(map(int, published.split("."))), tuple(map(int, version.split("."))))
+        version = published
         base = f"https://github.com/salmad3/sillage/releases/download/v{version}/"
         for target in ("macos-universal", "windows-x64", "windows-arm64"):
             self.assertIn(base + f"Sillage-{version}-{target}.zip", readme)

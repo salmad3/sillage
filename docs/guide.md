@@ -93,6 +93,24 @@ For a connection warning, Sillage looks for the browser report that triggered th
   </picture>
 </p>
 
+### Use the local investigator
+
+Sillage 2.15.0 [built from source](development.md#platform-support) adds an optional investigator for individual alerts on Mac and Windows. The published 2.14.0 downloads predate it. You can still read every original finding without installing a model.
+
+1. Install and start [Ollama](https://ollama.com/download) on the same computer. To download [Qwen3 8B](https://ollama.com/library/qwen3:8b), run `ollama pull qwen3:8b` in Terminal or PowerShell. If you already have `qwen3:8b-q4_K_M`, Sillage can use that copy.
+2. Choose **Review**, select the event you want to understand and choose **Investigate → Run local AI**. The first run can take longer while Ollama loads the model. Monitoring continues. **Stop** ends the run and leaves the original evidence open.
+3. Read the explanation and what remains unclear. Select a citation to see the corresponding records, then **Back to AI** to return. Expand **evidence checks** to see which checks ran and what each found. Sillage’s rules determine the priority and next step. The model can misinterpret the evidence, so check the measurements before acting.
+
+For an upload, start with **Socket check** when it’s available. Suppose one process sent most of the data and one address received most of it. Sillage checks their intersection on the same sockets in the flagged minute. Tied leaders, a reused process ID or incomplete records can leave that link unresolved. Even an exact match says nothing about the contents or purpose of a transfer.
+
+**Refresh evidence** reads the same alert again. It replaces the earlier interpretation, highlights changes to the recorded minutes or nearby alerts and lets you request another analysis.
+
+With monitoring active, choose **Watch for a repeat** to preview a check for the same app and alert rule. **Start watch** checks for one more matching alert for up to 30 minutes while the investigation stays open. It makes no model calls. You can pause, resume or stop it. Paused time counts toward expiry and appears as a gap. A match shows the time to look for in Review. Refreshing the evidence or closing the investigation ends the watch.
+
+To run the investigator each time you open an alert investigation, check the option at the bottom of the dialog. It lasts for this monitoring session. Opening the queue alone never starts a run. Closing the investigation stops any unfinished work. A run cannot mark an alert reviewed, change a rule, start a capture or block traffic.
+
+Sillage sends the alert category and selected observations, including counts, amounts, relative times and coverage, to local Ollama at `127.0.0.1:11434`. It omits app and process names, addresses, domains, identifiers, exact timestamps, page contents and packet data. Sillage keeps the analysis in memory and writes no AI reports to history. Use a local Ollama service you control. The service runs separately and has its own logging settings.
+
 ### How much concern is warranted?
 
 The assessment uses local rules. It cannot determine whether content was sensitive or whether an app is trustworthy. A public upload spike together with a new listener or a high public address count within ten minutes gets the most attention. Previously reviewed nearby events can still inform the assessment. The queue itself counts pending events only.
@@ -309,6 +327,7 @@ Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignor
 - Every three seconds, Sillage samples the processes and sockets visible to your account. A short-lived connection can start and end between polls. Protected processes and some UDP peers may be missing.
 - **Monitor** measures physical network interfaces. **Interfaces** separates tunnels, loopback and other links. An app's socket activity can include local traffic and VPN layers, so the totals can differ. Avoid adding physical and VPN totals together.
 - Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. It does not change the VPN, firewall, DNS or proxy settings.
+- The optional [local investigator](#use-the-local-investigator) uses a separate loopback connection to Ollama. The model receives a limited description of the chosen alert.
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 800,000 nonzero socket changes, 200,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
 - Sillage keeps history in a [local database](development.md#desktop-build). Windows stores it in `%LOCALAPPDATA%\Sillage` with access for the account, administrators and SYSTEM. It has no separate database encryption. **Settings → Clear history** deletes activity, pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
 - To remove Sillage, first turn off the extension link and remove its extension if installed. Quit the app, then remove the application and its data folder. The Windows packet tools live inside the extracted application folder. On macOS, Wireshark and Zeek remain separate.

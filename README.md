@@ -105,6 +105,10 @@ In the example above, is it usual for `sync.example` to receive most of the uplo
 
 In [Review](docs/guide.md#investigate-one-alert), open an alert and choose **Investigate** beside the assessment. Each finding takes you to the records behind it. If several processes could account for a transfer, Sillage shows the candidates and leaves the question open.
 
+For a second look at an alert, choose [**Run local AI**](docs/guide.md#use-the-local-investigator). The investigator chooses what to check next, follows the evidence and explains what it can’t establish. For example, the busiest process and the largest recipient can appear in the same minute without exchanging a single byte. Sillage checks the socket counters for that pair.
+
+This option uses Qwen3 8B in Ollama on your computer. It starts on request. The ordinary workbench runs without a model.
+
 ## Measured downloads
 
 [Precision](docs/guide.md#measure-one-tab) is an optional build of Site Inspector that requires debugger permission. Start measuring in each tab, then reload the pages you want to compare. Under **Site traffic → Measured**, select a site and a tab to see how many bytes the browser reported for each host’s completed responses.

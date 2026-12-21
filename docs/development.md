@@ -151,6 +151,16 @@ The [offline replay](../qa/investigations.cjs) opens findings in the packed dash
 
 The [site fixture](../qa/site-fixture.py) calls the same report query as Site Inspector on an in-memory database. Only the test accepts documentation addresses as public peers. The [popup test](../qa/site-popup.cjs) checks the totals, opens a warning and simulates a response that arrived between samples.
 
+## Local alert investigator
+
+The [investigator](../scope/investigator.py) accepts an alert revision from the workbench. The workbench uses `start`, `poll` and `cancel` for inference. The last two also require the job identifier. A separate `watch` read checks for a later alert of the same kind and app. The engine derives both from the revision, permits at most a 30-minute lookback and returns only the first matching time and rule. Refreshing calls `eventDetail` with the original identity and replaces the revision. Neither the bridge nor model can supply SQL, a prompt, an endpoint or an executable.
+
+The [checks](../scope/alert_tools.py) take a bounded snapshot while the engine holds its lock. The socket check reconciles the full send total and both leaders’ totals before reporting their overlap. A worker then releases one redacted observation at a time to the model. It can follow up on a recipient after checking the rankings, and test the socket link after examining both parties. Required checks depend on the evidence available. Each check runs at most once. The model can stop early when only optional checks remain. The two-minute deadline covers the whole run.
+
+The [Ollama client](../scope/local_model.py) uses fixed local model tags, checks for local weights and uses [structured responses](https://docs.ollama.com/capabilities/structured-outputs). An unknown check, missing citation or invalid answer cannot replace an assessment. The model writes the interpretation and uncertainty. Sillage supplies the measurements, priority, next step and navigation targets. A valid response can still be wrong about the evidence.
+
+Run `make test-portable` for the scripted decision loop, cancellation, redaction and model protocol tests. `make test-traffic` runs the [interface replay](../qa/advisor.cjs) with both host message formats. Neither requires Ollama or a user profile.
+
 ## Reconstructing the alert minute
 
 On macOS, the [Swift shell](../scope/Sillage.swift) owns the native window, file picker and process pipe. The [collector](../scope/collector.py) compares successive Darwin counters. The [engine](../scope/engine.py) stores those readings, evaluates rules and prunes history. The app reads the same history when the user returns to an alert.
