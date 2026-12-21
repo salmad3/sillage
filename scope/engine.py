@@ -1050,7 +1050,12 @@ class Engine:
                     self.db.execute("DELETE FROM settings WHERE key='preferences'")
                 self.browser.request_gaps.clear()
                 self.preferences = {"pins": [], "saved": []}
-                self.db.execute("VACUUM")
+                # The deletion is already committed. Compaction can require
+                # extra disk space and cannot roll that transaction back.
+                try:
+                    self.db.execute("VACUUM")
+                except sqlite3.Error:
+                    self.error = "History cleared. Sillage could not reclaim unused disk space."
             elif action == "retention":
                 r = int(q["seconds"])
                 if r not in (3600, 86400, WEEK):

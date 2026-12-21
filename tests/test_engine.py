@@ -550,6 +550,22 @@ class EngineTest(unittest.TestCase):
             self.assertFalse(self.act("clear")["live"])
         self.assertEqual(self.e.val("SELECT count(*) FROM readings"), 0)
 
+    def test_clear_reports_committed_deletion_if_compaction_fails(self):
+        self.put(0)
+        # VACUUM needs a separate temporary database after DELETE commits.
+        def deny_compaction(action, *_):
+            return sqlite3.SQLITE_DENY if action == sqlite3.SQLITE_ATTACH else sqlite3.SQLITE_OK
+
+        self.e.db.set_authorizer(deny_compaction)
+        try:
+            cleared = self.act("clear")
+        finally:
+            self.e.db.set_authorizer(lambda *_: sqlite3.SQLITE_OK)
+        self.assertFalse(cleared["live"])
+        self.assertIsNone(cleared["sample"])
+        self.assertEqual(self.e.val("SELECT count(*) FROM readings"), 0)
+        self.assertIn("reclaim", cleared["error"])
+
     def test_resume_resets_rates_and_clear_drops_collector(self):
         class FakeCollector:
             pass
