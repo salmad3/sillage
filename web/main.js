@@ -213,7 +213,7 @@ function sidebar() {
     }
   }
   document.body.classList.toggle('bench', inDesk());
-  el('heading').textContent = view === 'overview' ? 'This Mac' : pages[view][0];
+  el('heading').textContent = pages[view][0];
   applyInk();
 
   if (!S) return;
@@ -480,7 +480,7 @@ function interfaces() {
   return panel(
     title(
       'Interface counters',
-      'Overall traffic uses en interfaces. Tunnels, loopback and other interfaces are shown separately.',
+      'Only physical interfaces count toward network totals. Tunnels, loopback and other interfaces appear separately.',
     ) +
       table(
         [
@@ -682,7 +682,7 @@ function settings() {
     title('Appearance') +
       pref(
         'Theme',
-        'Use the Mac setting, or choose a theme for this window.',
+        'Follow the system theme or choose one for this window.',
         segments('appearance', { system: 'System', light: 'Light', dark: 'Dark' }, S.appearance || 'system'),
       ) +
       pref(
@@ -716,18 +716,18 @@ function settings() {
       ) +
       pref(
         'Local database · ' + byte(S.size),
-        '~/Library/Application Support/MacScope/history.sqlite · Clear removes all activity, pinned apps and saved views, discards the open trace and pauses collection.',
+        'Clearing history removes all recorded activity, pinned apps and saved views. It also closes the open trace and pauses collection.',
         btn('clear', 'Clear history', 'trash-2', 'danger'),
       ),
   )}${rulesPage()}${panel(
     title('Visibility limits') +
       pref(
         'Process and connection sampling',
-        'Very short events, protected processes and some UDP peers may be missed. App helpers are grouped by their bundle where visible. No command arguments are saved.',
+        'Very short events, protected processes and some UDP peers may be missed. Sillage groups helper processes with their app when possible. No command arguments are saved.',
       ) +
       pref(
         'Traffic and encryption',
-        'Network totals use physical en interfaces. Socket bytes may include loopback and VPN activity. No reverse DNS requests or TLS interception. Hostnames may appear in saved captures and matched browser requests.',
+        'Network totals cover physical interfaces. Socket bytes may include loopback and VPN activity. No reverse DNS requests or TLS interception. Hostnames may appear in saved captures and matched browser requests.',
       ),
   )}</div>`;
 }

@@ -195,7 +195,7 @@ function chart() {
       mark.style.width = Math.abs(xx - left) + 'px';
       tip.innerHTML = `<b>${ts(at(Math.min(left, xx)), true)} – ${ts(at(Math.max(left, xx)))}</b><small>Investigate selection</small>`;
     } else {
-      tip.innerHTML = `<small>${ts(p.t, true)}</small><div>${measured ? `↓ ${rate(p.down)} &nbsp; ↑ ${rate(p.up)}` : 'No transfer sample'}</div><small>Mac CPU ${pct(p.cpu)} · ${p.detailedCoverage ? N(p.peers) : '—'} peers</small>${hit ? '<div class="amber">' + esc(hit.app) + ' · ' + esc(hit.title) + '</div>' : ''}`;
+      tip.innerHTML = `<small>${ts(p.t, true)}</small><div>${measured ? `↓ ${rate(p.down)} &nbsp; ↑ ${rate(p.up)}` : 'No transfer sample'}</div><small>System CPU ${pct(p.cpu)} · ${p.detailedCoverage ? N(p.peers) : '—'} peers</small>${hit ? '<div class="amber">' + esc(hit.app) + ' · ' + esc(hit.title) + '</div>' : ''}`;
     }
     tip.hidden = false;
     tip.style.left =

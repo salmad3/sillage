@@ -198,7 +198,7 @@ function inspectorMarkup(obj) {
   const summary = `<div class="appStats">${show('Distinct IPs', sourceAvailable('network') ? N(addresses.size) : '—')}${show('Public IPs', sourceAvailable('network') ? N(pub.size) : '—')}${show('Observed out', sourceAvailable('network') ? byte(out) : '—')}</div>`;
   const focus = btn(
     'solo',
-    solo === r.app ? 'Show Mac' : 'Isolate traffic',
+    solo === r.app ? 'Show totals' : 'Isolate traffic',
     'scan-line',
     solo ? 'highlight' : 'ghost',
     r.app,

@@ -115,8 +115,8 @@ function explanation(g) {
   if (has('listen'))
     return [
       'Opened a port for connections',
-      'This app began listening beyond this Mac’s loopback address. Sharing tools and development servers often do this. The event alone cannot show whether anyone connected.',
-      'Check whether you started a server or enabled sharing. If you didn’t, inspect the app and review incoming access in Firewall settings.',
+      'The app opened a port beyond loopback. Sharing tools and development servers often do this. The alert alone cannot tell you whether anyone connected.',
+      'Check whether you started a server or enabled sharing. If you didn’t, inspect the app and check your firewall rules for incoming connections.',
     ];
   if (has('spread'))
     return [
@@ -127,26 +127,26 @@ function explanation(g) {
   if (has('upload'))
     return [
       'Sent data at a sustained high rate',
-      'This app kept sending data above your threshold. Transfers on this Mac or your local network count too.',
+      'The app’s upload rate stayed above your threshold. This includes transfers between local processes and over your local network.',
       'Check for a file copy, sync or video call. Open the timeline to distinguish local transfers from public connections.',
     ];
   if (has('cpu') && has('ram'))
     return [
       'Heavy processor and memory use',
       'Both processor use and memory stayed high. Large projects, exports and many open tabs can do this.',
-      'If the Mac feels slow, check whether the task has finished and which processes are still busy.',
+      'If other apps slow down, check which processes stay busy after the task finishes.',
     ];
   if (has('cpu'))
     return [
       'Kept the processor busy',
       'A sustained workload can increase heat and battery use. Updates, indexing and video exports are common causes.',
-      'If the Mac is slow or warm, check which process stays busy after your task finishes.',
+      'Check which process keeps using CPU after your task finishes.',
     ];
   if (has('ram'))
     return [
       'Used a lot of memory',
       'The app’s processes used more memory than your threshold. Large files or many open tabs can explain it. Shared memory can count more than once.',
-      'If the Mac feels slow, check Memory Pressure in Activity Monitor before deciding whether to close anything.',
+      'If other apps slow down, check for memory pressure before deciding what to close.',
     ];
   if (has('first'))
     return [

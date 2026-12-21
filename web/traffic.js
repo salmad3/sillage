@@ -77,7 +77,7 @@ function stStatus(st) {
   status.title = receiver + ' · Showing through ' + stLocal(d.end);
 }
 
-// WebKit suspends page timers behind other windows. Ask the Mac for a single
+// WebKit suspends page timers behind other windows. Ask the host for a single
 // wake-up after the last read settles. Expensive queries hold the sampler's
 // lock, so leave more time between them. A new ticket retires any old wake-up.
 function stSchedule(c, delay) {

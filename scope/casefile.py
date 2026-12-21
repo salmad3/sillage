@@ -135,7 +135,7 @@ def assess(r):
                 "info",
                 "Performance concern",
                 "Resident memory stayed high. Shared pages may be counted across several processes.",
-                "Check Memory Pressure in Activity Monitor if the Mac feels slow. Open Processes to compare session peaks.",
+                "Open Processes to compare peak memory use. If other apps slow down, check for memory pressure.",
             )
         return result(
             "info",

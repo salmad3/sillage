@@ -626,7 +626,7 @@ class Engine:
             self.write_flows(write)
             insights.record(self, t, s["flows"], sessions, socket_rates, physical_rates)
             if self.browser.enabled:
-                # A completed request can be measured even if the Mac missed
+                # A completed request can be measured even if the sampler missed
                 # its socket. Never feed these counts into socket estimates.
                 if self.browser.requests:
                     requests = self.browser.drain_requests(t)

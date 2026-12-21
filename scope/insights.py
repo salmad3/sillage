@@ -599,13 +599,13 @@ def _window(e, q, start, end, lists, compare=False):
         info = (
             "Filtered totals and rates use sampled socket bytes."
             if where
-            else "Overall bytes use physical interfaces. App and peer bytes use sampled sockets."
+            else "Totals use physical interfaces. App and peer totals use sampled sockets."
         )
         if sample["n"] > sample["good"]:
             info += " Socket detail is incomplete for this interval. Missing data contributes no bytes."
         if sample["gaps"]:
             info += " Physical counters were unavailable for part of this interval."
-        info += " Bytes count at poll time. CPU and peer trends cover the Mac. Process peaks may span the window."
+        info += " Bytes count at poll time. CPU and peer trends are system-wide. Process peaks may span the window."
         if q.get("remote") or q.get("scope"):
             info += " Alerts and processes are linked by app."
         result.update(changes=[], newDestinations=[], newCount=None)

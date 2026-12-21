@@ -42,7 +42,7 @@ function openRowActions(row, event) {
     add('Open inspector', 'panel-right-open', () => openDetail(obj), '↵');
   if (a.app) {
     if (obj.type === 'app')
-      content += add(solo === a.app ? 'Show Mac traffic' : 'Isolate traffic', 'scan-line', () => {
+      content += add(solo === a.app ? 'Show network totals' : 'Isolate traffic', 'scan-line', () => {
         selectRow(Number(row.dataset.val));
         if (solo !== a.app || wasSolo) studioAction('solo', a.app);
       });

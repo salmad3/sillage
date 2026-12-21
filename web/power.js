@@ -413,7 +413,7 @@ async function extraAction(a, v, b) {
       await exportPage();
       break;
     case 'copy':
-      if (await request('copy', { text: v })) toast('Copied on this Mac.');
+      if (await request('copy', { text: v })) toast('Copied to the local clipboard.');
       break;
     case 'appearance':
       S.appearance = await request('appearance', { mode: v });

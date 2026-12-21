@@ -761,7 +761,7 @@ const warnings = {
   cluster: [
     'Certificate failures across hosts',
     'Certificates failed validation for several hosts around the same time. A clock error, network sign-in or filtering service could explain the pattern.',
-    'Check the Mac clock and network. Keep certificate warnings in place.',
+    'Check the system clock and network. Keep certificate warnings in place.',
   ],
   repeat: [
     'Repeated secure connection errors',
@@ -835,7 +835,7 @@ function openItem(r, button) {
           ? [
               'Certificate error',
               'The browser reported a certificate problem for this destination. A single error can be temporary.',
-              'Keep any browser warning in place. Check the hostname and Mac clock.',
+              'Keep the browser warning in place. Check the hostname and system clock.',
             ]
           : [
               'Secure connection error',
@@ -918,7 +918,7 @@ function explain() {
     'Coverage depends on site access, recording settings and the local sampler. Private windows, cached responses, local addresses and unmatched sockets are excluded. No URL paths, cookies or page contents appear in the report.',
   );
   pairSite('Snapshot', clockSite(snapshot.end));
-  if (snapshot.sampled) pairSite('Latest Mac sample', clockSite(snapshot.sampled));
+  if (snapshot.sampled) pairSite('Latest network sample', clockSite(snapshot.sampled));
   pairSite('Checks', !snapshot.checks ? 'Off' : snapshot.limitedChecks ? 'Limited' : 'On');
   pairSite('Response matches', number.format(snapshot.matches));
   pairSite('Connections', number.format(snapshot.connections));
@@ -990,7 +990,7 @@ function showState(code) {
     loading: ['Checking site activity…', 'Looking for matches in the last five minutes.'],
     unavailable: [
       'Site data unavailable',
-      'Open Sillage on this Mac and resume monitoring. Choose Link above to check the local helper.',
+      'Open Sillage and resume monitoring. Choose Link above to check the local helper.',
     ],
   }[code] || ['Could not read site data', 'Reload Site Inspector on your browser’s Extensions page and try again.'];
   el('stateTitle').textContent = copy[0];

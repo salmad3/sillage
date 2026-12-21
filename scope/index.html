@@ -8994,7 +8994,7 @@ function sidebar() {
     }
   }
   document.body.classList.toggle('bench', inDesk());
-  el('heading').textContent = view === 'overview' ? 'This Mac' : pages[view][0];
+  el('heading').textContent = pages[view][0];
   applyInk();
 
   if (!S) return;
@@ -9261,7 +9261,7 @@ function interfaces() {
   return panel(
     title(
       'Interface counters',
-      'Overall traffic uses en interfaces. Tunnels, loopback and other interfaces are shown separately.',
+      'Only physical interfaces count toward network totals. Tunnels, loopback and other interfaces appear separately.',
     ) +
       table(
         [
@@ -9463,7 +9463,7 @@ function settings() {
     title('Appearance') +
       pref(
         'Theme',
-        'Use the Mac setting, or choose a theme for this window.',
+        'Follow the system theme or choose one for this window.',
         segments('appearance', { system: 'System', light: 'Light', dark: 'Dark' }, S.appearance || 'system'),
       ) +
       pref(
@@ -9497,18 +9497,18 @@ function settings() {
       ) +
       pref(
         'Local database · ' + byte(S.size),
-        '~/Library/Application Support/MacScope/history.sqlite · Clear removes all activity, pinned apps and saved views, discards the open trace and pauses collection.',
+        'Clearing history removes all recorded activity, pinned apps and saved views. It also closes the open trace and pauses collection.',
         btn('clear', 'Clear history', 'trash-2', 'danger'),
       ),
   )}${rulesPage()}${panel(
     title('Visibility limits') +
       pref(
         'Process and connection sampling',
-        'Very short events, protected processes and some UDP peers may be missed. App helpers are grouped by their bundle where visible. No command arguments are saved.',
+        'Very short events, protected processes and some UDP peers may be missed. Sillage groups helper processes with their app when possible. No command arguments are saved.',
       ) +
       pref(
         'Traffic and encryption',
-        'Network totals use physical en interfaces. Socket bytes may include loopback and VPN activity. No reverse DNS requests or TLS interception. Hostnames may appear in saved captures and matched browser requests.',
+        'Network totals cover physical interfaces. Socket bytes may include loopback and VPN activity. No reverse DNS requests or TLS interception. Hostnames may appear in saved captures and matched browser requests.',
       ),
   )}</div>`;
 }
@@ -10558,7 +10558,7 @@ async function extraAction(a, v, b) {
       await exportPage();
       break;
     case 'copy':
-      if (await request('copy', { text: v })) toast('Copied on this Mac.');
+      if (await request('copy', { text: v })) toast('Copied to the local clipboard.');
       break;
     case 'appearance':
       S.appearance = await request('appearance', { mode: v });
@@ -11455,7 +11455,7 @@ function chart() {
       mark.style.width = Math.abs(xx - left) + 'px';
       tip.innerHTML = `<b>${ts(at(Math.min(left, xx)), true)} – ${ts(at(Math.max(left, xx)))}</b><small>Investigate selection</small>`;
     } else {
-      tip.innerHTML = `<small>${ts(p.t, true)}</small><div>${measured ? `↓ ${rate(p.down)} &nbsp; ↑ ${rate(p.up)}` : 'No transfer sample'}</div><small>Mac CPU ${pct(p.cpu)} · ${p.detailedCoverage ? N(p.peers) : '—'} peers</small>${hit ? '<div class="amber">' + esc(hit.app) + ' · ' + esc(hit.title) + '</div>' : ''}`;
+      tip.innerHTML = `<small>${ts(p.t, true)}</small><div>${measured ? `↓ ${rate(p.down)} &nbsp; ↑ ${rate(p.up)}` : 'No transfer sample'}</div><small>System CPU ${pct(p.cpu)} · ${p.detailedCoverage ? N(p.peers) : '—'} peers</small>${hit ? '<div class="amber">' + esc(hit.app) + ' · ' + esc(hit.title) + '</div>' : ''}`;
     }
     tip.hidden = false;
     tip.style.left =
@@ -11869,7 +11869,7 @@ function inspectorMarkup(obj) {
   const summary = `<div class="appStats">${show('Distinct IPs', sourceAvailable('network') ? N(addresses.size) : '—')}${show('Public IPs', sourceAvailable('network') ? N(pub.size) : '—')}${show('Observed out', sourceAvailable('network') ? byte(out) : '—')}</div>`;
   const focus = btn(
     'solo',
-    solo === r.app ? 'Show Mac' : 'Isolate traffic',
+    solo === r.app ? 'Show totals' : 'Isolate traffic',
     'scan-line',
     solo ? 'highlight' : 'ghost',
     r.app,
@@ -12854,8 +12854,8 @@ function explanation(g) {
   if (has('listen'))
     return [
       'Opened a port for connections',
-      'This app began listening beyond this Mac’s loopback address. Sharing tools and development servers often do this. The event alone cannot show whether anyone connected.',
-      'Check whether you started a server or enabled sharing. If you didn’t, inspect the app and review incoming access in Firewall settings.',
+      'The app opened a port beyond loopback. Sharing tools and development servers often do this. The alert alone cannot tell you whether anyone connected.',
+      'Check whether you started a server or enabled sharing. If you didn’t, inspect the app and check your firewall rules for incoming connections.',
     ];
   if (has('spread'))
     return [
@@ -12866,26 +12866,26 @@ function explanation(g) {
   if (has('upload'))
     return [
       'Sent data at a sustained high rate',
-      'This app kept sending data above your threshold. Transfers on this Mac or your local network count too.',
+      'The app’s upload rate stayed above your threshold. This includes transfers between local processes and over your local network.',
       'Check for a file copy, sync or video call. Open the timeline to distinguish local transfers from public connections.',
     ];
   if (has('cpu') && has('ram'))
     return [
       'Heavy processor and memory use',
       'Both processor use and memory stayed high. Large projects, exports and many open tabs can do this.',
-      'If the Mac feels slow, check whether the task has finished and which processes are still busy.',
+      'If other apps slow down, check which processes stay busy after the task finishes.',
     ];
   if (has('cpu'))
     return [
       'Kept the processor busy',
       'A sustained workload can increase heat and battery use. Updates, indexing and video exports are common causes.',
-      'If the Mac is slow or warm, check which process stays busy after your task finishes.',
+      'Check which process keeps using CPU after your task finishes.',
     ];
   if (has('ram'))
     return [
       'Used a lot of memory',
       'The app’s processes used more memory than your threshold. Large files or many open tabs can explain it. Shared memory can count more than once.',
-      'If the Mac feels slow, check Memory Pressure in Activity Monitor before deciding whether to close anything.',
+      'If other apps slow down, check for memory pressure before deciding what to close.',
     ];
   if (has('first'))
     return [
@@ -13415,7 +13415,7 @@ function openRowActions(row, event) {
     add('Open inspector', 'panel-right-open', () => openDetail(obj), '↵');
   if (a.app) {
     if (obj.type === 'app')
-      content += add(solo === a.app ? 'Show Mac traffic' : 'Isolate traffic', 'scan-line', () => {
+      content += add(solo === a.app ? 'Show network totals' : 'Isolate traffic', 'scan-line', () => {
         selectRow(Number(row.dataset.val));
         if (solo !== a.app || wasSolo) studioAction('solo', a.app);
       });
@@ -14993,7 +14993,7 @@ function stStatus(st) {
   status.title = receiver + ' · Showing through ' + stLocal(d.end);
 }
 
-// WebKit suspends page timers behind other windows. Ask the Mac for a single
+// WebKit suspends page timers behind other windows. Ask the host for a single
 // wake-up after the last read settles. Expensive queries hold the sampler's
 // lock, so leave more time between them. A new ticket retires any old wake-up.
 function stSchedule(c, delay) {
