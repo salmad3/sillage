@@ -1,13 +1,15 @@
 #!/bin/bash
-# Usage: bash scripts/build.sh <output-directory>
+# Usage: bash scripts/build.sh <output-directory> [--universal]
 # A previous Sillage build in this directory is replaced only after the new
 # bundle passes code-signature verification.
 set -euo pipefail
-if [ "$#" -ne 1 ] || [ -z "$1" ]; then
-    printf 'Usage: %s <output-directory>\n' "$0" >&2
+if [ "$#" -lt 1 ] || [ -z "$1" ] || [ "$#" -gt 2 ] || { [ "$#" -eq 2 ] && [ "$2" != --universal ]; }; then
+    printf 'Usage: %s <output-directory> [--universal]\n' "$0" >&2
     exit 2
 fi
 work="$(cd "$(dirname "$0")/.." && pwd -P)"
+version="$(cat "$work/VERSION")"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid VERSION' >&2; exit 1; }
 source_dir="$work/scope"
 mkdir -p "$1" "$work/native-test/modules" "$work/native-test/tmp"
 destination="$(cd "$1" && pwd -P)/Sillage.app"
@@ -48,8 +50,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleVersion</key><string>19</string>
-    <key>CFBundleShortVersionString</key><string>2.13.2</string>
+    <key>CFBundleVersion</key><string>20</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -61,16 +63,27 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 /usr/bin/plutil -lint "$app/Contents/Info.plist" >/dev/null
-/usr/bin/xcrun swiftc -target "$(uname -m)-apple-macos13.0" -swift-version 5 -O \
-  -module-cache-path "$CLANG_MODULE_CACHE_PATH" \
-  -framework AppKit -framework WebKit -framework UniformTypeIdentifiers \
-  "$source_dir/Sillage.swift" -o "$app/Contents/MacOS/Sillage"
+compile_desktop() {
+    /usr/bin/xcrun swiftc -target "$1-apple-macos13.0" -swift-version 5 -O \
+      -module-name Sillage -file-prefix-map "$work"=. \
+      -module-cache-path "$CLANG_MODULE_CACHE_PATH" \
+      -framework AppKit -framework WebKit -framework UniformTypeIdentifiers \
+      "$source_dir/Sillage.swift" -o "$2"
+}
+binary="$app/Contents/MacOS/Sillage"
+if [ "$#" -eq 2 ]; then
+    compile_desktop arm64 "$stage/arm64"
+    compile_desktop x86_64 "$stage/x86_64"
+    /usr/bin/lipo -create "$stage/arm64" "$stage/x86_64" -output "$binary"
+else
+    compile_desktop "$(uname -m)" "$binary"
+fi
 # Finder can attach custom metadata to a freshly built app in iCloud Drive.
 # Remove Finder-only metadata from this new staging bundle before signing.
 /usr/bin/xattr -dr com.apple.FinderInfo "$app" 2>/dev/null || true
 /usr/bin/xattr -dr com.apple.ResourceFork "$app" 2>/dev/null || true
 /usr/bin/codesign --force --sign - --timestamp=none "$app"
-/usr/bin/codesign --verify --deep --strict "$app"
+/usr/bin/codesign --verify --all-architectures --deep --strict "$app"
 if [ -d "$destination" ]; then mv "$destination" "$stage/previous.app"; fi
 if ! mv "$app" "$destination"; then
     if [ -d "$stage/previous.app" ]; then mv "$stage/previous.app" "$destination"; fi

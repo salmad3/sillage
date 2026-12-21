@@ -145,6 +145,7 @@ def build(directory, zeek=None):
             files[name] = stage / name
         subprocess.run([
             "dotnet", "build", str(WINDOWS / "Sillage.csproj"), "-c", "Release",
+            "-p:Version=" + (ROOT / "VERSION").read_text(encoding="ascii").strip(),
             "--artifacts-path", str(stage / "build"), "-o", str(stage / "bin"),
             "-p:WebViewSdk=" + str(stage),
         ], check=True)

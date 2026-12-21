@@ -3,11 +3,12 @@ PYTHON ?= /usr/bin/python3
 NODE ?= node
 OUT ?= release
 
-.PHONY: help build windows windows-dev precision test-precision test test-portable test-import deps pack check-pack fixture test-ui test-dashboard test-traffic test-companion test-native figures check-assets
+.PHONY: help build macos-release windows windows-dev precision test-precision test test-portable test-import deps pack check-pack fixture test-ui test-dashboard test-traffic test-companion test-native figures check-assets
 
 help:
 	@printf '%s\n' \
 	  'make build        Build and verify the local app from the bundled dashboard' \
+	  'make macos-release  Package the universal Mac app and optional Precision extension' \
 	  'make windows      Package the on-demand Windows TCP monitor' \
 	  'make windows-dev  Package the Windows engine and socket checks for development' \
 	  'make precision    Build the optional unpacked extension with per-tab measurement' \
@@ -30,6 +31,9 @@ help:
 build:
 	bash scripts/build.sh "$(OUT)"
 	/usr/bin/codesign --verify --deep --strict "$(OUT)/Sillage.app"
+
+macos-release:
+	"$(PYTHON)" -IB scripts/macos.py "$(OUT)"
 
 windows:
 	"$(PYTHON)" -X utf8 -IB scripts/bundle.py windows "$(OUT)"

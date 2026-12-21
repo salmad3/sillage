@@ -16,7 +16,7 @@ import sys
 from xml.parsers.expat import ExpatError
 
 SCHEMA = "macscope.doctor/v1"
-APP_VERSION = "2.13.2"
+APP_VERSION = (Path(__file__).resolve().parents[1] / "VERSION").read_text(encoding="ascii").strip()
 COMPANION_VERSION = "1.5.3"
 HOST = "local.macscope.brave"
 EXT = "mcfgfbcobllidefogjblgbkkjbemmnen"
