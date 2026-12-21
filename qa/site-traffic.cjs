@@ -45,11 +45,14 @@ const exe = path.join(
     executablePath: process.env.MACSCOPE_CHROMIUM || (fs.existsSync(exe) ? exe : chromium.executablePath()),
   });
   try {
+    // The fixture's December dates use New York local time, even on UTC runners.
+    const timezoneId = 'America/New_York';
     const p = await browser.newPage({
       viewport: { width: 1336, height: 864 },
-      timeZoneId: 'America/New_York',
+      timezoneId,
       colorScheme: 'dark',
     });
+    assert.equal(await p.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), timezoneId);
     const errors = [];
     p.on('pageerror', (e) => errors.push(e.message));
     p.setDefaultTimeout(3000);
