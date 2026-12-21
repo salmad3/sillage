@@ -1,7 +1,7 @@
-"""Local, retrospective Brave attribution. No new collection or persistent cache.
+"""Local, retrospective browser attribution. No new collection or persistent cache.
 
-A bucket is one poll, public IP and server port. A response is a lead, not a
-measurement of the response body. Count observations independently from byte
+A bucket is one browser, poll, public IP and server port. A response is a lead
+for attributing socket activity. Count observations independently from byte
 deltas. Never multiply bytes by joining every response with every socket.
 """
 from functools import lru_cache
@@ -79,31 +79,35 @@ def _remember(owners, sid, possible):
         owners[sid] = None
 
 
-def _read(engine, start, end, public, unmatched):
+def _read(engine, start, end, browser, public, unmatched):
     buckets = {}
     if not engine.browser.enabled:
         return buckets, {}, {}
-    for tick, t, ip, port, host, kind, source in engine.db.execute(
-        """SELECT tick,t,ip,port,host,kind,source FROM browser_events
-           WHERE tick BETWEEN ? AND ? AND t BETWEEN ? AND ? AND t<=tick""",
-        (start, end, start, end),
+    apps = (browser,) if browser else tuple(browserlink.APPS)
+    placeholders = ",".join("?" for _ in apps)
+    for app, tick, t, ip, port, host, kind, source in engine.db.execute(
+        f"""SELECT app,tick,t,ip,port,host,kind,source FROM browser_events
+            WHERE tick BETWEEN ? AND ? AND t BETWEEN ? AND ? AND t<=tick
+              AND app IN ({placeholders})""",
+        (start, end, start, end, *apps),
     ):
-        buckets.setdefault((tick, ip, port), ([], []))[0].append(
+        buckets.setdefault((app, tick, ip, port), ([], []))[0].append(
             (t, (kind, source), ("destination", host))
         )
     # c.scope is the scope saved by the sampler. Reuse the link's canonical
     # representation so IPv4-mapped and expanded IPv6 endpoints still match.
     normal = lru_cache(maxsize=8192)(browserlink.canonical)
-    for tick, sid, remote, port, rx, tx in engine.db.execute(
-        """SELECT d.t,d.session,c.remote,c.rport,d.rx,d.tx
-           FROM socket_delta d JOIN detail_ticks k ON k.t=d.t
-           JOIN connections c ON c.id=d.session
-           WHERE d.t BETWEEN ? AND ? AND c.app=? AND c.scope='Internet'
-             AND (d.rx>0 OR d.tx>0) AND d.rx>=0 AND d.tx>=0""",
-        (start, end, browserlink.APP),
+    for app, tick, sid, remote, port, rx, tx in engine.db.execute(
+        f"""SELECT c.app,d.t,d.session,c.remote,c.rport,d.rx,d.tx
+            FROM socket_delta d JOIN detail_ticks k ON k.t=d.t
+            JOIN connections c ON c.id=d.session
+            WHERE d.t BETWEEN ? AND ? AND c.app IN ({placeholders}) AND c.scope='Internet'
+              AND (d.rx>0 OR d.tx>0) AND d.rx>=0 AND d.tx>=0""",
+        (start, end, *apps),
     ):
+        # connections.id is globally unique, including across browsers.
         public.add(sid, rx, tx)
-        bucket = buckets.get((tick, normal(remote), port))
+        bucket = buckets.get((app, tick, normal(remote), port))
         if bucket is None:
             unmatched.add(sid, rx, tx)
         else:
@@ -175,6 +179,9 @@ def _keys(table, sort, desc, term=""):
 
 def report(engine, now, q):
     start, end = _range(engine, now, q)
+    browser = q.get("browser", "")
+    if not isinstance(browser, str) or (browser and browser not in browserlink.APPS):
+        raise ValueError("Choose a supported browser.")
     group, sort = q.get("group", "source"), q.get("sort", "traffic")
     desc, search, selection = q.get("desc", True), q.get("search", ""), q.get("select")
     offset, sub = q.get("offset", 0), q.get("detailOffset", 0)
@@ -184,7 +191,7 @@ def report(engine, now, q):
             or any(type(x) is not int or not 0 <= x <= browserlink.CAP for x in (offset, sub))):
         raise ValueError("Choose a valid traffic view, sort and page.")
     public, unmatched = _Metric(), _Metric()
-    buckets, origins, hosts = _read(engine, start, end, public, unmatched)
+    buckets, origins, hosts = _read(engine, start, end, browser, public, unmatched)
     dimension = 1 if group == "source" else 2
     owners, others = (origins, hosts) if dimension == 1 else (hosts, origins)
     table, assigned, shared = _rollup(buckets, owners, dimension)
@@ -210,6 +217,7 @@ def report(engine, now, q):
     )
     return dict(
         start=start, end=end, span=end-start, asOf=now, group=group, summary=summary,
+        browser=browser, browsers=list(browserlink.APPS),
         link=engine.browser.status(), live=engine.live, settings=transport.settings(engine),
         total=len(table), filtered=len(ids), offset=offset, hasMore=offset+len(rows)<len(ids),
         rows=rows, selected=selected, detailTotal=len(links), detailOffset=sub,

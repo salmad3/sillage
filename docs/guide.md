@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
 
-[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.8.0 and Site Inspector 1.4.2.
+[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.9.0 and Site Inspector 1.5.0.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -108,22 +108,24 @@ Select **Processes** or a running socket. Expand the inspector to follow parents
 
 ## Set up Site Inspector
 
-Site Inspector is optional. The current release matches network traffic from **Brave** on macOS. Sillage can monitor other browsers as apps, but its site reports can only attribute Brave connections. To record future initiators, you must grant a browser extension access to sites. Any earlier alert will keep showing **Source unknown** unless the observation already existed. Sillage never reads the browser history database.
+The Mac app can sample a browser’s sockets on its own. To see which sites initiated requests, load Site Inspector in **Chrome, Brave, Edge, Chromium or Vivaldi** on macOS. The extension can only report requests made after setup. Sillage never reads browser history.
 
-1. Open **Settings → Request sources → Set up** or use **Request sources** on a Brave alert. Review the native prompt. It prepares the companion in `~/Library/Application Support/MacScope/BraveSource` and registers a helper only for your account. Finder highlights the folder.
-2. In Brave, open `brave://extensions`, enable **Developer mode**, choose **Load unpacked** and select the **BraveSource** folder. In the file picker, **⇧⌘G** can take you to the path above. Leave the folder in place. Choose the site access you want. Limited access reduces visibility.
-3. Browse normally with Sillage running. Check **Settings** for the last response. Allow up to 30 seconds to reconnect after a pause. Open **Review → Brave Browser → Request sources** on a subsequent event. If you move the app, use **Set up again** and reload the extension in Brave.
-4. To stop, choose **Turn off** in Sillage. This deletes the saved browser matches and removes the helper registration. Remove the extension in Brave to revoke browser access. **Clear history** also deletes matches and pauses monitoring, while leaving your setup preference intact.
+1. Launch each browser once. In Sillage, choose **Settings → Request sources → Set up**. Review the prompt. Sillage registers its helper for your account and reveals the extension folder in Finder.
+2. Open `chrome://extensions` in Chrome or Chromium, `brave://extensions` in Brave, `edge://extensions` in Edge or `vivaldi://extensions` in Vivaldi. Enable **Developer mode**, choose **Load unpacked** and select the folder from Finder. You can also press **⇧⌘G** and enter `~/Library/Application Support/MacScope/BraveSource`.
+3. Choose which sites the extension can observe. Repeat the second step in each browser, using the same folder. Leave it in place. If you add a browser later, move Sillage or install an update, choose **Set up again** and reload Site Inspector in each browser.
+4. With Sillage running, open a public website and check **Link** in the extension. Allow up to 30 seconds to reconnect after a pause. In **Browser activity**, choose a browser to see its traffic and connection checks. On a new alert, open **Request sources** to examine the matches for that app.
+
+To revoke access in one browser, remove the extension there. **Turn off** in Sillage removes the helper registrations and erases saved matches, checks and related alerts for every browser. Remove Site Inspector from each browser to revoke its permissions. **Clear history** deletes recordings and pauses monitoring while keeping the setup preference.
 
 The companion has permission to observe HTTP(S) requests on allowed sites. It sends a reduced record through [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). Matched responses can store sensitive hostnames, a reported initiator host or extension ID, IP, effective port and timestamps. No cookies, URL paths, query strings, headers, page contents or tab titles are saved. Browser rows use the same history window as socket metadata with limits of 100,000 matched responses and 20,000 connection checks. The private local socket exists only during enabled collection. The helper can remain idle briefly while disconnected. Standard Sillage socket sampling still covers the browser as a whole, including private windows.
 
-The [browser request API](https://developer.chrome.com/docs/extensions/reference/api/webRequest) can report the initiator of a response. A frame, background worker or extension may originate it. The API restricts access to other extensions’ requests and can omit the initiator. When an extension ID is supplied, compare it with the IDs on `brave://extensions` in Developer mode. The companion skips private windows, cached responses, missing server IPs and local server addresses. Many responses will have no matching socket sample.
+The [browser request API](https://developer.chrome.com/docs/extensions/reference/api/webRequest) can report the initiator of a response. A frame, background worker or extension may originate it. The API restricts access to other extensions’ requests and can omit the initiator. When an extension ID is supplied, compare it with the IDs on that browser’s Extensions page in Developer mode. The companion skips private windows, cached responses, missing server IPs and local server addresses. Many responses will have no matching socket sample.
 
-An “Arriving IP” match means a response correlated with an address first seen in that minute’s final sample. Other “At flag” matches share the sample time. Both require the same public IP and effective port as a change in the browser’s socket counters during the same poll. Each poll covers up to three seconds. Timestamps have one-second precision. Repeated equal observations within a second collapse together. Sillage shows up to 100 matches. Different requests, tabs or profiles may share connections. Matches can suggest an explanation but cannot allocate an exact byte count, prove a specific tab caused the flag or reveal the payload. Same-account local processes can affect this metadata. Treat it as an investigative lead.
+An “Arriving IP” match means a response correlated with an address first seen in that minute’s final sample. Other “At flag” matches share the sample time. Both require a change in the same browser’s socket counters for that public IP and port during the same poll. Each poll covers up to three seconds. Timestamps have one-second precision. Identical observations within a second merge only within the same browser. Sillage shows up to 100 matches. Different requests, tabs or profiles may share connections. Matches can suggest an explanation but cannot allocate an exact byte count, prove a specific tab caused the flag or reveal the payload. Same-account local processes can affect this metadata. Treat it as an investigative lead.
 
 ## Inspect the current site
 
-Open **Sillage · Site Inspector** in the browser’s Extensions menu. The popup uses the public hostname of your active tab. Its five-minute estimate includes activity across regular tabs on that hostname and direct navigations to it. The estimate cannot isolate one tab, frame or document. Activity from a different subdomain or worker can have a different reported source.
+Open **Sillage · Site Inspector** in the browser’s Extensions menu. The popup uses the public hostname of your active tab. Its five-minute estimate covers that hostname in the current browser, including direct navigations. Other tabs and profiles in the same browser can contribute. The estimate cannot isolate one tab, frame or document. Activity from a different subdomain or worker can have a different reported source.
 
 - Click **Review** for destinations with a recorded connection problem, HTTPS redirect toward HTTP, or optional HTTP observation. A diamond marks those rows. Click a destination for a snapshot of the evidence, next steps, address and port samples and first and last times. Some checks never reach a public socket. A warning on a resource does not automatically implicate the whole site.
 - **Seen** marks a public response the browser observed in this tab without a matching socket. These supplementary records stay in the extension’s memory for up to five minutes while the local link is active. They include the tab ID, source and destination hostnames, port and time. No extra history is written. A worker restart or link reset can clear them earlier. Their bytes are unknown and excluded from the estimate.
@@ -141,7 +143,7 @@ Open **Sillage · Site Inspector** in the browser’s Extensions menu. The popup
 
 ## Rank sites and destinations
 
-Press **⌘7 → Browser activity → Site traffic**. This view combines matches from Site Inspector with the Mac’s public socket samples. It adds no permissions or background jobs.
+Press **⌘7 → Browser activity → Site traffic**. This view combines matches from Site Inspector with the Mac’s public socket samples. Use the browser menu to focus on one app or see them together. If Chrome and Brave contact the same server at once, Sillage checks each browser’s sockets separately before adding their estimates.
 
 1. Pick **Sources** to rank reported initiators or **Destinations** to rank the hosts they contacted. Click **Traffic**, **Connections**, **Sent**, **Received**, **Matches** or **Peers** to sort. Click the same heading again to reverse the order.
 2. Select a row to see the other end of its requests. Select a name in the right pane to switch perspectives. Use **Back** to return. Search filters the current list while keeping the overall traffic totals and ambiguity checks intact.
@@ -154,7 +156,7 @@ Press **⌘7 → Browser activity → Site traffic**. This view combines matches
 
 The top bar separates the browser’s sampled public traffic by how confidently Sillage can assign it to a site.
 
-- **Matched estimate** requires a public IP, port and poll with exactly one active browser socket. Only polls with a browser match contribute. For source rankings the session must have one known initiator throughout its matches in the selected period. Destination rankings require a single destination instead. The right pane requires both. Its subtotals can be lower.
+- **Matched estimate** requires exactly one active socket for that browser, public IP, port and poll. Only polls with a browser match contribute. For source rankings the session must have one known initiator throughout its matches in the selected period. Destination rankings require a single destination instead. The right pane requires both. Its subtotals can be lower.
 - **Shared / unclear** holds matching polls with parallel sockets or conflicting assignments. Missing initiators stay here in Sources. A row can have matches with no attributable bytes. A zero estimate does not imply zero traffic.
 - **Unmatched** includes the rest of the browser’s sampled public traffic, including activity before the companion was enabled and transfers between browser observations. The same connection can contribute different polls to different categories. The byte totals add up. Connection counts across categories can overlap.
 
@@ -164,7 +166,7 @@ These measurements can miss short-lived traffic or combine activity from several
 
 Open **Review → Browser activity** or **Settings → Browser activity** while monitoring runs. Use Refresh to update the snapshot. Only Site Inspector contributes observations to this view.
 
-**Request sources** shows up to the latest 100 matching response observations in the chosen range. Filter by site, extension ID, navigation or unknown origin. Select one to see its initiator, destination, public IP, port and time. Several records can describe one page. Saved records do not identify a tab. Brave restricts visibility of other extensions. The main Review queue can also include native apps without a browser source.
+**Request sources** shows up to the latest 100 matching response observations in the chosen range. Filter by site, extension ID, navigation or unknown origin. Select one to see its initiator, destination, public IP, port and time. Several records can describe one page. Saved records do not identify a tab. Browsers restrict visibility of other extensions. The main Review queue can also include native apps without a browser source.
 
 **Connection checks** records selected [browser request events](https://developer.chrome.com/docs/extensions/reference/api/webRequest) even when a secure connection fails before an IP becomes available. These records contain a time, hostname, port, an initiator if available, and an allowlisted status label. Failed responses can lack a verifiable public endpoint. Obvious local domains and literal addresses are skipped for these checks. There is no interception, active probing, decryption or certificate capture. The browser’s error code is evidence of what the browser reported. It cannot establish malicious intent or show that encryption was defeated.
 
@@ -172,11 +174,11 @@ Open **Review → Browser activity** or **Settings → Browser activity** while 
 - **TLS** covers reported protocol or version negotiation failures. A failed connection can have several causes. Compare the timing across affected sites before drawing conclusions.
 - **Redirect** means an HTTPS response asked to send the browser to HTTP. The browser may block or upgrade the next request. The redirect target is discarded.
 - **HTTP responses** is optional and off by default. If enabled, Sillage can flag a public HTTP response on the same host after a recent HTTPS failure. The two requests might be unrelated. A recorded HTTP response alone cannot reveal what data was sent.
-- **Patterns** include repeated failures in distinct seconds for the same category on a host and certificate failures across distinct hostnames. Multiple subdomains of one service count separately. The defaults are three distinct seconds or three hostnames within five minutes. An alert links to the samples behind it. A pattern can remain visible even if a recent alert for that pattern prevented another notification. At most one connection warning enters the queue per sample.
+- **Patterns** include repeated failures in distinct seconds for the same category on a host and certificate failures across distinct hostnames. Multiple subdomains of one service count separately. The defaults are three distinct seconds or three hostnames within five minutes. An alert links to the samples behind it. A pattern can remain visible even if a recent alert for that pattern prevented another notification. Sillage evaluates each browser separately. At most one connection warning per browser enters the queue in a sample.
 
 **Controls** lets you change the categories, turn off new alerts or all checks, and adjust the pattern thresholds from 2 to 20 and the window from 30 to 1,800 seconds. Save changes explicitly. These controls affect future storage and alerts. Turning off checks leaves ordinary source matching enabled. Older records remain subject to retention. Turning off the entire companion in Settings removes both browser datasets and the companion’s connection alerts. Standard socket and process monitoring remains separate. Clear history removes all recordings and pauses the collector.
 
-If the companion is already installed, use **Set up again** and reload it in Brave after updating. Click the Sillage toolbar button for the current worker’s connection status and aggregate counters. It reports local delivery separately from a confirmed socket match. Failure events and a successful socket transfer can occur independently. Cold starts, browser permissions, short-lived sockets, gaps and different error labels can all reduce coverage. The native helper uses [Brave’s macOS lookup path](https://github.com/brave/brave-core/blob/master/app/brave_main_delegate.cc#L847-L888) in the per-account Google/Chrome/NativeMessagingHosts folder, with the exact Sillage extension ID as its only allowed origin. No Chrome extension installation is required.
+The **Link** panel reports local delivery. A socket match requires a separate observation from the Mac. Cold starts, browser permissions, short-lived sockets, gaps and different error labels can all reduce coverage.
 
 The [BadSSL project](https://github.com/chromium/badssl.com) provides public test hosts with intentionally invalid certificates. Sillage identifies a linked alert confined to the expired, host-mismatch and self-signed test hosts. It leaves the alert in Review and respects the browser’s warnings.
 
@@ -184,7 +186,7 @@ For a connection alert, **Request sources** shows only the browser reports linke
 
 ## Check the extension link
 
-Choose **Link** in the Sillage popup. **Check link** makes a separate local connection to the registered helper and waits up to four seconds for the Sillage receiver. It sends no sample and makes no web request. If it fails, first open Sillage and resume monitoring. For a missing helper, choose **Set up again** in Sillage, then reload the companion in Brave.
+Choose **Link** in the Sillage popup. **Check link** makes a separate local connection to the registered helper and waits up to four seconds for the Sillage receiver. It sends no sample and makes no web request. If it fails, first open Sillage and resume monitoring. For a missing helper, choose **Set up again** in Sillage, then reload the companion in the affected browser.
 
 **Records delivered** counts items acknowledged by the local helper in the last minute. **Session total** counts them since the current extension worker started. The chart covers thirty two-second intervals, including the current interval. Select bars to see each count separately, or use the surface to follow the trend. Move over the graph or focus it and press the arrow keys. Press Home or End to reach the first or last interval. The selected reading stays fixed as new samples arrive. Press Escape to resume the live display.
 

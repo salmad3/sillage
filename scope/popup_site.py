@@ -1,7 +1,7 @@
 """Sillage active-site summary for the isolated, read-only native host.
 
-The bridge supplies one validated hostname and a read transaction. Only
-observed initiators equal to that name and direct navigations to it qualify.
+The bridge supplies the browser, one validated hostname and a read transaction.
+Only that browser's matching initiators and direct navigations qualify.
 A matching request does not prove which tab made it. No socket, DNS, browser
 history or filesystem APIs are used here.
 """
@@ -136,20 +136,20 @@ _SITE = """((kind='site' AND source=:active)
 _ENDPOINTS = f"""
 WITH endpoints AS (
   SELECT DISTINCT ip,port FROM browser_events
-  WHERE tick BETWEEN :start AND :end AND t BETWEEN :start AND tick AND {_SITE}
+  WHERE app=:app AND tick BETWEEN :start AND :end AND t BETWEEN :start AND tick AND {_SITE}
 )
 """
 _REPORTS = _ENDPOINTS + f"""
 SELECT tick,ip,port,t,CASE WHEN t BETWEEN :start AND tick AND {_SITE} THEN host END,
        kind='navigation'
 FROM browser_events
-WHERE tick BETWEEN :start AND :end AND (ip,port) IN (SELECT ip,port FROM endpoints)
+WHERE app=:app AND tick BETWEEN :start AND :end AND (ip,port) IN (SELECT ip,port FROM endpoints)
 ORDER BY tick DESC LIMIT 100001
 """
 _DELTAS = _ENDPOINTS + """
 SELECT d.t,d.session,c.remote,c.rport,d.rx,d.tx
 FROM socket_delta d JOIN detail_ticks v ON v.t=d.t JOIN connections c ON c.id=d.session
-WHERE d.t BETWEEN :start AND :end AND c.app='Brave Browser' AND c.scope='Internet'
+WHERE d.t BETWEEN :start AND :end AND c.app=:app AND c.scope='Internet'
   AND (d.rx>0 OR d.tx>0) AND d.rx>=0 AND d.tx>=0
   AND c.rport IN (SELECT port FROM endpoints)
   AND (instr(c.remote,':')>0 OR (c.remote,c.rport) IN (SELECT ip,port FROM endpoints))
@@ -157,7 +157,7 @@ LIMIT 100001
 """
 _CHECKS = f"""
 SELECT t,host,port,signal,pattern FROM transport_events
-WHERE tick BETWEEN :start AND :end AND t BETWEEN :start AND tick AND {_SITE}
+WHERE app=:app AND tick BETWEEN :start AND :end AND t BETWEEN :start AND tick AND {_SITE}
 ORDER BY (pattern!='') DESC,t DESC,host,signal LIMIT 20001
 """
 
@@ -252,10 +252,11 @@ def _signals(db, args, groups):
             row["truncated"] = True
 
 
-def read_site(db, host, now):
-    """Summarize one exact public DNS name for the last 300 whole seconds."""
-    if not _dns(host) or type(now) is not int or not _SECONDS <= now <= _MAX_INT:
-        raise ValueError("Invalid active site or time.")
+def read_site(db, host, now, app):
+    """Summarize one exact public DNS name in the calling browser for 300 seconds."""
+    if (type(app) is not str or not app or not _dns(host)
+            or type(now) is not int or not _SECONDS <= now <= _MAX_INT):
+        raise ValueError("Invalid browser, active site or time.")
     result = dict(
         _empty(host), enabled=False, checks=False, limitedChecks=True, sampled=0,
         start=now - _SECONDS + 1, end=now, series=[0] * 30, total=0, rows=[],
@@ -265,7 +266,7 @@ def read_site(db, host, now):
         return result
     result["enabled"] = True
     _status(db, result)
-    args = dict(active=host, start=result["start"], end=now)
+    args = dict(app=app, active=host, start=result["start"], end=now)
     groups = {}
     _sockets(db, args, result, groups)
     _signals(db, args, groups)

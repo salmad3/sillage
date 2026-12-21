@@ -15,6 +15,7 @@ END = int(datetime(2026, 12, 10, 14, 30, tzinfo=timezone.utc).timestamp())
 START = END - 299
 TICKS = range(START, END + 1, 3)
 SITE = "studio.example"
+APP = "Google Chrome"
 HOSTS = (
     "media.studio.example", SITE, "api.studio.example", "cdn.type.example",
     "events.example", "images.example", "objects.example",
@@ -38,9 +39,9 @@ CREATE TABLE detail_ticks(t INTEGER PRIMARY KEY);
 CREATE TABLE connections(id TEXT PRIMARY KEY, app TEXT, scope TEXT, remote TEXT, rport INTEGER);
 CREATE TABLE socket_delta(t INTEGER, session TEXT, rx INTEGER, tx INTEGER, PRIMARY KEY(t,session));
 CREATE TABLE browser_events(tick INTEGER,t INTEGER,ip TEXT,port INTEGER,host TEXT,kind TEXT,source TEXT,
-    PRIMARY KEY(tick,t,ip,port,host,kind,source));
+    app TEXT NOT NULL, PRIMARY KEY(tick,app,t,ip,port,host,kind,source));
 CREATE TABLE transport_events(t INTEGER,tick INTEGER,host TEXT,port INTEGER,kind TEXT,source TEXT,
-    signal TEXT,pattern TEXT);
+    signal TEXT,pattern TEXT,app TEXT NOT NULL);
 """
 
 
@@ -101,13 +102,13 @@ def load(db):
     db.execute("INSERT INTO detail_ticks SELECT t FROM readings")
     for i, count in enumerate(SESSIONS):
         for k in range(count or 2):
-            db.execute("INSERT INTO connections VALUES(?,'Brave Browser','Internet',?,443)",
-                       (f"{i}-{k}", ADDRESSES[i]))
+            db.execute("INSERT INTO connections VALUES(?,?,'Internet',?,443)",
+                       (f"{i}-{k}", APP, ADDRESSES[i]))
 
     def response(i, tick, navigation=False):
         kind, source = ("navigation", "") if navigation else ("site", SITE)
-        db.execute("INSERT INTO browser_events VALUES(?,?,?,443,?,?,?)",
-                   (tick, tick, ADDRESSES[i], HOSTS[i], kind, source))
+        db.execute("INSERT INTO browser_events VALUES(?,?,?,443,?,?,?,?)",
+                   (tick, tick, ADDRESSES[i], HOSTS[i], kind, source, APP))
 
     for i, tick, j, rx, tx in timeline():
         response(i, tick, i == 1 and j == 0)
@@ -120,7 +121,7 @@ def load(db):
         for sid in ("6-0", "6-1"):
             db.execute("INSERT INTO socket_delta VALUES(?,?,120,25)", (tick, sid))
     db.execute("""INSERT INTO transport_events VALUES(?,?,?,443,'site',?,
-                  'HTTP_REDIRECT','redirect')""", (END - 14, END - 14, HOSTS[4], SITE))
+                  'HTTP_REDIRECT','redirect',?)""", (END - 14, END - 14, HOSTS[4], SITE, APP))
     db.commit()
     db.execute("PRAGMA query_only=ON")
 
@@ -134,7 +135,7 @@ def make_site():
         # Production excludes non-routable addresses. In this fixture only,
         # accept exactly these seven TEST-NET-3 values and reject everything else.
         with patch.object(popup_site, "_ip", lambda ip: ip if ip in ADDRESSES else ""):
-            result = popup_site.read_site(db, SITE, END)
+            result = popup_site.read_site(db, SITE, END, APP)
 
     assert result["host"] == SITE and result["enabled"] and result["checks"]
     assert result["first"] == START and result["last"] == result["sampled"] == END - 2

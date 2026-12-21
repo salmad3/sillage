@@ -16,8 +16,8 @@ import sys
 from xml.parsers.expat import ExpatError
 
 SCHEMA = "macscope.doctor/v1"
-APP_VERSION = "2.8.0"
-COMPANION_VERSION = "1.4.2"
+APP_VERSION = "2.9.0"
+COMPANION_VERSION = "1.5.0"
 HOST = "local.macscope.brave"
 EXT = "mcfgfbcobllidefogjblgbkkjbemmnen"
 FILES = (
@@ -35,6 +35,7 @@ DATA = SUPPORT / "MacScope"
 PREPARED = DATA / "BraveSource"
 BUNDLED = APP / "Resources/BraveSource"
 HELPER = APP / "Resources/brave_host"
+BROWSERS = APP / "Resources/browsers.py"
 READER = APP / "Resources/popup_site.py"
 REGISTRATION = SUPPORT / "Google/Chrome/NativeMessagingHosts" / (HOST + ".json")
 
@@ -50,7 +51,7 @@ LABELS = {
 }
 ACTIONS = {
     "install_app": "Check the Sillage installation in your account's Applications folder.",
-    "prepare_companion": "If you use Site Inspector, choose Set up again in Sillage and reload the companion in Brave.",
+    "prepare_companion": "If you use Site Inspector, choose Set up again in Sillage and reload the companion in each browser.",
     "review_companion": "Check the packaged companion and its permissions against a trusted build before reloading it.",
     "review_registration": "Review the existing native host registration before replacing it. Sillage may have moved.",
     "review_receiver": "Check the receiver type, owner and private permissions. Leave unexpected files untouched.",
@@ -247,7 +248,8 @@ def inspect(home):
 
     checks["files"] = _check(compare)
     complete_bundle = len(reference) == len(FILES)
-    checks["helper"] = _check(lambda: _metadata(home, HELPER) and bool(_read(home, READER)))
+    checks["helper"] = _check(lambda: _metadata(home, HELPER)
+                              and bool(_read(home, READER)) and bool(_read(home, BROWSERS)))
     checks["registration"] = _check(lambda: _registration(home))
     checks["receiver"] = _check(lambda: _metadata(home, DATA / "brave.sock", True))
 

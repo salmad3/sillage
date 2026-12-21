@@ -16,6 +16,8 @@ import transport
 CLOCK = 1800000000
 CERT = "ERR_CERT_DATE_INVALID"
 TLS = "ERR_SSL_PROTOCOL_ERROR"
+BRAVE = "Brave Browser"
+CHROME = "Google Chrome"
 
 
 def observation(seconds=0, signal=CERT, host="service.example", **kwargs):
@@ -59,8 +61,10 @@ class TransportTest(unittest.TestCase):
 
     def push(self, seconds, *rows):
         self.now = CLOCK + seconds
+        # Simulate the receiver adding its trusted app after wire validation.
+        attributed = [{"app": BRAVE, **r} if type(r) is dict else r for r in rows]
         with self.db:
-            return transport.observe(self, self.now, rows)
+            return transport.observe(self, self.now, attributed)
 
     def set_options(self, **settings):
         return transport.configure(self, {"settings": settings})["settings"]
@@ -154,6 +158,98 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(self.report()["counts"]["flagged"], 1)
         self.assertEqual(self.notes(), [])
 
+    def test_unknown_or_missing_browser_is_not_assumed_to_be_brave(self):
+        self.assertFalse(transport.valid(observation(app=CHROME), CLOCK))
+        self.assertEqual(transport.observe(self, CLOCK, [observation()]), 0)
+        for app in (None, "", "Other browser", "Google Chrome Helper", [], 1):
+            with self.subTest(app=app):
+                self.assertEqual(self.push(0, observation(app=app)), 0)
+                if app != "":
+                    with self.assertRaises(ValueError):
+                        self.report(browser=app)
+        self.assertEqual(self.report()["total"], 0)
+
+    def test_simultaneous_alerts_keep_distinct_browsers_and_cooldowns(self):
+        redirect = observation(signal="HTTP_REDIRECT")
+        chrome = dict(redirect, app=CHROME)
+        self.assertEqual(self.push(0, redirect, redirect, chrome, chrome), 2)
+        notes = {note["app"]: note for note in self.notes()}
+        self.assertEqual(set(notes), {BRAVE, CHROME})
+        self.assertEqual(self.report(browser="")["total"], 2)
+        self.assertEqual(self.report()["selectedBrowser"], "")
+        for app, note in notes.items():
+            page = self.report(browser=app, filter="flagged")
+            self.assertEqual(page["browsers"], list(browserlink.APPS))
+            self.assertEqual(page["selectedBrowser"], app)
+            self.assertEqual((page["total"], page["filteredTotal"]), (1, 1))
+            self.assertEqual(page["counts"]["redirect"], 1)
+            self.assertEqual(page["counts"]["flagged"], 1)
+            (row,) = page["rows"]
+            self.assertEqual((row["app"], row["note"]), (app, note["id"]))
+            self.assertEqual(transport.evidence(self, note, self.now)["rows"], [row])
+        self.push(
+            1,
+            observation(1, "ERR_CERT_REVOKED"),
+            observation(1, "HTTP_REDIRECT", app=CHROME),
+        )
+        self.push(2, observation(2, "ERR_CERT_REVOKED", app=CHROME))
+        self.assertEqual([r["app"] for r in self.notes()[2:]], [BRAVE, CHROME])
+        self.assertEqual(self.report(browser=BRAVE)["total"], 2)
+        self.assertEqual(self.report(browser=CHROME)["total"], 3)
+        self.db.execute(
+            "INSERT INTO notes(t,app,kind) VALUES(?,?,'cpu')", (self.now, CHROME)
+        )
+        transport.erase(self)
+        self.assertEqual(self.report()["total"], 0)
+        self.assertFalse(self.notes())
+        self.assertEqual(self.val("SELECT COUNT(*) FROM notes"), 1)
+
+    def test_repeat_cache_and_alert_evidence_are_browser_scoped(self):
+        self.push(0, observation(0, TLS))
+        self.push(1, observation(1, TLS), observation(1, TLS, app=CHROME))
+        self.push(2, observation(2, TLS), observation(2, TLS, app=CHROME))
+        (note,) = self.notes()
+        self.assertEqual(note["app"], BRAVE)
+        self.assertEqual(self.report(browser=CHROME)["counts"]["flagged"], 0)
+        proof = transport.evidence(self, note, self.now)
+        self.assertEqual(proof["total"], 3)
+        self.assertTrue(all(r["app"] == BRAVE for r in proof["rows"]))
+        other = dict(note, app=CHROME)
+        self.assertEqual(transport.evidence(self, other, self.now)["total"], 0)
+        context = transport.evidence(self, dict(other, kind="burst"), self.now)
+        self.assertEqual(context["total"], 2)
+        self.assertTrue(all(r["app"] == CHROME for r in context["rows"]))
+        self.db.execute("UPDATE notes SET app=? WHERE id=?", (CHROME, note["id"]))
+        self.assertIsNone(self.report(browser=BRAVE, filter="flagged")["rows"][0]["note"])
+
+    def test_certificate_clusters_require_the_same_browser(self):
+        self.push(0, observation(), observation(app=CHROME, host="second.example"))
+        self.push(1, observation(1, host="third.example"))
+        self.assertFalse(self.notes())
+        self.push(
+            2,
+            observation(2, host="fourth.example"),
+            observation(2, host="third.example", app=CHROME),
+        )
+        (note,) = self.notes()
+        self.assertEqual(note["app"], BRAVE)
+        proof = transport.evidence(self, note, self.now)
+        self.assertEqual((proof["pattern"], proof["total"]), ("cluster", 3))
+        self.assertTrue(all(r["app"] == BRAVE for r in proof["rows"]))
+
+    def test_http_response_cannot_follow_a_different_browsers_failure(self):
+        self.set_options(http=True)
+        self.push(0, observation(0, TLS))
+        self.push(1, observation(1, "HTTP_RESPONSE", app=CHROME))
+        self.assertFalse(self.notes())
+        self.push(2, observation(2, TLS, app=CHROME))
+        self.push(3, observation(3, "HTTP_RESPONSE", app=CHROME))
+        (note,) = self.notes()
+        self.assertEqual(note["app"], CHROME)
+        proof = transport.evidence(self, note, self.now)
+        self.assertEqual((proof["pattern"], proof["total"]), ("fallback", 2))
+        self.assertTrue(all(r["app"] == CHROME for r in proof["rows"]))
+
     def test_mixed_datagram_keeps_only_matching_fields_for_each_channel(self):
         companion = browserlink.Link(Path("unused"))
         ordinary = observation(ip="8.8.8.8")
@@ -165,15 +261,16 @@ class TransportTest(unittest.TestCase):
             observation(-2),
             observation(1),
         ]
-        normal = browserlink.unpack(
-            json.dumps(frame).encode("ascii"), CLOCK + 1, CLOCK, companion.signals
+        normal, signals = browserlink.decode_packet(
+            json.dumps(dict(app=CHROME, rows=frame)).encode("ascii"), CLOCK + 1, CLOCK
         )
+        companion.signals.extend(signals)
         self.assertEqual(
             normal,
-            [(CLOCK, "8.8.8.8", 443, "service.example", "site", "origin.example")],
+            [(CLOCK, "8.8.8.8", 443, "service.example", "site", "origin.example", CHROME)],
         )
-        self.assertEqual(companion.drain_signals(CLOCK), [observation()])
-        self.assertEqual(companion.drain_signals(CLOCK + 3), [observation(1)])
+        self.assertEqual(companion.drain_signals(CLOCK), [observation(app=CHROME)])
+        self.assertEqual(companion.drain_signals(CLOCK + 3), [observation(1, app=CHROME)])
         self.assertFalse(companion.signals)
 
     def test_invalid_options_and_corrupt_preferences_fail_closed(self):
@@ -306,7 +403,7 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(self.report(search="h9")["counts"]["tls"], 65)
         other = {"app": "Example", "kind": "spread", "t": self.now, "id": 7}
         self.assertIsNone(transport.evidence(self, other, self.now))
-        nearby = transport.evidence(self, dict(other, app=transport.APP), self.now)
+        nearby = transport.evidence(self, dict(other, app=BRAVE), self.now)
         self.assertEqual(nearby["window"], 60)
         self.assertEqual(nearby["total"], 66)
         self.assertTrue(nearby["truncated"])
@@ -343,7 +440,7 @@ class TransportTest(unittest.TestCase):
         self.db.execute("BEGIN")
         self.db.execute("INSERT INTO settings VALUES('other','{}')")
         with self.assertRaises(sqlite3.IntegrityError):
-            transport.observe(self, CLOCK, [observation(0, "HTTP_REDIRECT")])
+            transport.observe(self, CLOCK, [observation(0, "HTTP_REDIRECT", app=BRAVE)])
         self.assertTrue(self.db.in_transaction)
         self.assertEqual(self.val("SELECT COUNT(*) FROM transport_events"), 0)
         self.assertEqual(self.val("SELECT COUNT(*) FROM settings"), 1)

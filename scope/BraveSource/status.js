@@ -23,7 +23,7 @@ const modes = {
   unavailable: ['Link unavailable', 'Open Sillage and resume monitoring.'],
   worker_unavailable: [
     'Site Inspector unavailable',
-    'Reload Site Inspector on Brave’s Extensions page and reopen this panel.',
+    'Reload Site Inspector on your browser’s Extensions page and reopen this panel.',
   ],
 };
 const counts = ['responses', 'eligible', 'checks', 'sent', 'acks', 'delivered', 'pending', 'dropped'];
@@ -892,7 +892,7 @@ function explain() {
   detailText('h3', 'One hostname, across tabs');
   detailText(
     'p',
-    'The five-minute view includes requests the browser attributes to this exact hostname and direct visits to it. Other tabs on the same host can contribute. Frames and workers may report a different source.',
+    'The five-minute estimate covers this browser only. Direct visits and requests from other tabs or profiles on this hostname can contribute. Frames and workers may report a different source.',
   );
   detailText('h3', 'Seen in this tab');
   detailText(
@@ -992,7 +992,7 @@ function showState(code) {
       'Site data unavailable',
       'Open Sillage on this Mac and resume monitoring. Choose Link above to check the local helper.',
     ],
-  }[code] || ['Could not read site data', 'Reload Site Inspector on Brave’s Extensions page and try again.'];
+  }[code] || ['Could not read site data', 'Reload Site Inspector on your browser’s Extensions page and try again.'];
   el('stateTitle').textContent = copy[0];
   el('stateMessage').textContent = copy[1];
   el('retrySite').hidden = code === 'loading' || code === 'restricted';

@@ -18,7 +18,7 @@ if (process.argv.includes('--source')) {
     load('web/traffic.js') +
     '\n' +
     html.slice(end);
-  html = html.replace('</style>', () => load('web/traffic.css') + '</style>');
+  html = html.replace('</style>', () => load('web/transport.css') + load('web/traffic.css') + '</style>');
 }
 const exe = path.join(
   process.env.HOME,
@@ -45,6 +45,7 @@ const exe = path.join(
     await p.evaluate((f) => {
       const now = Date.parse('2026-12-20T19:21:20-05:00') / 1000;
       const link = { enabled: true, listening: true, last: now - 1 };
+      const browsers = ['Brave Browser', 'Google Chrome', 'Chromium', 'Microsoft Edge', 'Vivaldi'];
       window.observed = [];
       const data = (i, kind, name) => ({
         key: kind + ':' + name,
@@ -99,7 +100,8 @@ const exe = path.join(
       const count = (traffic) => ({ connections: 30, traffic, rx: traffic - 100, tx: 100 });
       const report = (q) => {
         window.observed.push(q);
-        const all = q.group === 'source' ? sources : destinations;
+        const groups = q.group === 'source' ? sources : destinations;
+        const all = q.browser ? groups.slice(q.browser === 'Google Chrome' ? 1 : 2) : groups;
         const rows = all
           .filter((r) => r.name.includes(q.search || ''))
           .sort(
@@ -119,6 +121,8 @@ const exe = path.join(
           : [];
         const total = all.reduce((v, row) => v + row.traffic, 0);
         return {
+          browsers,
+          browser: q.browser,
           link,
           live: true,
           group: q.group,
@@ -147,28 +151,52 @@ const exe = path.join(
           },
         };
       };
-      const base = {
-        settings: { enabled: true, cert: true, tls: true, redirect: true, http: false },
-        link,
-        live: true,
-        span: 604800,
-        now,
-        rows: [],
-        counts: {},
-        sources: [],
-        offset: 0,
-        total: 0,
-        filteredTotal: 0,
+      const checks = (q) => {
+        window.lastChecks = q;
+        const requests = browsers.slice(0, 2).map((app, i) => ({
+          app,
+          t: now - 1,
+          kind: 'site',
+          source: i ? 'video.example' : 'shop.example',
+          host: 'assets.example',
+          ip: '192.0.2.1',
+          port: 443,
+        }));
+        const matches = requests.filter((r) => !q.browser || r.app === q.browser);
+        const rows = matches.map((r) => ({
+          ...r,
+          signal: 'ERR_CERT_AUTHORITY_INVALID',
+          category: 'cert',
+          note: 31,
+          noteTime: now,
+        }));
+        return {
+          settings: { enabled: true, cert: true, tls: true, redirect: true, http: false },
+          limits: { repeat: [2, 20], hosts: [2, 20], window: [10, 300] },
+          link,
+          browsers,
+          selectedBrowser: q.browser,
+          live: true,
+          span: q.span,
+          now,
+          rows,
+          counts: { cert: rows.length },
+          sources: window.mixed ? requests : matches,
+          offset: 0,
+          total: rows.length,
+          filteredTotal: rows.length,
+        };
       };
       window.webkit = {
         messageHandlers: {
           bridge: {
             postMessage(q) {
+              if (q.action === 'eventDetail') window.incident = q;
               const data =
                 q.action === 'siteTraffic'
                   ? report(q)
                   : q.action === 'transportReport'
-                    ? base
+                    ? checks(q)
                     : q.action === 'icons'
                       ? {}
                       : q.action === 'rules'
@@ -176,7 +204,7 @@ const exe = path.join(
                         : f.snapshot;
               setTimeout(
                 () => window.receive({ id: q.id, ok: true, data: structuredClone(data) }),
-                q.search === 'stale' ? 250 : 6,
+                q.search === 'stale' || q.browser === 'Microsoft Edge' ? 250 : 6,
               );
             },
           },
@@ -197,7 +225,7 @@ const exe = path.join(
         await p.evaluate(() =>
           [
             ...document.querySelectorAll(
-              '#transportDialog,.trFrame,#trBody,.stView,.stTools,.stDates,#stList,.stGrid,#stDetail',
+              '#transportDialog,.trFrame,.trHead,.trCommands,.trTabs,#trBody,.stView,.stTools,.stDates,#stList,.stGrid,#stDetail',
             ),
           ]
             .filter((n) => n.scrollWidth > n.clientWidth + 1)
@@ -208,6 +236,21 @@ const exe = path.join(
     };
     await p.evaluate(() => openTransport('sources'));
     assert.equal(await p.evaluate(() => window.observed.length), 0);
+    assert.equal(await p.inputValue('#trApp'), '');
+    assert.equal(await p.locator('#trRows button').count(), 2);
+    assert.match(await p.innerText('#trRows'), /Brave.*Chrome/s);
+    await click('Row', 1);
+    assert.match(await p.innerText('#trInspector'), /Google Chrome/);
+    await click('Host');
+    await p.waitForSelector('#trInspector');
+    assert.equal(await p.inputValue('#trApp'), 'Google Chrome');
+    assert.equal(await p.inputValue('#trSearch'), 'assets.example');
+    assert.equal(await p.evaluate(() => window.lastChecks.browser), 'Google Chrome');
+    assert.match(await p.innerText('#trInspector'), /Google Chrome/);
+    await click('Incident');
+    assert.equal(await p.evaluate(() => window.incident.app), 'Google Chrome');
+    await p.keyboard.press('Escape');
+    await p.evaluate(() => openTransport('sources'));
     await click('Tab', 'traffic');
     await ready();
     assert.equal((await latest()).sort, 'traffic');
@@ -280,6 +323,30 @@ const exe = path.join(
     assert.equal(q.start, Date.parse('2026-12-20T19:10:31-05:00') / 1000);
     assert.equal(q.end - q.start, 441);
     assert.equal(q.span, undefined);
+    // Browser changes keep the date interval, retiring previous row and peer selections.
+    await click('SitePage', 'next');
+    await ready();
+    await click('SitePeers', 'next');
+    await ready();
+    await p.selectOption('#trApp', 'Microsoft Edge');
+    assert.equal(await p.locator('#stDetail').count(), 0);
+    await p.selectOption('#trApp', 'Google Chrome');
+    await ready();
+    await p.waitForTimeout(300);
+    const filtered = await latest();
+    assert.equal(filtered.browser, 'Google Chrome');
+    assert.equal(filtered.start, q.start);
+    assert.equal(filtered.end, q.end);
+    assert.equal(filtered.offset, 0);
+    assert.equal(filtered.select, undefined);
+    assert.equal(filtered.detailOffset, undefined);
+    assert.match(await p.innerText('#stDetail'), /assets\.example/);
+    await click('SitePeer', 0);
+    await ready();
+    assert.equal((await latest()).browser, 'Google Chrome');
+    await click('SiteBack');
+    await ready();
+    assert.equal((await latest()).browser, 'Google Chrome');
     for (const width of [1180, 1090, 1030, 880, 760]) {
       await p.setViewportSize({ width, height: 600 });
       await ready();
@@ -287,6 +354,23 @@ const exe = path.join(
     await click('SiteChecks');
     await p.waitForSelector('#trSearch');
     assert.match(await p.inputValue('#trSearch'), /example/);
+    assert.equal(await p.evaluate(() => window.lastChecks.browser), 'Google Chrome');
+    await click('Tab', 'controls');
+    assert(await p.isDisabled('#trApp'));
+    assert.equal(await p.inputValue('#trApp'), '');
+    await click('Tab', 'sources');
+    assert(await p.isEnabled('#trApp'));
+    assert.equal(await p.inputValue('#trApp'), 'Google Chrome');
+    assert.equal(await p.locator('#trRows button').count(), 1);
+    assert.match(await p.innerText('#trInspector'), /video\.example/);
+    await p.evaluate(() => (window.mixed = true));
+    await p.selectOption('#trApp', 'Brave Browser');
+    await p.waitForSelector('#trBody [role=alert]');
+    assert.equal(await p.locator('#trRows').count(), 0);
+    await p.evaluate(() => (window.mixed = false));
+    await p.selectOption('#trApp', '');
+    await p.waitForSelector('#trRows');
+    assert.equal(await p.locator('#trRows button').count(), 2);
     await click('Tab', 'traffic');
     await ready();
     await p.fill('#stSearch', 'stale');
@@ -300,7 +384,7 @@ const exe = path.join(
     await ready();
     assert.deepEqual(errors, []);
     console.log(
-      'Site traffic passed. Verified isolated loading, sorting, filters, keyboard, pivots, pagination, exact local dates, stale results and narrow layouts.',
+      'Site traffic passed. Verified browser selection, alert identity, sorting, filters, keyboard, pivots, pagination, exact local dates, stale results and narrow layouts.',
     );
   } finally {
     await browser.close();

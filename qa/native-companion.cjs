@@ -17,6 +17,7 @@ const chrome = path.join(
 const id = 'mcfgfbcobllidefogjblgbkkjbemmnen';
 const origin = 'chrome-extension://' + id + '/';
 const scope = path.resolve(__dirname, '../scope');
+const browser = 'Google Chrome for Testing';
 
 async function smoke() {
   assert.equal(process.platform, 'darwin');
@@ -38,9 +39,10 @@ async function smoke() {
     fs.cpSync(path.join(scope, 'BraveSource'), ext, { recursive: true });
     fs.copyFileSync(path.join(scope, 'brave_host'), host);
     fs.chmodSync(host, 0o700);
-    const reader = path.join(app, 'popup_site.py');
-    fs.copyFileSync(path.join(scope, 'popup_site.py'), reader);
-    fs.chmodSync(reader, 0o600);
+    for (const name of ['popup_site.py', 'browsers.py']) {
+      fs.copyFileSync(path.join(scope, name), path.join(app, name));
+      fs.chmodSync(path.join(app, name), 0o600);
+    }
     fs.writeFileSync(
       policy,
       [
@@ -87,20 +89,28 @@ CREATE TABLE prefs(key,val);
 INSERT INTO prefs VALUES('brave',1);
 CREATE TABLE settings(key,value);
 CREATE TABLE readings(t);
-CREATE TABLE browser_events(tick,t,ip,port,host,kind,source);
+CREATE TABLE browser_events(tick,t,ip,port,host,kind,source,app);
 CREATE TABLE detail_ticks(t);
 CREATE TABLE connections(id,app,scope,remote,rport);
-INSERT INTO connections VALUES('abc','Brave Browser','Internet','8.8.8.8',443);
 CREATE TABLE socket_delta(t,session,rx,tx);
-CREATE TABLE transport_events(t,tick,host,port,kind,source,signal,pattern);
+CREATE TABLE transport_events(t,tick,host,port,kind,source,signal,pattern,app);
 """)
 db.execute("INSERT INTO readings VALUES(?)", (now,))
 db.execute("INSERT INTO detail_ticks VALUES(?)", (now,))
-db.execute("INSERT INTO socket_delta VALUES(?,'abc',125,20)", (now,))
-db.execute("""INSERT INTO browser_events
-    VALUES(?,?,'8.8.8.8',443,'assets.example','site','store.example')""", (now,now))
-db.execute("""INSERT INTO transport_events VALUES(?,?,'blocked.example',443,
-   'site','store.example','ERR_CERT_AUTHORITY_INVALID','repeat')""", (now,now))
+# Both browsers have the same active site, poll, public IP and port.
+# Brave must neither add bytes and warnings nor make Chrome's socket ambiguous.
+for sid, app, rx, tx, host, blocked, signal, pattern in (
+    ('chrome', ${JSON.stringify(browser)}, 125, 20,
+     'assets.example', 'blocked.example', 'ERR_CERT_AUTHORITY_INVALID', 'repeat'),
+    ('brave', 'Brave Browser', 75000, 5000,
+     'brave-only.example', 'revoked.example', 'ERR_CERT_REVOKED', 'revoked'),
+):
+    db.execute("INSERT INTO connections VALUES(?,?,'Internet','8.8.8.8',443)", (sid,app))
+    db.execute("INSERT INTO socket_delta VALUES(?,?,?,?)", (now,sid,rx,tx))
+    db.execute("""INSERT INTO browser_events
+        VALUES(?,?,'8.8.8.8',443,?,'site','store.example',?)""", (now,now,host,app))
+    db.execute("""INSERT INTO transport_events
+        VALUES(?,?,?,443,'site','store.example',?,?,?)""", (now,now,blocked,signal,pattern,app))
 db.commit()
 db.close()
 os.chmod('history.sqlite', 0o600)
@@ -171,7 +181,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
       registered: true,
       redirects: true,
       errors: true,
-      version: '1.4.2',
+      version: '1.5.0',
       permissions: ['nativeMessaging', 'webRequest'],
       hosts: ['http://*/*', 'https://*/*'],
       native: true,
@@ -245,7 +255,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
     });
     assert.equal(wire, '');
     assert.equal((await request('health')).delivered, 0);
-    console.log('Verified real action popup, active synthetic tab and isolated one-shot native site lookup.');
+    console.log('Verified the real Chrome popup excludes Brave traffic and flags on the same endpoint.');
     // A short-lived request can finish between socket polls. Deliver one
     // such event for the active tab. The receiver only prints the datagram,
     // leaving the fixture DB unchanged so no native match is possible.
@@ -268,9 +278,12 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
     });
     for (let i = 0; i < 50 && (!wire.endsWith('\n') || (await request('health')).pending); i++)
       await new Promise((r) => setTimeout(r, 100));
-    assert.deepEqual(JSON.parse(wire), [
-      { t: at, ip: '9.9.9.9', port: 443, host: 'transient.example', kind: 'site', source: 'store.example' },
-    ]);
+    assert.deepEqual(JSON.parse(wire), {
+      app: browser,
+      rows: [
+        { t: at, ip: '9.9.9.9', port: 443, host: 'transient.example', kind: 'site', source: 'store.example' },
+      ],
+    });
     wire = '';
     assert.equal((await request('health')).delivered, 1);
     const transient = await page.evaluate(async () => {
@@ -283,6 +296,9 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
         host: site?.host,
         total: site?.total,
         bytes: site?.rx + site?.tx,
+        siteConnections: site?.connections,
+        sharedConnections: site?.sharedConnections,
+        signals: site?.rows.flatMap((r) => r.events.map((e) => e.signal)),
         browserOnly: row?.browserOnly,
         observations: row?.observations,
         matches: row?.matches,
@@ -298,6 +314,9 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
       host: 'store.example',
       total: 3,
       bytes: 145,
+      siteConnections: 1,
+      sharedConnections: 0,
+      signals: ['ERR_CERT_AUTHORITY_INVALID'],
       browserOnly: true,
       observations: 1,
       matches: 0,
@@ -371,13 +390,16 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
     assert.ok(wire, 'No local datagram received');
     const base = { t: when, port: 443, host: 'cdn.example', source: 'page.example', kind: 'site' };
     const clear = { ...base, host: 'content.example', port: 8080 };
-    assert.deepEqual(JSON.parse(wire), [
-      { ...base, ip: '1.1.1.1' },
-      { ...clear, ip: '1.1.1.1' },
-      { ...clear, signal: 'HTTP_RESPONSE' },
-      { ...base, signal: 'HTTP_REDIRECT' },
-      { ...base, signal: 'ERR_CERT_DATE_INVALID' },
-    ]);
+    assert.deepEqual(JSON.parse(wire), {
+      app: browser,
+      rows: [
+        { ...base, ip: '1.1.1.1' },
+        { ...clear, ip: '1.1.1.1' },
+        { ...clear, signal: 'HTTP_RESPONSE' },
+        { ...base, signal: 'HTTP_REDIRECT' },
+        { ...base, signal: 'ERR_CERT_DATE_INVALID' },
+      ],
+    });
     for (let i = 0; i < 20 && (await request('health')).pending; i++)
       await new Promise((r) => setTimeout(r, 50));
     const observed = await request('health');

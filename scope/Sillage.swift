@@ -569,10 +569,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             }
             let enabling = value.boolValue
             let alert = NSAlert()
-            alert.messageText = enabling ? "Set up request sources for Brave?" : "Turn off request sources and erase saved matches?"
+            alert.messageText = enabling ? "Set up Site Inspector?" : "Turn off request sources and erase saved matches?"
             alert.informativeText = enabling
-                ? "Sillage will register a local helper for your account and prepare a browser extension. You must load it in Brave and allow site access. While monitoring, Sillage saves matched request metadata and selected connection warnings for up to your history limit. These can include sensitive hostnames, initiators or extension IDs, IPs, ports, times and HTTPS errors. The companion excludes private windows. Ordinary socket monitoring still covers Brave as a whole. No paths, query strings, page content or cookies are saved."
-                : "This removes the local registration and saved browser matches, connection checks and their alerts. Other alert history stays intact. Remove the companion separately in Brave’s Extensions page."
+                ? "Sillage will register a local helper for supported browsers on this account. Choose where to load the extension and grant site access in each browser. While monitoring, Sillage saves matched request metadata and selected connection warnings for up to your history limit. These can include sensitive hostnames, initiators or extension IDs, IPs, ports, times and HTTPS errors. The companion excludes private windows. Ordinary socket monitoring still covers each browser as a whole. No paths, query strings, page content or cookies are saved."
+                : "This removes the local registrations and saved browser matches, connection checks and their alerts. Other alert history stays intact. Remove Site Inspector separately from each browser’s Extensions page."
             alert.addButton(withTitle: enabling ? "Prepare companion" : "Turn off and erase")
             alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
             selectingFile = true

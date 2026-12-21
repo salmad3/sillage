@@ -1,4 +1,4 @@
-"""Optional, local Brave correlation. No listener exists until the user opts in."""
+"""Optional, local browser correlation. No listener exists until the user opts in."""
 
 from collections import deque
 import ipaddress
@@ -13,8 +13,10 @@ import tempfile
 import threading
 import time
 
+from browsers import APPS, DIRECTORIES
+
 ROOT = Path(__file__).resolve().parent
-APP = "Brave Browser"
+LEGACY_APP = "Brave Browser"
 HOST = "local.macscope.brave"
 EXT = "mcfgfbcobllidefogjblgbkkjbemmnen"
 DESCRIPTION = "Sillage · Site Inspector"
@@ -33,10 +35,35 @@ FILES = (
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS browser_events(
     tick INTEGER, t INTEGER, ip TEXT, port INTEGER, host TEXT, kind TEXT, source TEXT,
-    PRIMARY KEY(tick,t,ip,port,host,kind,source)
+    app TEXT NOT NULL, PRIMARY KEY(tick,app,t,ip,port,host,kind,source)
 ) WITHOUT ROWID;
 """
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def initialize_schema(db):
+    """Upgrade both Brave-only tables atomically, including linked alert IDs."""
+    import transport
+
+    legacy = []
+    for table in ("browser_events", "transport_events"):
+        columns = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+        if columns and "app" not in columns:
+            legacy.append(table)
+    before = "".join(f"ALTER TABLE {t} RENAME TO {t}_legacy;" for t in legacy)
+    if "transport_events" in legacy:
+        before += "DROP INDEX IF EXISTS transport_host; DROP INDEX IF EXISTS transport_note;"
+    try:
+        db.executescript("BEGIN IMMEDIATE;" + before + SCHEMA + transport.SCHEMA)
+        for table in legacy:
+            # The original schema only accepted Brave. Preserve the original
+            # columns in order, including transport note references.
+            db.execute(f"INSERT INTO {table} SELECT *, ? FROM {table}_legacy", (LEGACY_APP,))
+            db.execute(f"DROP TABLE {table}_legacy")
+        db.commit()
+    except sqlite3.Error:
+        db.rollback()
+        raise
 
 
 def canonical(ip):
@@ -74,22 +101,28 @@ def valid_host(value):
     )
 
 
-def unpack(data, now, since, signals=None):
+def decode_packet(data, now, since):
+    # Legacy untagged batches cannot safely be assigned to any browser.
     if not data or len(data) > 2048:
-        return []
+        return [], []
     try:
-        batch = json.loads(data.decode("ascii"))
+        packet = json.loads(data.decode("ascii"))
     except (ValueError, RecursionError):
-        return []
+        return [], []
+    if (type(packet) is not dict or set(packet) != {"app", "rows"}
+            or packet["app"] not in APPS):
+        return [], []
+    app, batch = packet["app"], packet["rows"]
     if type(batch) is not list or len(batch) > 64:
-        return []
+        return [], []
+    signals = []
     valid = []
     for row in batch:
-        if signals is not None and isinstance(row, dict) and "signal" in row:
+        if isinstance(row, dict) and "signal" in row:
             import transport
 
             if transport.valid(row, now, since):
-                signals.append(row)
+                signals.append(dict(row, app=app))
             continue
         if type(row) is not dict or set(row) != {
             "ip",
@@ -119,15 +152,15 @@ def unpack(data, now, since, signals=None):
             or (kind == "extension" and re.fullmatch("[a-p]{32}", src) and src != EXT)
             or (kind in ("navigation", "unknown") and not src)
         ):
-            valid.append((t, ip, port, host, kind, src))
-    return valid
+            valid.append((t, ip, port, host, kind, src, app))
+    return valid, signals
 
 
 def _replace(path, data):
     if path.is_symlink() or (
         path.exists() and (not path.is_file() or path.stat().st_uid != os.getuid())
     ):
-        raise ValueError("Unexpected file in the Brave setup folder.")
+        raise ValueError("Unexpected file in the Site Inspector setup folder.")
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
         f.write(data)
     try:
@@ -141,13 +174,13 @@ class Link:
         self.base = Path(base)
         self.folder = self.base / "BraveSource"
         self.path = self.base / "brave.sock"
-        support = support or Path.home() / "Library/Application Support"
-        # BraveMainDelegate::PreSandboxStartup overrides DIR_USER_NATIVE_MESSAGING
-        # on macOS to the per-user Chrome folder. Only our exact extension ID
-        # is an allowed native messaging origin.
-        self.registration = (
-            support / "Google/Chrome/NativeMessagingHosts" / (HOST + ".json")
+        self.support = support or Path.home() / "Library/Application Support"
+        self.registrations = tuple(
+            self.support / folder / "NativeMessagingHosts" / (HOST + ".json")
+            for folder in DIRECTORIES
         )
+        # Chrome and Brave share the original macOS registration.
+        self.registration = self.support / "Google/Chrome/NativeMessagingHosts" / (HOST + ".json")
         self.enabled = False
         self.sock = None
         self.thread = None
@@ -167,11 +200,27 @@ class Link:
             allowed_origins=["chrome-extension://" + EXT + "/"],
         )
 
-    def registered(self, moved=False):
-        f = self.registration
+    def safe_directory(self, directory):
+        # Never follow a redirected profile root or host directory, including
+        # when looking for registrations to remove after an app update.
+        folder = self.support
+        for part in directory.relative_to(self.support).parts:
+            folder = folder / part
+            try:
+                meta = folder.lstat()
+            except FileNotFoundError:
+                break
+            if (not stat.S_ISDIR(meta.st_mode) or meta.st_uid != os.getuid()
+                    or meta.st_mode & 0o022):
+                return False
+        return True
+
+    def registered(self, moved=False, file=None):
+        f = file or self.registration
         try:
             if (
-                f.is_symlink()
+                not self.safe_directory(f.parent)
+                or f.is_symlink()
                 or not f.is_file()
                 or f.stat().st_uid != os.getuid()
                 or f.stat().st_size >= 4096
@@ -205,28 +254,31 @@ class Link:
     def install(self):
         host = ROOT / "brave_host"
         if not host.is_file() or not os.access(host, os.X_OK):
-            raise ValueError("The Brave helper is missing. Reinstall Sillage.")
-        file = self.registration
-        if file.exists() and not self.registered(moved=True):
-            raise ValueError(
-                "A different Brave host registration already exists. No changes made."
-            )
-        file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            raise ValueError("The Site Inspector helper is missing. Reinstall Sillage.")
+        # Register in existing browser roots only. The shared Chrome path is
+        # required even on a Brave-only Mac. Preflight before writing anything.
+        files = []
+        for file in self.registrations:
+            if file != self.registration and not file.parent.parent.is_dir():
+                continue
+            if not self.safe_directory(file.parent):
+                raise ValueError("Cannot safely prepare the native host folder.")
+            if (file.is_symlink() or file.exists()) and not self.registered(True, file):
+                raise ValueError("A different native host registration already exists. No changes made.")
+            files.append(file)
         self.folder.mkdir(mode=0o700, exist_ok=True)
-        if (
-            self.folder.is_symlink()
-            or file.parent.is_symlink()
-            or self.folder.stat().st_uid != os.getuid()
-            or file.parent.stat().st_uid != os.getuid()
-        ):
-            raise ValueError("Cannot safely prepare the Brave folder.")
+        if self.folder.is_symlink() or self.folder.stat().st_uid != os.getuid():
+            raise ValueError("Cannot safely prepare the Site Inspector folder.")
         for name in FILES:
             _replace(self.folder / name, (ROOT / "BraveSource" / name).read_bytes())
-        _replace(file, json.dumps(self.manifest(), indent=2).encode())
+        manifest = json.dumps(self.manifest(), indent=2).encode()
+        for file in files:
+            file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _replace(file, manifest)
 
     def configure(self, engine, value):
         if type(value) is not bool:
-            raise ValueError("Choose whether to enable the Brave companion.")
+            raise ValueError("Choose whether to enable Site Inspector.")
         if value:
             self.install()
         else:
@@ -244,13 +296,13 @@ class Link:
         self.error = ""
         if value and engine.live:
             self.start()
-        if not value and self.registered(moved=True):
-            try:
-                self.registration.unlink()
-            except OSError:
-                self.error = (
-                    "Receiver off. Could not remove the Brave host registration."
-                )
+        if not value:
+            for file in self.registrations:
+                if self.registered(moved=True, file=file):
+                    try:
+                        file.unlink()
+                    except OSError:
+                        self.error = "Receiver off. Could not remove a native host registration."
         return self.status()
 
     def status(self):
@@ -264,8 +316,8 @@ class Link:
     def start(self):
         if not self.enabled or self.sock is not None:
             return
-        if not self.registered():
-            self.error = "Use Set up again to restore the local Brave link."
+        if not any(self.registered(file=f) for f in self.registrations):
+            self.error = "Use Set up again to restore the Site Inspector link."
             return
         s = None
         try:
@@ -290,7 +342,7 @@ class Link:
             if s:
                 s.close()
             self.sock = None
-            self.error = "Brave receiver unavailable. Other monitoring continues."
+            self.error = "Site Inspector receiver unavailable. Other monitoring continues."
 
     def _read(self, sock, since):
         while self.sock is sock:
@@ -301,10 +353,9 @@ class Link:
             except OSError:
                 if self.sock is sock:
                     self.sock = None
-                    self.error = "Brave receiver interrupted. Use Set up again."
+                    self.error = "Site Inspector receiver interrupted. Use Set up again."
                 return
-            signals = []
-            rows = unpack(packet, int(time.time()), since, signals)
+            rows, signals = decode_packet(packet, int(time.time()), since)
             if signals and self.sock is sock:
                 self.signals.extend(signals)
                 self.last = max(self.last, max(r["t"] for r in signals))
@@ -349,9 +400,9 @@ class Link:
             self.pending.clear()
             return
         pairs = {
-            (canonical(f["remote"]), f["rport"])
+            (f["app"], canonical(f["remote"]), f["rport"])
             for f in flows
-            if f["app"] == APP and f["scope"] == "Internet" and (f["drx"] or f["dtx"])
+            if f["app"] in APPS and f["scope"] == "Internet" and (f["drx"] or f["dtx"])
         }
         self.recent.append((tick, max(1, min(3, round(elapsed))), pairs))
         records = set()
@@ -365,7 +416,7 @@ class Link:
                     self.pending.append(row)
                 continue
             for poll, duration, endpoints in self.recent:
-                if poll - duration <= t <= poll and (ip, port) in endpoints:
+                if poll - duration <= t <= poll and (row[-1], ip, port) in endpoints:
                     records.add((poll,) + row)
                     break
             else:
@@ -373,7 +424,7 @@ class Link:
                     self.pending.append(row)
         if records:
             db.executemany(
-                "INSERT OR IGNORE INTO browser_events VALUES(?,?,?,?,?,?,?)", records
+                "INSERT OR IGNORE INTO browser_events VALUES(?,?,?,?,?,?,?,?)", records
             )
 
     @staticmethod
@@ -386,7 +437,7 @@ class Link:
             )
 
     def matches(self, engine, note, peers, now=None):
-        if note["app"] != APP:
+        if note["app"] not in APPS:
             return None
         out = dict(self.status(), matches=[], truncated=False)
         # Failed handshakes often have no socket we can identify. The only
@@ -407,9 +458,9 @@ class Link:
             """SELECT ip,port,host,kind,source,min(b.t) AS first,max(b.t) AS last,
             count(*) AS observations,max(tick)=? AS atEvent FROM browser_events b
             JOIN detail_ticks d ON d.t=b.tick
-            WHERE tick>? AND tick<=? AND b.t>? AND b.t<=?
+            WHERE b.app=? AND tick>? AND tick<=? AND b.t>? AND b.t<=?
             GROUP BY ip,port,host,kind,source ORDER BY atEvent DESC,last DESC,ip,host LIMIT 401""",
-            (end, max(end - 60, floor - 1), end, max(end - 60, floor - 1), end),
+            (end, note["app"], max(end - 60, floor - 1), end, max(end - 60, floor - 1), end),
         )
         for index, r in enumerate(rows):
             if index == 400:

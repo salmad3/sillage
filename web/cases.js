@@ -268,7 +268,7 @@ function caseBrief(d) {
     <div class="cfRule"><time>${ts(n.t)}</time><span><strong>${esc(n.title)}</strong> · ${esc(n.body)}</span></div>
     ${n.kind === 'transport' ? '' : caseCompare(d)}
     <div class="cfFacts">${transportEvidence(d)}${caseLead(d)}${attribution}${proc}${nearby}</div>
-    ${n.kind === 'transport' ? `<details class="trContext"><summary>All browser traffic around this alert</summary><small class="cfSmall">Includes other sites and background activity. These byte counts cannot be assigned to the observed requests.</small>${caseCompare(d)}</details>` : ''}
+    ${n.kind === 'transport' ? `<details class="trContext"><summary>${esc(n.app)} traffic around this alert</summary><small class="cfSmall">Includes other sites and background activity. These byte counts cannot be assigned to the observed requests.</small>${caseCompare(d)}</details>` : ''}
     ${d.truncated ? '<small class="cfSmall">Each list shows up to 150 records. Totals cover all matching samples.</small>' : ''}`;
 }
 function caseNetworks(c) {
@@ -356,15 +356,15 @@ function caseSources(d) {
         return `<div class="cfOrigin"><time>${ts(r.t)}${trigger ? '<small>At flag</small>' : ''}</time><div><b>${esc(trSource(r))}</b><small>${esc(origin)}</small></div>${icon('arrow-right')}<div><b>${esc(addr(r.host, r.port))}</b><small>${esc(trLabel(r))} · ${esc(r.signal)}</small></div></div>`;
       })
       .join('');
-    return `<div class="cfCaption"><h3>Sources for this connection alert</h3>${trAction('Open', 'Browser activity')}</div>
+    return `<div class="cfCaption"><h3>Sources for this connection alert</h3>${trActivity(d.note.app)}</div>
       <p>Only reports linked to this alert appear here. A reported site may be a frame or a background worker. Page navigation can have no known initiator.</p>${heading}${list}
       ${d.transport.truncated ? '<small class="cfSmall">Only part of the interval is available.</small>' : ''}
-      ${rows.some((r) => r.kind === 'extension') ? '<small class="cfSmall">Match a reported ID with its entry in brave://extensions. Brave limits visibility of extension requests.</small>' : ''}`;
+      ${rows.some((r) => r.kind === 'extension') ? '<small class="cfSmall">Look up this ID on the browser’s Extensions page with Developer mode on.</small>' : ''}`;
   }
   const b = d.browser,
     rows = b.matches;
   const hint = rows.length
-    ? 'Sillage matched responses to browser traffic by server IP, port and sample time. A frame or worker can make its own requests. Several requests can share the same socket.'
+    ? 'Sillage matched responses to sockets in this browser by server IP, port and sample time. A frame or worker can make its own requests. Several requests can share the same socket.'
     : 'There is no matched request for this event. An IP or network name alone cannot identify the initiating site or extension.';
   const list = [...rows]
     .sort((a, b) => +b.appeared - +a.appeared)
@@ -376,7 +376,7 @@ function caseSources(d) {
   return `<div class="cfCaption"><h3>${rows.length ? 'Request matches' : 'Source unknown'}</h3>${caseButton('caseSetup', b.enabled ? 'Manage link' : 'Set up Site Inspector')}</div>
     <p>${hint}</p>${list ? heading : ''}${list}${b.truncated ? '<small class="cfSmall">Only recent matches are shown.</small>' : ''}
     <div class="cfNote"><h3>What the browser can report</h3>
-    <p>Only future requests observed by the optional companion can be matched. Browser permissions, caching and private windows limit visibility. Brave usually hides other extensions’ requests. To identify a reported extension ID, open brave://extensions in Developer mode.</p>
+    <p>Site Inspector can match requests it sees while monitoring runs. Permissions, caching and private windows limit visibility. Browsers can also hide extension requests. Look up a reported ID on the browser’s Extensions page with Developer mode on.</p>
     <p>These matches are leads. They cannot assign a precise byte count to a page or establish which tab triggered a rule. Sillage never reads past browsing history.</p></div>`;
 }
 function caseSignature(id) {
@@ -427,16 +427,31 @@ function braveStateLabel(status) {
         : 'Off')
   );
 }
+const extensionPages = {
+  'Chrome / Chromium': 'chrome://extensions',
+  Brave: 'brave://extensions',
+  Edge: 'edge://extensions',
+  Vivaldi: 'vivaldi://extensions',
+};
 function braveSettings() {
   const status = S.brave || {};
   const state = braveStateLabel(status);
+  const pages = Object.entries(extensionPages)
+    .map(([name, url]) => `<option value="${url}">${name} · ${url}</option>`)
+    .join('');
   return `<div id="braveSetup"><div class="preference"><div><h3>Request sources · <span id="braveStatus">${esc(state)}</span></h3>
- <p>Site Inspector for Brave matches public responses to active sockets. It can also record connection warnings before an IP address is available. This can save sensitive hostnames, initiator sites or extension IDs, IPs, ports and times. No page contents, URL paths, query strings or cookies. Up to ${S.retention === 3600 ? '1 hour' : S.retention === 86400 ? '1 day' : '7 days'} locally.</p>
+ <p>Site Inspector matches public responses to sockets in the same browser. It also records connection warnings. Sillage keeps browser names, hosts, initiators or extension IDs, IPs, ports and times locally for up to ${S.retention === 3600 ? '1 hour' : S.retention === 86400 ? '1 day' : '7 days'}. It excludes page contents, URL paths, queries and cookies.</p>
+ <p>Open each browser you plan to use before setup. Sillage supports Chrome, Brave, Chromium, Edge and Vivaldi.</p>
  </div>${btn('caseToggle', status.enabled ? 'Turn off…' : 'Set up…', '', '', status.enabled ? 'off' : 'on')}</div>
  ${
    status.enabled
-     ? `<div class="cfSetup"><details ${status.last ? '' : 'open'}><summary>Connect or reload Site Inspector in Brave</summary><ol><li>Open <b>brave://extensions</b> and turn on Developer mode. ${caseButton('caseBraveURL', 'Copy address')}</li><li>Choose <b>Load unpacked</b>. Select the <b>BraveSource</b> folder shown in Finder. ${caseButton('caseBraveFolder', 'Show folder')}</li><li>Allow access for the sites you want to monitor. Browse with monitoring running, then refresh an alert. Reconnection can take 30 seconds. For an update choose Reload on the Sillage extension. Its toolbar button shows link status.</li></ol></details>
- <small>Runs on regular HTTP and HTTPS requests only. Remove the extension in Brave to revoke access. Turning off this link deletes saved browser matches. ${caseButton('caseToggle', 'Set up again', 'on')}</small></div>`
+     ? `<div class="cfSetup"><details ${status.last ? '' : 'open'}><summary>Connect Site Inspector in each browser</summary>
+ <ol><li>Open the Extensions page and turn on <b>Developer mode</b>.
+ <div class="cfExtensionPage"><select id="extensionPage" aria-label="Extensions page by browser">${pages}</select>${caseButton('caseBraveURL', 'Copy address')}</div></li>
+ <li>Choose <b>Load unpacked</b> and select the same folder in each browser. ${caseButton('caseBraveFolder', 'Show folder')}</li>
+ <li>Allow access to the sites you want to monitor. With monitoring on, open a public site and check <b>Link</b> in the extension. It can take 30 seconds to connect.</li></ol>
+ <p>After an update or a new browser installation, choose <b>Set up again</b>. Reload Site Inspector in each browser where it’s already installed.</p></details>
+ <small>Site Inspector skips private windows. Remove it in one browser to revoke its access. Turning off this link deletes saved matches, checks and related alerts for every browser. ${caseButton('caseToggle', 'Set up again', 'on')}</small></div>`
      : ''
  }</div>`;
 }
@@ -444,8 +459,8 @@ async function caseAction(a, v, b) {
   const c = caseState;
   switch (a) {
     case 'caseBraveURL':
-      await request('copy', { text: 'brave://extensions' });
-      toast('Brave setup address copied');
+      await request('copy', { text: el('extensionPage').value });
+      toast('Extensions address copied');
       return;
     case 'caseBraveFolder':
       if (!(await request('showBrave'))) toast('Missing companion. Use Set up again.');
@@ -461,7 +476,7 @@ async function caseAction(a, v, b) {
           if (state.enabled && !state.error) await request('showBrave');
           toast(
             state.error ||
-              (state.enabled ? 'Load the highlighted folder in Brave.' : 'Link off. Saved matches erased.'),
+              (state.enabled ? 'Load the folder in each browser.' : 'Link off. Saved matches erased.'),
           );
         }
       } finally {

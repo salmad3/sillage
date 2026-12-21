@@ -100,6 +100,7 @@ const exe = process.env.MACSCOPE_CHROMIUM || (fs.existsSync(fallback) ? fallback
                 data = { signature: 'valid', developer: 'Sample signer', identifier: 'example.synthetic' };
               if (m.action === 'braveLink') data = { enabled: m.enabled, listening: m.enabled, last: 0 };
               if (m.action === 'showBrave') data = true;
+              if (m.action === 'copy') window.copied = m.text;
               setTimeout(
                 () => window.receive({ id: m.id, ok: true, data: structuredClone(data) }),
                 m.action === 'eventDetail' && data?.note?.kind === 'ram' ? 200 : 10,
@@ -161,12 +162,28 @@ const exe = process.env.MACSCOPE_CHROMIUM || (fs.existsSync(fallback) ? fallback
     await click('caseSetup');
     await click('caseToggle', 'on');
     await p.waitForSelector('.cfSetup');
-    await check();
+    assert.match(await p.innerText('.cfSetup'), /same folder in each browser/);
+    const addresses = [
+      'chrome://extensions',
+      'brave://extensions',
+      'edge://extensions',
+      'vivaldi://extensions',
+    ];
+    assert.deepEqual(
+      await p.locator('#extensionPage option').evaluateAll((options) => options.map((o) => o.value)),
+      addresses,
+    );
+    for (const address of addresses) {
+      await p.selectOption('#extensionPage', address);
+      await click('caseBraveURL');
+      assert.equal(await p.evaluate(() => window.copied), address);
+      await check();
+    }
     await click('caseToggle', 'off');
     await p.waitForSelector('.cfSetup', { state: 'hidden' });
     assert.deepEqual(fail, []);
     console.log(
-      'Synthetic Brave sources, live signature control, rapid switching, settings and narrow layouts passed',
+      'Synthetic request sources, browser setup addresses, signature control, rapid switching and narrow layouts passed',
     );
   } finally {
     await browser.close();

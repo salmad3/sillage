@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -IBS
-"""Sillage local Brave bridge. A site read uses a separate one-shot port."""
+"""Sillage local browser bridge. A site read uses a separate one-shot port."""
 
 import ipaddress
 import json
@@ -91,23 +91,25 @@ def valid(row):
     return kind in ("unknown", "navigation") and source == ""
 
 
-def packets(items):
+def packets(items, app):
     # Validate and re-encode. Never pass the raw JSON to Sillage.
     if not isinstance(items, list) or not 1 <= len(items) <= 64:
         raise ValueError
     out = []
-    size = 2
+    prefix = b'{"app":' + json.dumps(app).encode("ascii") + b',"rows":['
+    overhead = len(prefix) + 2
+    size = overhead
     for row in items:
         if not valid(row):
             continue
         item = json.dumps(row, separators=(",", ":")).encode("ascii")
         if out and size + 1 + len(item) > MAX_DATAGRAM:
-            yield b"[" + b",".join(out) + b"]"
-            out, size = [], 2
+            yield prefix + b",".join(out) + b"]}"
+            out, size = [], overhead
         size += len(item) + bool(out)
         out.append(item)
     if out:
-        yield b"[" + b",".join(out) + b"]"
+        yield prefix + b",".join(out) + b"]}"
 
 
 def read_exact(length, timeout):
@@ -143,24 +145,24 @@ def same_receiver(path, folder, endpoint):
     return True
 
 
-def site_reader():
+def bundled_module(name):
     # -I excludes both the working directory and the script directory. Load
     # only the bundled module by absolute path, without changing sys.path.
     import importlib.util
 
-    file = Path(__file__).resolve(strict=True).with_name("popup_site.py")
+    file = Path(__file__).resolve(strict=True).with_name(name + ".py")
     for entry, expected in ((file.parent, stat.S_ISDIR), (file, stat.S_ISREG)):
         meta = entry.lstat()
         if (not expected(meta.st_mode) or meta.st_uid not in (0, os.getuid())
                 or meta.st_mode & 0o022):
             raise ValueError
-    spec = importlib.util.spec_from_file_location("popup_site", file)
+    spec = importlib.util.spec_from_file_location(name, file)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.read_site
+    return module
 
 
-def site_result(path, folder, endpoint, host):
+def site_result(path, folder, endpoint, host, app):
     import sqlite3
 
     if path.parent.resolve(strict=True) != Path.home().resolve(strict=True) / "Library/Application Support/MacScope":
@@ -182,7 +184,7 @@ def site_result(path, folder, endpoint, host):
                 or aux.st_uid != os.getuid() or aux.st_nlink != 1 or aux.st_mode & 0o077):
             return None
 
-    read_site = site_reader()
+    read_site = bundled_module("popup_site").read_site
     db = sqlite3.connect(file.as_uri() + "?mode=ro&cache=private", uri=True, timeout=.15)
     try:
         db.row_factory = sqlite3.Row
@@ -197,7 +199,7 @@ def site_result(path, folder, endpoint, host):
         pref = db.execute("SELECT val FROM prefs WHERE key='brave'").fetchone()
         if not pref or pref[0] != 1:
             return None
-        site = read_site(db, host, int(time.time()))
+        site = read_site(db, host, int(time.time()), app)
         if (type(site) is not dict or site.get("host") != host or site.get("enabled") is not True
                 or not os.path.samestat(meta, file.lstat())
                 or not same_receiver(path, folder, endpoint)):
@@ -214,7 +216,7 @@ def unique_object(fields):
     return result
 
 
-def respond_site(data, path, folder, endpoint):
+def respond_site(data, path, folder, endpoint, app):
     # One strict request, one bounded response. Never write browser errors,
     # file paths, SQL diagnostics, or the original native request to stdout.
     fallback = b'{"site":null}'
@@ -224,7 +226,7 @@ def respond_site(data, path, folder, endpoint):
             request = json.loads(data.decode("ascii"), object_pairs_hook=unique_object)
             if (type(request) is dict and set(request) == {"action", "host"}
                     and request["action"] == "site" and query_host(request["host"])):
-                result = site_result(path, folder, endpoint, request["host"])
+                result = site_result(path, folder, endpoint, request["host"], app)
                 payload = json.dumps({"site": result}, allow_nan=False, separators=(",", ":"))
                 if len(payload) <= MAX_REPLY:
                     raw = payload.encode("ascii")
@@ -241,6 +243,11 @@ def respond_site(data, path, folder, endpoint):
 
 def run():
     if sys.argv[1:2] != [ORIGIN]:
+        return
+    # Both one-shot reads and streaming writes belong to the launching
+    # browser. The extension cannot nominate another browser in a message.
+    app = bundled_module("browsers").parent_app()
+    if not app:
         return
     path = Path.home() / "Library/Application Support/MacScope/brave.sock"
     folder, endpoint = path.parent.lstat(), path.lstat()
@@ -261,10 +268,10 @@ def run():
                 return
             contents = read_exact(length, 3)
             if contents.lstrip().startswith(b"{"):
-                respond_site(contents if first else None, path, folder, endpoint)
+                respond_site(contents if first else None, path, folder, endpoint, app)
                 return
             first = False
-            for packet in packets(json.loads(contents.decode("utf-8"))):
+            for packet in packets(json.loads(contents.decode("utf-8")), app):
                 relay.send(packet)
 
 

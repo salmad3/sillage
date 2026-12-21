@@ -58,7 +58,7 @@ Opening Sillage starts a session. Press **⇧⌘P** to pause or **⌘Q** to stop
 
 Two features need separate setup.
 
-- [Site Inspector](docs/guide.md#set-up-site-inspector) currently supports Brave. The extension needs access to the sites you choose to monitor.
+- [Site Inspector](docs/guide.md#set-up-site-inspector) runs in Chrome, Brave, Edge, Chromium and Vivaldi. Load it in each browser you use and choose which sites it can observe.
 - [Packet Lab](docs/guide.md#analyze-a-capture) uses Wireshark and Zeek to open saved captures. The live monitor records no packet contents.
 
 ## Monorepo

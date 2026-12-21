@@ -6263,6 +6263,21 @@ button.cfNet > span:first-child small {
   padding-left: 20px;
   margin: 6px 0;
 }
+.cfExtensionPage {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 5px 0;
+}
+#extensionPage {
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--stroke);
+  border-radius: 2px;
+  color: var(--fg);
+  background: var(--bg);
+}
 .cfSetup small {
   font-size: 13px;
   color: var(--dim);
@@ -6367,7 +6382,7 @@ button.cfNet > span:first-child small {
   }
 }
 
-/* The header remains fixed when switching the four Brave views. */
+/* The header remains fixed when switching the four browser views. */
 #transportDialog {
   --tr-face: var(--screen, #191c1b);
   --tr-readout: var(--readout, #f6f5ec);
@@ -6446,7 +6461,6 @@ button.cfNet > span:first-child small {
 #trInspector > small,
 #trInspector dt,
 #trFields h2,
-.trTools > small,
 .trRoute h3:before {
   font-family: var(--tr-type);
   font-size: 10.5px;
@@ -6496,7 +6510,8 @@ button.cfNet > span:first-child small {
   border-left: 1px solid var(--tr-edge);
   padding-left: 18px;
 }
-.trCommands button {
+.trCommands button,
+#trApp {
   font-size: 13px;
   height: 31px;
   min-width: 31px;
@@ -6506,17 +6521,28 @@ button.cfNet > span:first-child small {
   gap: 7px;
   background: none;
 }
-.trCommands button:first-child {
+#trApp {
+  color-scheme: dark;
+  width: 146px;
+  text-overflow: ellipsis;
+}
+.trCommands button:first-of-type {
   padding-inline: 10px;
 }
-.trCommands button:hover {
+#trApp:disabled {
+  color: var(--tr-etch);
+  cursor: default;
+}
+.trCommands button:hover,
+#trApp:enabled:hover {
   background: var(--tr-edge);
 }
 .trCommands svg.i {
   height: 15px;
   width: 15px;
 }
-.trHead button:focus-visible {
+.trHead button:focus-visible,
+#trApp:focus-visible {
   outline-color: var(--tr-marker);
 }
 #trBody,
@@ -6610,9 +6636,12 @@ button.cfNet > span:first-child small {
 .trFilters button[aria-pressed='true'] b {
   color: var(--accent);
 }
+.trMixed {
+  --tr-app: 71px;
+}
 .trColumns {
   display: grid;
-  grid-template-columns: 71px minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: 71px var(--tr-app,) minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
   text-align: left;
   gap: 15px;
@@ -6621,7 +6650,7 @@ button.cfNet > span:first-child small {
   border-bottom: 1px solid var(--line);
 }
 .trSources .trColumns {
-  grid-template-columns: 71px minmax(0, 1fr) minmax(0, 1fr) 46px;
+  grid-template-columns: 71px var(--tr-app,) minmax(0, 1fr) minmax(0, 1fr) 46px;
 }
 .trSources .trColumns span:last-child {
   text-align: right;
@@ -6947,8 +6976,8 @@ button.trColumns {
 .trCaseRow time {
   font-family: var(--mono);
 }
-@media (max-width: 1100px) {
-  .trCommands button:first-child {
+@media (max-width: 1220px) {
+  .trCommands button:first-of-type {
     font-size: 0;
     gap: 0;
     padding-inline: 7px;
@@ -6959,6 +6988,8 @@ button.trColumns {
   .trTabs {
     gap: 17px;
   }
+}
+@media (max-width: 1100px) {
   .trColumns {
     gap: 9px;
   }
@@ -6970,15 +7001,12 @@ button.trColumns {
     padding: 18px 16px;
   }
 }
-@media (max-width: 960px) {
+@media (max-width: 1000px) {
   .trTabs button[aria-pressed] {
     font-size: 13px;
   }
   .trTabs {
     gap: 12px;
-  }
-  .trHead {
-    gap: 14px;
   }
   .trIdentity {
     padding-block: 9px;
@@ -6997,17 +7025,18 @@ button.trColumns {
     font-size: 12.5px;
     gap: 4px;
   }
+  .trMixed {
+    --tr-app: 64px;
+  }
   .trColumns {
-    grid-template-columns: 60px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: 60px var(--tr-app,) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
   }
   .trSources .trColumns {
-    grid-template-columns: 60px minmax(0, 1fr) minmax(0, 1fr) 40px;
+    grid-template-columns: 60px var(--tr-app,) minmax(0, 1fr) minmax(0, 1fr) 40px;
   }
   button.trColumns {
     font-size: 13px;
   }
-}
-@media (max-width: 815px) {
   .trHead {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -7024,6 +7053,8 @@ button.trColumns {
   .trTabs button[aria-pressed] {
     padding-block: 6px 10px;
   }
+}
+@media (max-width: 815px) {
   .trBrowser {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(230px, 1.3fr) minmax(90px, 1fr) auto;
@@ -13337,7 +13368,7 @@ function caseBrief(d) {
     <div class="cfRule"><time>${ts(n.t)}</time><span><strong>${esc(n.title)}</strong> · ${esc(n.body)}</span></div>
     ${n.kind === 'transport' ? '' : caseCompare(d)}
     <div class="cfFacts">${transportEvidence(d)}${caseLead(d)}${attribution}${proc}${nearby}</div>
-    ${n.kind === 'transport' ? `<details class="trContext"><summary>All browser traffic around this alert</summary><small class="cfSmall">Includes other sites and background activity. These byte counts cannot be assigned to the observed requests.</small>${caseCompare(d)}</details>` : ''}
+    ${n.kind === 'transport' ? `<details class="trContext"><summary>${esc(n.app)} traffic around this alert</summary><small class="cfSmall">Includes other sites and background activity. These byte counts cannot be assigned to the observed requests.</small>${caseCompare(d)}</details>` : ''}
     ${d.truncated ? '<small class="cfSmall">Each list shows up to 150 records. Totals cover all matching samples.</small>' : ''}`;
 }
 function caseNetworks(c) {
@@ -13425,15 +13456,15 @@ function caseSources(d) {
         return `<div class="cfOrigin"><time>${ts(r.t)}${trigger ? '<small>At flag</small>' : ''}</time><div><b>${esc(trSource(r))}</b><small>${esc(origin)}</small></div>${icon('arrow-right')}<div><b>${esc(addr(r.host, r.port))}</b><small>${esc(trLabel(r))} · ${esc(r.signal)}</small></div></div>`;
       })
       .join('');
-    return `<div class="cfCaption"><h3>Sources for this connection alert</h3>${trAction('Open', 'Browser activity')}</div>
+    return `<div class="cfCaption"><h3>Sources for this connection alert</h3>${trActivity(d.note.app)}</div>
       <p>Only reports linked to this alert appear here. A reported site may be a frame or a background worker. Page navigation can have no known initiator.</p>${heading}${list}
       ${d.transport.truncated ? '<small class="cfSmall">Only part of the interval is available.</small>' : ''}
-      ${rows.some((r) => r.kind === 'extension') ? '<small class="cfSmall">Match a reported ID with its entry in brave://extensions. Brave limits visibility of extension requests.</small>' : ''}`;
+      ${rows.some((r) => r.kind === 'extension') ? '<small class="cfSmall">Look up this ID on the browser’s Extensions page with Developer mode on.</small>' : ''}`;
   }
   const b = d.browser,
     rows = b.matches;
   const hint = rows.length
-    ? 'Sillage matched responses to browser traffic by server IP, port and sample time. A frame or worker can make its own requests. Several requests can share the same socket.'
+    ? 'Sillage matched responses to sockets in this browser by server IP, port and sample time. A frame or worker can make its own requests. Several requests can share the same socket.'
     : 'There is no matched request for this event. An IP or network name alone cannot identify the initiating site or extension.';
   const list = [...rows]
     .sort((a, b) => +b.appeared - +a.appeared)
@@ -13445,7 +13476,7 @@ function caseSources(d) {
   return `<div class="cfCaption"><h3>${rows.length ? 'Request matches' : 'Source unknown'}</h3>${caseButton('caseSetup', b.enabled ? 'Manage link' : 'Set up Site Inspector')}</div>
     <p>${hint}</p>${list ? heading : ''}${list}${b.truncated ? '<small class="cfSmall">Only recent matches are shown.</small>' : ''}
     <div class="cfNote"><h3>What the browser can report</h3>
-    <p>Only future requests observed by the optional companion can be matched. Browser permissions, caching and private windows limit visibility. Brave usually hides other extensions’ requests. To identify a reported extension ID, open brave://extensions in Developer mode.</p>
+    <p>Site Inspector can match requests it sees while monitoring runs. Permissions, caching and private windows limit visibility. Browsers can also hide extension requests. Look up a reported ID on the browser’s Extensions page with Developer mode on.</p>
     <p>These matches are leads. They cannot assign a precise byte count to a page or establish which tab triggered a rule. Sillage never reads past browsing history.</p></div>`;
 }
 function caseSignature(id) {
@@ -13496,16 +13527,31 @@ function braveStateLabel(status) {
         : 'Off')
   );
 }
+const extensionPages = {
+  'Chrome / Chromium': 'chrome://extensions',
+  Brave: 'brave://extensions',
+  Edge: 'edge://extensions',
+  Vivaldi: 'vivaldi://extensions',
+};
 function braveSettings() {
   const status = S.brave || {};
   const state = braveStateLabel(status);
+  const pages = Object.entries(extensionPages)
+    .map(([name, url]) => `<option value="${url}">${name} · ${url}</option>`)
+    .join('');
   return `<div id="braveSetup"><div class="preference"><div><h3>Request sources · <span id="braveStatus">${esc(state)}</span></h3>
- <p>Site Inspector for Brave matches public responses to active sockets. It can also record connection warnings before an IP address is available. This can save sensitive hostnames, initiator sites or extension IDs, IPs, ports and times. No page contents, URL paths, query strings or cookies. Up to ${S.retention === 3600 ? '1 hour' : S.retention === 86400 ? '1 day' : '7 days'} locally.</p>
+ <p>Site Inspector matches public responses to sockets in the same browser. It also records connection warnings. Sillage keeps browser names, hosts, initiators or extension IDs, IPs, ports and times locally for up to ${S.retention === 3600 ? '1 hour' : S.retention === 86400 ? '1 day' : '7 days'}. It excludes page contents, URL paths, queries and cookies.</p>
+ <p>Open each browser you plan to use before setup. Sillage supports Chrome, Brave, Chromium, Edge and Vivaldi.</p>
  </div>${btn('caseToggle', status.enabled ? 'Turn off…' : 'Set up…', '', '', status.enabled ? 'off' : 'on')}</div>
  ${
    status.enabled
-     ? `<div class="cfSetup"><details ${status.last ? '' : 'open'}><summary>Connect or reload Site Inspector in Brave</summary><ol><li>Open <b>brave://extensions</b> and turn on Developer mode. ${caseButton('caseBraveURL', 'Copy address')}</li><li>Choose <b>Load unpacked</b>. Select the <b>BraveSource</b> folder shown in Finder. ${caseButton('caseBraveFolder', 'Show folder')}</li><li>Allow access for the sites you want to monitor. Browse with monitoring running, then refresh an alert. Reconnection can take 30 seconds. For an update choose Reload on the Sillage extension. Its toolbar button shows link status.</li></ol></details>
- <small>Runs on regular HTTP and HTTPS requests only. Remove the extension in Brave to revoke access. Turning off this link deletes saved browser matches. ${caseButton('caseToggle', 'Set up again', 'on')}</small></div>`
+     ? `<div class="cfSetup"><details ${status.last ? '' : 'open'}><summary>Connect Site Inspector in each browser</summary>
+ <ol><li>Open the Extensions page and turn on <b>Developer mode</b>.
+ <div class="cfExtensionPage"><select id="extensionPage" aria-label="Extensions page by browser">${pages}</select>${caseButton('caseBraveURL', 'Copy address')}</div></li>
+ <li>Choose <b>Load unpacked</b> and select the same folder in each browser. ${caseButton('caseBraveFolder', 'Show folder')}</li>
+ <li>Allow access to the sites you want to monitor. With monitoring on, open a public site and check <b>Link</b> in the extension. It can take 30 seconds to connect.</li></ol>
+ <p>After an update or a new browser installation, choose <b>Set up again</b>. Reload Site Inspector in each browser where it’s already installed.</p></details>
+ <small>Site Inspector skips private windows. Remove it in one browser to revoke its access. Turning off this link deletes saved matches, checks and related alerts for every browser. ${caseButton('caseToggle', 'Set up again', 'on')}</small></div>`
      : ''
  }</div>`;
 }
@@ -13513,8 +13559,8 @@ async function caseAction(a, v, b) {
   const c = caseState;
   switch (a) {
     case 'caseBraveURL':
-      await request('copy', { text: 'brave://extensions' });
-      toast('Brave setup address copied');
+      await request('copy', { text: el('extensionPage').value });
+      toast('Extensions address copied');
       return;
     case 'caseBraveFolder':
       if (!(await request('showBrave'))) toast('Missing companion. Use Set up again.');
@@ -13530,7 +13576,7 @@ async function caseAction(a, v, b) {
           if (state.enabled && !state.error) await request('showBrave');
           toast(
             state.error ||
-              (state.enabled ? 'Load the highlighted folder in Brave.' : 'Link off. Saved matches erased.'),
+              (state.enabled ? 'Load the folder in each browser.' : 'Link off. Saved matches erased.'),
           );
         }
       } finally {
@@ -13701,13 +13747,15 @@ const trLabel = (r) => trSignals[r.signal] || (r.category === 'cert' ? 'Certific
 const trPattern = (r) => trPatterns[r.pattern]?.[0] || '';
 const trSource = (r) => r.source || (r.kind === 'navigation' ? 'Page navigation' : 'Unknown initiator');
 const trAction = (a, label, v = '') => btn('transport' + a, label, '', 'caseAction', v);
+const trActivity = (app) =>
+  btn('transportOpen', 'Browser activity', '', 'caseAction', 'events', `data-browser="${esc(app)}"`);
 
 function transportEvidence(d) {
   const x = d.transport;
   const direct = d.note.kind === 'transport';
   if (!x?.rows?.length)
     return direct
-      ? `<div class="cfLine"><strong>Browser checks</strong><span>Original browser evidence is no longer available.</span>${trAction('Open', 'Browser activity')}</div>`
+      ? `<div class="cfLine"><strong>Browser checks</strong><span>Original browser evidence is no longer available.</span>${trActivity(d.note.app)}</div>`
       : '';
   const latest = x.rows.find((r) => r.note === d.note.id) || x.rows[0];
   const label = trPatterns[x.pattern]?.[0] || trPattern(latest) || trLabel(latest);
@@ -13718,7 +13766,7 @@ function transportEvidence(d) {
       : x.pattern === 'repeat'
         ? N(new Set(x.rows.map((r) => r.t)).size) + ' distinct seconds'
         : '';
-  return `<div class="cfLine"><strong>Browser checks</strong><span>${esc(label)} · ${N(count)} ${count === 1 ? 'observation' : 'observations'} in ${cfSpan(x.window).trim()}</span>${trAction('Open', 'Browser activity')}</div>
+  return `<div class="cfLine"><strong>Browser checks</strong><span>${esc(label)} · ${N(count)} ${count === 1 ? 'observation' : 'observations'} in ${cfSpan(x.window).trim()}</span>${trActivity(d.note.app)}</div>
     <details class="trCase" ${direct ? 'open' : ''}><summary>Connection evidence${timing ? ' · ' + timing + ' shown' : ''}</summary>
     <small>${direct ? 'The first row triggered this alert. The reported source may be a frame or background worker.' : 'These reports occurred near the alert. Their timing alone cannot establish what caused it.'}</small>
     <div>${x.rows.map((r) => `<div class="trCaseRow"><time>${ts(r.t)}</time><span><b>${esc(addr(r.host, r.port))}</b><small>${esc(trSource(r))}</small></span><span>${esc(trLabel(r))}<small>${esc(r.signal)}</small></span></div>`).join('')}</div>
@@ -13739,11 +13787,12 @@ transportDialog.addEventListener('click', (e) => {
   if (e.target === transportDialog) closeTransport();
 });
 
-function openTransport(tab = 'events', range = null) {
+function openTransport(tab = 'events', range = null, browser = '') {
   closeTransport();
   const c = (transportState = {
     tab: Object.hasOwn(trTabs, tab) ? tab : 'events',
     initialRange: range,
+    browser,
     report: null,
     serial: 0,
     page: 0,
@@ -13766,6 +13815,7 @@ function openTransport(tab = 'events', range = null) {
        .map(([k, label]) => btn('transportTab', label, '', '', k, `aria-pressed="${c.tab === k}"`))
        .join('')}</div>
      <div class="trCommands">
+       <select id="trApp" aria-label="Filter by browser" disabled><option value="${esc(browser)}">${esc(browser || 'All browsers')}</option></select>
        ${btn('transportSetup', 'Extension settings', 'settings-2', '', '', 'title="Extension settings" aria-label="Extension settings"')}
        ${btn('transportReload', '', 'refresh-cw', '', '', 'id="trRefresh" title="Refresh activity" aria-label="Refresh activity"')}
        ${btn('transportClose', '', 'x', '', '', 'title="Close" aria-label="Close Browser activity"')}
@@ -13777,15 +13827,69 @@ function openTransport(tab = 'events', range = null) {
   return trFetch(c);
 }
 
+function trHeader(c) {
+  const picker = el('trApp');
+  picker.disabled = c.tab === 'controls' || picker.length < 2;
+  picker.value = c.tab === 'controls' ? '' : c.browser;
+  for (const b of transportDialog.querySelectorAll('[data-act="transportTab"]')) {
+    b.setAttribute('aria-pressed', b.dataset.val === c.tab);
+    b.disabled = c.saving;
+  }
+}
+
+function trBrowsers(c, apps, selected) {
+  const picker = el('trApp');
+  if (!Array.isArray(apps) || (c.browser && !apps.includes(c.browser)))
+    throw Error('Browser selection unavailable. Reopen Sillage and try again.');
+  if (selected !== c.browser)
+    throw Error('The report does not match the selected browser. Refresh to try again.');
+  const names = ['', ...apps];
+  if (picker.length !== names.length || names.some((app, i) => picker.options[i].value !== app))
+    picker.replaceChildren(
+      ...names.map((app) => {
+        const label = app === 'Google Chrome for Testing' ? 'Chrome for Testing' : app;
+        return new Option(label || 'All browsers', app);
+      }),
+    );
+  trHeader(c);
+}
+
+// Retire the previous rows before the next query. Neither the current page nor
+// a selected site or its back link belongs to the new browser.
+function trLoad(c, browser = c.browser) {
+  if (browser !== c.browser) {
+    c.browser = browser;
+    c.page = 0;
+    if (c.traffic) stChangeBrowser(c.traffic);
+  }
+  c.selected = 0;
+  c.report = null;
+  c.error = '';
+  el('trState').textContent = el('trState').title = '';
+  el('trBody').innerHTML = '<p class="trMessage" role="status">Reading local activity…</p>';
+  return trFetch(c);
+}
+
+function trFindChecks(c, host, browser) {
+  c.tab = 'events';
+  c.filter = 'all';
+  c.search = host;
+  c.page = 0;
+  c.span = S.retention;
+  return trLoad(c, browser);
+}
+
 async function trFetch(c) {
   if (c !== transportState || c.saving) return;
   clearTimeout(c.timer);
+  trHeader(c);
   if (c.tab === 'traffic') return siteTrafficFetch(c);
   const serial = ++c.serial;
   el('trRefresh').disabled = true;
   el('trBody').setAttribute('aria-busy', 'true');
   try {
     const data = await request('transportReport', {
+      browser: c.browser,
       span: c.span,
       offset: c.page,
       filter: c.filter,
@@ -13794,6 +13898,9 @@ async function trFetch(c) {
     if (c !== transportState || serial !== c.serial) return;
     if (!data?.settings || !Array.isArray(data.rows))
       throw Error('Connection checks are unavailable. Reopen Sillage and try again.');
+    trBrowsers(c, data.browsers, data.selectedBrowser);
+    if (c.browser && [...data.rows, ...(data.sources || [])].some((row) => row.app !== c.browser))
+      throw Error('The report does not match the selected browser. Refresh to try again.');
     c.error = '';
     c.report = data;
     c.page = data.offset;
@@ -13813,12 +13920,15 @@ async function trFetch(c) {
   trDraw(c);
 }
 
-function trStateText(r) {
+function trStateText(r, traffic = false) {
   const link = r.link || r.browser || {};
   if (link.error) return link.error;
   if (!link.enabled) return 'Extension off';
   if (!r.live || !link.listening) return 'Receiver paused';
-  if (!r.settings.enabled || !Object.keys(trCategories).some((k) => r.settings[k])) return 'Checks off';
+  if (!traffic && (!r.settings.enabled || !Object.keys(trCategories).some((k) => r.settings[k])))
+    return 'Checks off';
+  // The last received timestamp is for the shared receiver, across all apps.
+  if (traffic ? r.browser : r.selectedBrowser) return 'Receiver active';
   return link.last ? 'Last report ' + ts(link.last, true) : 'Waiting for a report';
 }
 
@@ -13828,10 +13938,7 @@ function trDraw(c) {
   const focus = document.activeElement;
   const restore = body.contains(focus) && focus.id;
   const caret = restore && focus.type === 'search' ? [focus.selectionStart, focus.selectionEnd] : null;
-  for (const b of transportDialog.querySelectorAll('[data-act="transportTab"]')) {
-    b.setAttribute('aria-pressed', b.dataset.val === c.tab);
-    b.disabled = c.saving;
-  }
+  trHeader(c);
   if (c.error) {
     body.innerHTML = `<div class="trMessage" role="alert">${esc(c.error)} ${trAction('Reload', 'Try again')}</div>`;
     return;
@@ -13897,13 +14004,14 @@ function trBrowser(c, sources) {
     .join('');
   const placeholder = sources ? 'Search host, source or IP' : 'Search host, source or error';
   const search = `<div class="trTools"><label>${icon('search')}<input id="trSearch" type="search" maxlength="253" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${placeholder}" aria-label="${placeholder}" value="${esc(sources ? c.sourceSearch : c.search)}"></label>
-   ${sources ? '<small>Up to 100 recent matches</small>' : `<select id="trSpan" aria-label="Time range">${span}</select>`}</div>`;
+   <select id="trSpan" aria-label="Time range">${span}</select></div>`;
   const activeFilter = sources ? c.sourceKind !== 'all' || c.sourceSearch : c.filter !== 'all' || c.search;
   const heading = sources
     ? ['Time', 'Reported source', 'Destination', 'Port']
     : ['Time', 'Destination', 'Observation', 'Pattern'];
+  if (!c.browser) heading.splice(1, 0, 'Browser');
   const explanation = sources
-    ? 'Public responses matched by IP, port and sample time. Several requests can share a connection.'
+    ? 'Up to 100 recent responses matched by browser, IP, port and sample time. Several requests can share a connection.'
     : 'Counts cover the selected period. The browser can omit requests. A quiet report cannot establish that every connection was secure.';
   const guidance = !link.enabled
     ? 'Connect Site Inspector to see future requests.'
@@ -13912,7 +14020,7 @@ function trBrowser(c, sources) {
       : !sources && (!r.settings.enabled || !Object.keys(trCategories).some((k) => r.settings[k]))
         ? 'Choose which observations to record under Controls.'
         : sources
-          ? 'Browse with Brave while monitoring runs, then refresh. Cached or private requests are excluded.'
+          ? 'Visit a site with Site Inspector enabled, then refresh. Cached or private requests are excluded.'
           : 'Check that Site Inspector is loaded and has access to this site.';
   const blank = `<div class="trEmpty"><h2>${activeFilter ? 'No matches' : sources ? 'No saved request sources' : 'No connection reports'}</h2>
     <p>${activeFilter ? 'Try another search or clear the filters.' : guidance}</p>
@@ -13926,20 +14034,29 @@ function trBrowser(c, sources) {
     sources || (!r.offset && !r.hasMore)
       ? ''
       : `<div>${btn('transportPage', '', 'chevron-left', '', 'prev', 'id="trPrev" aria-label="Previous page" ' + (!r.offset ? 'disabled' : ''))}${btn('transportPage', '', 'chevron-right', '', 'next', 'id="trNext" aria-label="Next page" ' + (!r.hasMore ? 'disabled' : ''))}</div>`;
-  return `<div class="trBrowser ${sources ? 'trSources' : ''}">
+  return `<div class="trBrowser ${sources ? 'trSources' : ''} ${c.browser ? '' : 'trMixed'}">
    <div class="trList">${search}${trFilters(c, sources)}
     <div class="trColumns trLegend" aria-hidden="true">${heading.map((h) => '<span>' + h + '</span>').join('')}</div>
-    <div id="trRows" role="group" aria-label="${sources ? 'Matched browser requests' : 'Connection reports'}">${rows.length ? rows.map((m, i) => trRow(m, i, sources, c.selected)).join('') : blank}</div>
+    <div id="trRows" role="group" aria-label="${sources ? 'Matched browser requests' : 'Connection reports'}">${rows.length ? rows.map((m, i) => trRow(m, i, sources, c)).join('') : blank}</div>
     <div class="trFoot"><span role="status">${count} · Read at ${ts(r.now || S.now)}</span>${pager}</div></div>
    <section id="trInspector" aria-label="Selected observation">${trDetail(c, rows[c.selected], sources)}</section>
    <small class="trInfo">${explanation}</small></div>`;
 }
 
-function trRow(r, i, sources, selected) {
+const trAppNames = {
+  'Google Chrome': 'Chrome',
+  'Google Chrome for Testing': 'Chrome Test',
+  'Brave Browser': 'Brave',
+  'Microsoft Edge': 'Edge',
+};
+function trRow(r, i, sources, c) {
   const signal = trLabel(r) === trPattern(r) ? trCategories[r.category] : trLabel(r);
   const values = sources ? [trSource(r), r.host, r.port] : [r.host, signal, trPattern(r) || '—'];
-  return `<button data-act="transportRow" data-val="${i}" tabindex="${i === selected ? 0 : -1}" aria-pressed="${i === selected}" class="trColumns ${r.pattern ? 'trMarked' : ''}">
-    <time title="${ts(r.t, true)}">${ts(r.t)}</time>${values.map((v) => `<span title="${esc(v)}">${esc(v)}</span>`).join('')}</button>`;
+  const app = c.browser
+    ? ''
+    : `<span title="${esc(r.app)}">${esc(trAppNames[r.app] || r.app || 'Unknown')}</span>`;
+  return `<button data-act="transportRow" data-val="${i}" tabindex="${i === c.selected ? 0 : -1}" aria-pressed="${i === c.selected}" class="trColumns ${r.pattern ? 'trMarked' : ''}">
+    <time title="${ts(r.t, true)}">${ts(r.t)}</time>${app}${values.map((v) => `<span title="${esc(v)}">${esc(v)}</span>`).join('')}</button>`;
 }
 
 function trDetail(c, r, sources) {
@@ -13957,6 +14074,7 @@ function trDetail(c, r, sources) {
     ${trAction('Tab', 'Edit controls', 'controls')}`
     }`;
   const facts =
+    fact('Browser', r.app || 'Unknown') +
     fact('When', ts(r.t, true)) +
     (sources ? '' : fact('Host', r.host)) +
     fact('Port', r.port) +
@@ -13970,7 +14088,7 @@ function trDetail(c, r, sources) {
       site: 'The initiating site may be a frame or background worker. The active tab is unknown.',
       navigation: 'The browser reported a page navigation without an initiating site.',
       extension:
-        'Look up this ID in brave://extensions with Developer mode on. Brave may hide other extensions’ activity.',
+        'Look up this ID on the browser’s Extensions page with Developer mode on. Some extension requests stay hidden.',
       unknown: 'The browser supplied no usable initiator. The destination cannot identify the source.',
     }[r.kind];
     return `<small>Matched response</small>
@@ -13995,7 +14113,7 @@ function trDetail(c, r, sources) {
       : 'Check the hostname and timing. If errors recur across sites, check the network or contact its administrator.';
   return `<small>${r.pattern ? 'Pattern observed' : 'Browser report'}</small><h2>${esc(pattern?.[0] || trLabel(r))}</h2>
     <p>${esc(reason)}</p><p class="trStep">${step}</p><dl>${facts}</dl>
-    ${r.note && r.noteTime ? btn('transportIncident', 'Open investigation', 'arrow-up-right', 'primary') : r.pattern ? '<small>There is no linked alert. Review limits repeated alerts and may group several reports.</small>' : ''}
+    ${r.app && r.note && r.noteTime ? btn('transportIncident', 'Open investigation', 'arrow-up-right', 'primary') : r.pattern ? '<small>There is no linked alert. Review limits repeated alerts and may group several reports.</small>' : ''}
     ${trAction('Host', 'Find reports for this host')}`;
 }
 
@@ -14015,7 +14133,7 @@ function trControls(c) {
   };
   return `<div class="trControls"><fieldset id="trFields" ${c.saving ? 'disabled' : ''}>
     <div><h2>Record in Sillage</h2>
-    ${toggle('enabled', 'Connection checks', 'Save selected reports from Site Inspector.')}
+    ${toggle('enabled', 'Connection checks', 'Apply these settings to all connected browsers.')}
     ${toggle('cert', 'Certificate errors', 'Problems validating the site’s certificate.')}
     ${toggle('tls', 'TLS errors', 'Failures establishing a secure connection.')}
     ${toggle('redirect', 'HTTPS to HTTP redirects', 'A server requested an unencrypted destination.')}
@@ -14025,8 +14143,8 @@ function trControls(c) {
     ${field('repeat', 'Repeated failures', 'Distinct seconds with the same type of error on one host')}
     ${field('hosts', 'Affected hosts', 'Hostnames with certificate errors, including subdomains')}
     ${field('window', 'Time window in seconds', 'Compare reports within this interval')}
-    <small>A single revoked certificate or HTTPS to HTTP redirect can also trigger a review. Identical reports in the same second count once.</small></div>
-    <small class="trLimits">Requires Site Inspector and active monitoring. Reports can include a hostname, initiator or extension ID, port, time and result. Changes affect future reports. Sillage keeps up to 20,000 checks within your history limit. Turning off the Brave link clears them.</small>
+    <small>Sillage checks patterns separately for each browser. Identical reports in the same second count once. A single revoked certificate or HTTPS to HTTP redirect can also trigger a review.</small></div>
+    <small class="trLimits">Requires Site Inspector and active monitoring. Reports can include the browser, hostname, initiator or extension ID, port, time and result. Changes affect future reports. Sillage keeps up to 20,000 checks within your history limit. Turning off the link clears them for all browsers.</small>
     </fieldset>
     <div class="trControlFoot">${btn('transportDefaults', 'Use defaults', '', '', '', 'id="trDefaults"')}<span id="trSaveState" role="status">${esc(c.status)}</span>
     ${btn('transportDiscard', 'Discard', '', '', '', 'id="trDiscard"')}${btn('transportSave', 'Save changes', '', 'primary', '', 'id="trSave"')}</div></div>`;
@@ -14132,13 +14250,16 @@ transportDialog.addEventListener('input', (e) => {
   }
 });
 transportDialog.addEventListener('change', (e) => {
-  if (e.target.id !== 'trSpan' || !transportState) return;
-  transportState.span = +e.target.value;
-  transportState.page = 0;
-  trFetch(transportState);
+  const c = transportState;
+  if (!c || c.saving) return;
+  if (e.target.id === 'trApp') return trLoad(c, e.target.value);
+  if (e.target.id !== 'trSpan') return;
+  c.span = +e.target.value;
+  c.page = 0;
+  trFetch(c);
 });
 async function transportAction(a, v, b) {
-  if (a === 'transportOpen') return openTransport(v);
+  if (a === 'transportOpen') return openTransport(v, null, b?.dataset.browser);
   if (a === 'transportClose') return closeTransport();
   const c = transportState;
   if (!c || c.saving) return;
@@ -14151,12 +14272,7 @@ async function transportAction(a, v, b) {
     const changeTraffic = c.tab === 'traffic' || v === 'traffic';
     c.tab = v;
     c.selected = 0;
-    if (changeTraffic) {
-      el('trBody').innerHTML = '<p class="trMessage" role="status">Reading local activity…</p>';
-      for (const tab of transportDialog.querySelectorAll('[data-act="transportTab"]'))
-        tab.setAttribute('aria-pressed', tab.dataset.val === c.tab);
-      return trFetch(c);
-    }
+    if (changeTraffic || !c.report) return trLoad(c);
     trDraw(c);
     return;
   }
@@ -14168,21 +14284,13 @@ async function transportAction(a, v, b) {
     case 'transportRow':
       return trSelect(c, +v);
     case 'transportIncident': {
-      if (!r?.note || !r.noteTime) return;
+      if (!r?.app || !r.note || !r.noteTime) return;
       closeTransport();
-      return detachedCase({ id: r.note, t: r.noteTime, app: 'Brave Browser', kind: 'transport' });
+      return detachedCase({ id: r.note, t: r.noteTime, app: r.app, kind: 'transport' });
     }
     case 'transportHost':
       if (!r) return;
-      c.tab = 'events';
-      c.search = r.host;
-      c.filter = 'all';
-      c.span = S.retention;
-      c.page = 0;
-      // The prior list may contain unrelated requests. Retire its actions
-      // before waiting for a report in a different tab or time range.
-      el('trBody').innerHTML = '<p class="trMessage" role="status">Finding connection reports…</p>';
-      break;
+      return trFindChecks(c, r.host, r.app);
     case 'transportPage':
       c.page = v === 'next' ? c.page + rows.length : Math.max(0, c.page - 60);
       break;
@@ -14211,7 +14319,7 @@ async function transportAction(a, v, b) {
   return trFetch(c);
 }
 
-// Read-only estimates from retained Brave matches and socket samples.
+// Read-only estimates from retained browser matches and socket samples.
 // Preserve a selected interval across sorts, pages and drilldowns. An explicit
 // refresh advances rolling presets. Each response belongs to one dialog/tab.
 const stModes = { source: 'Sources', destination: 'Destinations' };
@@ -14257,6 +14365,12 @@ const stAction = (action, label, value = '', extra = '') =>
 function stCurrent(c, id) {
   return transportState === c && c.tab === 'traffic' && id === c.serial;
 }
+function stChangeBrowser(st) {
+  st.data = st.back = null;
+  st.query.offset = 0;
+  delete st.query.select;
+  delete st.query.detailOffset;
+}
 async function siteTrafficFetch(c, move = 'refresh') {
   if (transportState !== c || c.tab !== 'traffic') return;
   clearTimeout(c.timer);
@@ -14269,10 +14383,11 @@ async function siteTrafficFetch(c, move = 'refresh') {
   // For rolling views, sort and select against exactly the same samples.
   const range = move !== 'refresh' && prev ? { start: prev.start, end: prev.end } : st.range;
   try {
-    const d = await request('siteTraffic', { ...range, ...st.query });
+    const d = await request('siteTraffic', { ...range, ...st.query, browser: c.browser });
     if (!stCurrent(c, id)) return;
     if (!d?.summary || !Array.isArray(d.rows) || !Array.isArray(d.details))
       throw Error('Site traffic is unavailable. Please try again.');
+    trBrowsers(c, d.browsers, d.browser);
     if (!d.rows.length && d.offset) {
       st.query.offset = 0;
       delete st.query.select;
@@ -14282,17 +14397,7 @@ async function siteTrafficFetch(c, move = 'refresh') {
     st.data = d;
     st.query.offset = d.offset;
     st.error = '';
-    const link = d.link || {};
-    const status =
-      link.error ||
-      (!link.enabled
-        ? 'Extension off'
-        : !d.live || !link.listening
-          ? 'Receiver paused'
-          : link.last
-            ? 'Last report ' + ts(link.last, true)
-            : 'Waiting for a report');
-    el('trState').textContent = el('trState').title = status;
+    el('trState').textContent = el('trState').title = trStateText(d, true);
   } catch (e) {
     if (!stCurrent(c, id)) return;
     st.error = e.message;
@@ -14344,7 +14449,7 @@ function stReadout(st) {
   const s = st.data.summary,
     selected = stParts.find(([k]) => k === st.measure);
   if (!selected)
-    return 'Only single-socket matches count toward each estimate. Shared and parallel matches stay separate. Reused connections can carry other requests.';
+    return 'Estimates use a single matching socket in the same browser. Shared and parallel matches stay separate. Reused connections can carry other requests.';
   const [key, label, description] = selected;
   const m = s[key];
   return `<b>${label}</b><span>${N(m.connections)} connections · ${byte(m.rx)} received · ${byte(m.tx)} sent</span><span>${description}</span>`;
@@ -14380,7 +14485,7 @@ function stOverview(st) {
     })
     .join('');
   return `<div class="stOverview" data-part="${st.measure || ''}">
-    <div class="stTotal"><span>Public traffic · Brave</span><strong>${available ? stAmount(total) : '—'}</strong></div>
+    <div class="stTotal"><span>Public traffic</span><strong>${available ? stAmount(total) : '—'}</strong></div>
     ${gauge}<div class="stMeasures" role="group" aria-label="Inspect traffic breakdown">${metrics}</div>
     </div><div class="stNote" id="stNote" role="status">${stReadout(st)}</div>`;
 }
@@ -14468,7 +14573,7 @@ function stDetail(st) {
     <div class="stPair"><div><small>Sent</small><strong>${stAmount(r.tx)}</strong></div>
       <div><small>Received</small><strong>${stAmount(r.rx)}</strong></div></div>
     <p>${N(r.connections)} attributed connections · ${N(r.sharedConnections)} shared or unclear</p>
-    ${active ? stAction('Checks', 'Find checks in retained history') : r.kind === 'extension' ? '<p>Compare this ID with brave://extensions.</p>' : '<p>The browser supplied no initiating host.</p>'}
+    ${active ? stAction('Checks', 'Find checks in retained history') : r.kind === 'extension' ? '<p>Look up this ID on the browser’s Extensions page.</p>' : '<p>The browser supplied no initiating host.</p>'}
     </div>
     <div class="stPeers"><div class="stCaption"><h3>${side}</h3><small>Est. traffic</small></div>
     ${details || '<small>No peer detail available.</small>'}
@@ -14600,14 +14705,7 @@ function siteTrafficAction(c, a, v) {
     }
     case 'transportSiteChecks':
       if (!d.selected) return;
-      c.tab = 'events';
-      c.filter = 'all';
-      c.search = d.selected.name;
-      c.page = 0;
-      c.span = S.retention;
-      el('trBody').innerHTML =
-        '<p class="trMessage" role="status">Finding matching reports across retained history…</p>';
-      return trFetch(c);
+      return trFindChecks(c, d.selected.name);
   }
 }
 

@@ -1,4 +1,4 @@
-"""End-to-end test of the optional Brave link using only disposable fixtures.
+"""End-to-end test of the optional Site Inspector link using only disposable fixtures.
 
 The test home, application support tree, host registration, engine history and
 UNIX socket are all temporary. No browser or collector is started.
@@ -6,6 +6,7 @@ UNIX socket are all temporary. No browser or collector is started.
 
 import json
 import os
+import plistlib
 from pathlib import Path
 import sqlite3
 import stat
@@ -21,6 +22,9 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_engine import CLOCK, engine, flow, process, sample
 import browserlink as link
+import browsers
+
+CHROME = "Google Chrome"
 
 
 def response(t, **overrides):
@@ -37,11 +41,14 @@ def encode(items):
 class EnvelopeTests(unittest.TestCase):
     def test_untrusted_packets_and_response_fields(self):
         def parse(*items):
-            return link.unpack(encode(items), CLOCK, CLOCK - 6)
+            return link.decode_packet(encode(dict(app=CHROME, rows=items)), CLOCK, CLOCK - 6)[0]
 
         for raw in (b"", b"\xff", b"x", b"{}", b"[]", b"[", b"[" * 2000,
-                    b" " * 2049, encode([0] * 65)):
-            self.assertEqual(link.unpack(raw, CLOCK, CLOCK - 6), [])
+                    b" " * 2049, encode(dict(app=CHROME, rows=[response(CLOCK)] * 65)),
+                    encode([response(CLOCK)]), encode(dict(rows=[response(CLOCK)])),
+                    encode(dict(app="Other", rows=[response(CLOCK)])),
+                    encode(dict(app=CHROME, rows=[response(CLOCK)], extra=True))):
+            self.assertEqual(link.decode_packet(raw, CLOCK, CLOCK - 6), ([], []))
         bad = [
             dict(t=CLOCK - 7), dict(t=CLOCK + 1), dict(t=False), dict(t=1.5),
             dict(ip="10.0.0.1"), dict(ip="::1"), dict(ip="::ffff:192.168.1.4"),
@@ -55,7 +62,7 @@ class EnvelopeTests(unittest.TestCase):
             dict(host="a" * 64 + ".com"), dict(kind="extension", source=link.EXT),
             dict(kind="extension", source="not-an-id"), dict(kind="navigation"),
             dict(kind="unknown"), dict(kind="bogus", source=""), dict(source=""),
-            dict(path="/secret"), dict(headers=[]), dict(tabId=10),
+            dict(app=CHROME), dict(path="/secret"), dict(headers=[]), dict(tabId=10),
         ]
         for changes in bad:
             with self.subTest(changes=changes):
@@ -68,7 +75,63 @@ class EnvelopeTests(unittest.TestCase):
         rows = parse([], None, {}, False, *good)
         self.assertEqual([r[4] for r in rows], ["site", "extension", "navigation", "unknown"])
         self.assertEqual(rows[-1][1], "2606:4700:4700::1111")
-        self.assertEqual(link.unpack(encode([response(CLOCK - 9)]), CLOCK, 0), [])
+        self.assertEqual(parse(response(CLOCK - 9)), [])
+
+
+    def test_browser_identity_requires_the_outer_bundle_and_main_executable(self):
+        with tempfile.TemporaryDirectory() as root:
+            for app, (identifier, _) in browsers.BROWSERS.items():
+                bundle = Path(root) / (app + ".app") / "Contents"
+                bundle.mkdir(parents=True)
+                executable = bundle / "MacOS" / app
+                info = bundle / "Info.plist"
+                info.write_bytes(plistlib.dumps(dict(CFBundleIdentifier=identifier, CFBundleExecutable=app)))
+                self.assertEqual(browsers.browser_for_executable(executable), app)
+                self.assertIsNone(browsers.browser_for_executable(executable.with_name("Helper")))
+                info.write_bytes(plistlib.dumps(dict(CFBundleIdentifier="wrong", CFBundleExecutable=app)))
+                self.assertIsNone(browsers.browser_for_executable(executable))
+            self.assertIsNone(browsers.browser_for_executable("/usr/bin/python3"))
+
+    def test_upgrade_preserves_history_once_and_allows_identical_browser_events(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE browser_events(tick,t,ip,port,host,kind,source,
+                PRIMARY KEY(tick,t,ip,port,host,kind,source)) WITHOUT ROWID;
+            INSERT INTO browser_events VALUES(5,4,'8.8.8.8',443,'assets.example','site','shop.example');
+            CREATE TABLE transport_events(id INTEGER PRIMARY KEY,t,tick,host,port,kind,source,
+                signal,category,pattern,window,note,noteTime, UNIQUE(t,host,port,kind,source,signal));
+            CREATE INDEX transport_host ON transport_events(category,host,t);
+            CREATE INDEX transport_note ON transport_events(note,noteTime);
+            INSERT INTO transport_events VALUES(11,4,5,'assets.example',443,'site','shop.example',
+                'ERR_CERT_DATE_INVALID','cert','repeat',300,7,5);
+        """)
+        link.initialize_schema(db)
+        link.initialize_schema(db)
+        self.assertEqual(db.execute("SELECT app,tick,t FROM browser_events").fetchall(),
+                         [(link.LEGACY_APP, 5, 4)])
+        self.assertEqual(db.execute("SELECT app,id,note,noteTime,pattern FROM transport_events").fetchall(),
+                         [(link.LEGACY_APP, 11, 7, 5, "repeat")])
+        db.execute("INSERT INTO browser_events SELECT tick,t,ip,port,host,kind,source,? FROM browser_events",
+                   (CHROME,))
+        db.execute("""INSERT INTO transport_events SELECT NULL,t,tick,host,port,kind,source,
+                   signal,category,pattern,window,NULL,NULL,? FROM transport_events""", (CHROME,))
+        for table in ("browser_events", "transport_events"):
+            self.assertEqual(db.execute(f"SELECT count(DISTINCT app) FROM {table}").fetchone()[0], 2)
+        self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_interrupted_upgrade_leaves_both_original_tables_intact(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE browser_events(tick,t,ip,port,host,kind,source);
+            CREATE TABLE transport_events(t,category,host,note,noteTime);
+        """)
+        with self.assertRaises(sqlite3.Error):
+            link.initialize_schema(db)
+        for table in ("browser_events", "transport_events"):
+            self.assertNotIn("app", {r[1] for r in db.execute(f"PRAGMA table_info({table})")})
+        self.assertFalse(db.in_transaction)
 
 
 class BrowserLinkTests(unittest.TestCase):
@@ -119,12 +182,12 @@ class BrowserLinkTests(unittest.TestCase):
 
     def tick(self, *flows, valid=True):
         self.now += 3
-        data = sample(self.now, processes=[process(link.APP)], flows=list(flows))
+        data = sample(self.now, processes=[process(link.LEGACY_APP)], flows=list(flows))
         data["sources"] = {"network": valid}
         self.e.ingest(data)
 
-    def queue(self, when, **kwargs):
-        rows = link.unpack(encode([response(when, **kwargs)]), when, 0)
+    def queue(self, when, app=link.LEGACY_APP, **kwargs):
+        rows, _ = link.decode_packet(encode(dict(app=app, rows=[response(when, **kwargs)])), when, 0)
         self.assertEqual(len(rows), 1)
         self.b.pending.extend(rows)
 
@@ -132,7 +195,7 @@ class BrowserLinkTests(unittest.TestCase):
         return self.e.val("SELECT COUNT(*) FROM browser_events")
 
     def first_note(self):
-        return self.e.val("SELECT id FROM notes WHERE kind='first' AND app=?", (link.APP,))
+        return self.e.val("SELECT id FROM notes WHERE kind='first' AND app=?", (link.LEGACY_APP,))
 
     def test_default_registration_and_relaunch(self):
         self.assertFalse(self.ask("snapshot")["brave"]["enabled"])
@@ -169,6 +232,49 @@ class BrowserLinkTests(unittest.TestCase):
         self.assertFalse(self.b.enabled)
         self.assertFalse(self.b.path.exists())
 
+    def test_registration_follows_existing_browser_roots_and_preserves_unrelated_files(self):
+        edge = self.support / "Microsoft Edge"
+        edge.mkdir()
+        file = edge / "NativeMessagingHosts" / (link.HOST + ".json")
+        self.enable()
+        self.assertEqual(file.read_bytes(), self.b.registration.read_bytes())
+        self.assertFalse((self.support / "Chromium").exists())
+        self.b.registration.unlink()
+        self.open_engine()
+        self.assertTrue(self.b.status()["listening"])
+        self.ask("braveLink", enabled=False)
+        self.assertFalse(file.exists())
+        file.write_text("{}")
+        with self.assertRaises(ValueError):
+            self.enable()
+        self.assertFalse(self.b.registration.exists())
+        self.ask("braveLink", enabled=False)
+        self.assertEqual(file.read_text(), "{}")
+        (self.support / "Chromium").symlink_to(edge)
+        file.unlink()
+        with self.assertRaises(ValueError):
+            self.enable()
+        self.assertFalse(file.exists())
+
+    def test_parallel_browser_transfers_and_alerts_match_only_their_own_app(self):
+        self.enable()
+        self.tick()
+        for app, host in ((link.LEGACY_APP, "brave.example"), (CHROME, "chrome.example"),
+                          ("Chromium", "no-socket.example")):
+            self.queue(self.now + 2, app=app, host=host)
+        self.tick(flow(link.LEGACY_APP), dict(flow(CHROME, pid=18, delta=700), lport=24025))
+        self.assertEqual(self.count(), 2)
+        self.assertEqual(self.ask("siteTraffic")["summary"]["assigned"]["traffic"], 1600)
+        for app, host, total in ((link.LEGACY_APP, "brave.example", 600), (CHROME, "chrome.example", 1000)):
+            source, = self.ask("transportReport", browser=app)["sources"]
+            self.assertEqual((source["app"], source["host"]), (app, host))
+            self.assertEqual(self.ask("siteTraffic", browser=app)["summary"]["assigned"]["traffic"], total)
+            case = self.b.matches(self.e, dict(t=self.now, app=app), [
+                dict(scope="Internet", remote="8.8.8.8", ports=[443], rx=300, tx=300)
+            ])
+            self.assertEqual([r["host"] for r in case["matches"]], [host])
+        self.assertEqual(self.ask("transportReport", browser="Chromium")["sources"], [])
+
     def test_native_helper_to_case_and_privacy(self):
         # The real executable checks wall-clock freshness independently.
         self.now = int(time.time()) - 6
@@ -179,8 +285,14 @@ class BrowserLinkTests(unittest.TestCase):
         payload = encode([row, row, response(self.now + 1, port=80, host="unmatched.example"),
                           response(self.now + 1, url="https://unused.example/private")])
         manifest = json.loads(self.b.registration.read_text())
+        # This fixture runs under Python. Substitute only the browser lookup
+        # in a disposable sibling module, leaving the host script unchanged.
+        helper = self.home / "brave_host"
+        helper.write_bytes(Path(manifest["path"]).read_bytes())
+        helper.chmod(0o700)
+        (self.home / "browsers.py").write_text(f"def parent_app(): return {link.LEGACY_APP!r}\n")
         result = subprocess.run(
-            [manifest["path"], manifest["allowed_origins"][0]],
+            [str(helper), manifest["allowed_origins"][0]],
             cwd=self.home, env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"},
             input=struct.pack("=I", len(payload)) + payload, capture_output=True, timeout=5,
         )
@@ -189,7 +301,7 @@ class BrowserLinkTests(unittest.TestCase):
         while self.b.last < row["t"] and time.monotonic() < deadline:
             time.sleep(.01)
         self.assertEqual(self.b.last, row["t"])
-        self.tick(flow(link.APP))
+        self.tick(flow(link.LEGACY_APP))
         self.assertEqual(self.count(), 1)
         event = self.first_note()
         case = self.ask("eventDetail", note=event)
@@ -199,7 +311,7 @@ class BrowserLinkTests(unittest.TestCase):
         self.assertEqual(match["last"], row["t"])
         self.assertFalse(self.e.val("SELECT reviewed FROM notes WHERE id=?", (event,)))
         columns = {r[1] for r in self.e.db.execute("PRAGMA table_info(browser_events)")}
-        self.assertEqual(columns, {"tick", "t", "ip", "port", "host", "source", "kind"})
+        self.assertEqual(columns, {"tick", "t", "ip", "port", "host", "source", "kind", "app"})
         self.tick()
         self.assertFalse(self.b.pending)
         for action in ("snapshot", "triage", "history", "investigate"):
@@ -222,7 +334,7 @@ class BrowserLinkTests(unittest.TestCase):
         self.ask("resume")
         self.tick()
         self.queue(self.now + 2)
-        self.tick(flow(link.APP))
+        self.tick(flow(link.LEGACY_APP))
         self.assertEqual(self.count(), 1)
         event = self.first_note()
         self.queue(self.now + 1, host="before-pause.example")
@@ -235,7 +347,7 @@ class BrowserLinkTests(unittest.TestCase):
         self.ask("resume")
         self.assertTrue(self.b.path.is_socket())
         self.tick()
-        self.tick(flow(link.APP))
+        self.tick(flow(link.LEGACY_APP))
         self.assertEqual(self.count(), 1)
         self.ask("clear")
         self.assertFalse(self.e.live)
@@ -245,16 +357,16 @@ class BrowserLinkTests(unittest.TestCase):
         self.ask("resume")
         self.tick()
         self.queue(self.now + 1)
-        self.tick(flow(link.APP))
+        self.tick(flow(link.LEGACY_APP))
         self.assertEqual(self.count(), 1)
 
     def test_only_transferring_brave_endpoint_and_corresponding_interval(self):
         self.enable()
         self.tick()
         self.queue(self.now + 2)
-        self.tick(flow("Another app", pid=18), flow(link.APP, ip="1.1.1.1"),
-                  flow(link.APP, port=8443), dict(flow(link.APP), drx=0, dtx=0))
-        self.tick(flow(link.APP))
+        self.tick(flow("Another app", pid=18), flow(link.LEGACY_APP, ip="1.1.1.1"),
+                  flow(link.LEGACY_APP, port=8443), dict(flow(link.LEGACY_APP), drx=0, dtx=0))
+        self.tick(flow(link.LEGACY_APP))
         self.assertEqual(self.count(), 0)
         # A reply arriving one poll late belongs to the earlier transfer.
         earlier = self.now
@@ -263,7 +375,7 @@ class BrowserLinkTests(unittest.TestCase):
         self.assertEqual(self.count(), 1)
         self.assertEqual(self.e.val("SELECT tick FROM browser_events"), earlier)
         peer = dict(remote="8.8.8.8", ports=[443], scope="Internet", rx=5, tx=0)
-        note = dict(t=earlier, app=link.APP)
+        note = dict(t=earlier, app=link.LEGACY_APP)
         def matches(at=earlier, **changes):
             return self.b.matches(self.e, dict(note, t=at), [dict(peer, **changes)])["matches"]
         self.assertTrue(matches())
@@ -284,10 +396,10 @@ class BrowserLinkTests(unittest.TestCase):
         self.assertFalse(matches(rx=0))
         self.assertIsNone(self.b.matches(self.e, dict(note, app="Other"), [peer]))
         self.queue(self.now + 1)
-        self.tick(flow(link.APP), valid=False)
+        self.tick(flow(link.LEGACY_APP), valid=False)
         self.assertFalse(self.b.pending)
         self.assertFalse(self.b.recent)
-        self.tick(flow(link.APP))
+        self.tick(flow(link.LEGACY_APP))
         self.assertEqual(self.count(), 1)
 
     def test_retention_never_resurrects_expired_hosts_and_cap_is_bounded(self):
@@ -295,7 +407,7 @@ class BrowserLinkTests(unittest.TestCase):
         self.tick()
         for i in range(4):
             self.queue(self.now + 1, host=f"h{i}.example")
-            self.tick(flow(link.APP))
+            self.tick(flow(link.LEGACY_APP))
         self.assertEqual(self.count(), 4)
         with patch.object(link, "CAP", 2):
             self.e.clean(self.now)
@@ -312,8 +424,8 @@ class BrowserLinkTests(unittest.TestCase):
         self.tick()
         for i in range(401):
             self.queue(self.now + 2, host=f"h{i}.example")
-        self.tick(flow(link.APP))
-        note = dict(t=self.now, app=link.APP)
+        self.tick(flow(link.LEGACY_APP))
+        note = dict(t=self.now, app=link.LEGACY_APP)
         peer = dict(remote="8.8.8.8", ports=[443], scope="Internet", rx=3, tx=0, arrived=True)
         result = self.b.matches(self.e, note, [peer], now=self.now)
         self.assertEqual(len(result["matches"]), 100)
@@ -373,7 +485,7 @@ class BrowserLinkTests(unittest.TestCase):
                 data = encode(dict(old, **change))
                 f.write_bytes(data)
                 self.assertFalse(self.b.registered(moved=True))
-                with self.assertRaisesRegex(ValueError, "different Brave host"):
+                with self.assertRaisesRegex(ValueError, "different native host"):
                     self.ask("braveLink", enabled=True)
                 self.assertFalse(self.b.folder.exists())
                 self.ask("braveLink", enabled=False)
@@ -409,7 +521,7 @@ class BrowserLinkTests(unittest.TestCase):
         self.b.path.unlink()
         self.enable()
         with patch.object(self.b, "record", side_effect=sqlite3.OperationalError("busy")):
-            self.tick(flow(link.APP))
+            self.tick(flow(link.LEGACY_APP))
         self.assertTrue(self.b.error)
         self.assertEqual(self.count(), 0)
         self.assertTrue(self.first_note())

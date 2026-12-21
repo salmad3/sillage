@@ -13,7 +13,7 @@ assets="${MACSCOPE_RESOURCES:-$source_dir}"
 resources=("$work/LICENSE" "$assets/index.html" "$assets/engine.py" "$assets/collector.py"
            "$assets/insights.py" "$assets/triage.py" "$assets/identity.py"
            "$assets/routing.py" "$assets/routes.bin" "$assets/evidence.py" "$assets/casefile.py"
-           "$assets/popup_site.py" "$assets/traffic.py" "$assets/transport.py" "$assets/browserlink.py" "$assets/brave_host" "$assets/trace.py" "$assets/Network-demo.pcapng")
+           "$assets/browsers.py" "$assets/popup_site.py" "$assets/traffic.py" "$assets/transport.py" "$assets/browserlink.py" "$assets/brave_host" "$assets/trace.py" "$assets/Network-demo.pcapng")
 for f in "$source_dir/Sillage.swift" "${resources[@]}"; do
     [ -s "$f" ] || { printf 'Missing %s\n' "$f" >&2; exit 1; }
 done
@@ -54,8 +54,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleVersion</key><string>12</string>
-    <key>CFBundleShortVersionString</key><string>2.8.0</string>
+    <key>CFBundleVersion</key><string>13</string>
+    <key>CFBundleShortVersionString</key><string>2.9.0</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>

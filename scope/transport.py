@@ -1,4 +1,4 @@
-"""Passive Brave observations. No connection, certificate or content probes.
+"""Passive browser observations. No connection, certificate or content probes.
 
 The opt-in companion reports a hostname, an error or protocol transition,
 and the available browser initiator. Clock proximity and shared hostnames
@@ -17,13 +17,13 @@ CREATE TABLE IF NOT EXISTS transport_events(
     host TEXT NOT NULL, port INTEGER NOT NULL, kind TEXT NOT NULL,
     source TEXT NOT NULL, signal TEXT NOT NULL, category TEXT NOT NULL,
     pattern TEXT NOT NULL DEFAULT '', window INTEGER NOT NULL,
-    note INTEGER, noteTime INTEGER,
-    UNIQUE(t,host,port,kind,source,signal)
+    note INTEGER, noteTime INTEGER, app TEXT NOT NULL,
+    UNIQUE(app,t,host,port,kind,source,signal)
 );
-CREATE INDEX IF NOT EXISTS transport_host ON transport_events(category,host,t);
+CREATE INDEX IF NOT EXISTS transport_time ON transport_events(t);
+CREATE INDEX IF NOT EXISTS transport_host ON transport_events(app,category,host,t);
 CREATE INDEX IF NOT EXISTS transport_note ON transport_events(note,noteTime);
 """
-APP = "Brave Browser"
 CAP = 20000
 PAGE = 60
 DEFAULTS = {
@@ -199,41 +199,42 @@ def _pattern(engine, row, cfg, clusters, repeats):
     direct = _DIRECT.get(row["signal"])
     if direct:
         return direct
-    host, t, category = row["host"], row["t"], SIGNALS[row["signal"]]
+    app, host, t, category = row["app"], row["host"], row["t"], SIGNALS[row["signal"]]
     start = t - cfg["window"]
     if category == "http":
         # A shared hostname does not prove an automatic fallback, and two
         # events rounded to the same second have no reliable ordering.
         if engine.val(
-            """SELECT 1 FROM transport_events WHERE host=? AND t>? AND t<?
+            """SELECT 1 FROM transport_events WHERE app=? AND host=? AND t>? AND t<?
                AND ((category='cert' AND ?) OR (category='tls' AND ?)) LIMIT 1""",
-            (host, start, t, cfg["cert"], cfg["tls"]),
+            (app, host, start, t, cfg["cert"], cfg["tls"]),
         ):
             return "fallback"
         return ""
     if category == "cert":
-        if t not in clusters:
-            clusters[t] = engine.val(
+        key = app, t
+        if key not in clusters:
+            clusters[key] = engine.val(
                 """SELECT COUNT(*) FROM (SELECT DISTINCT host FROM transport_events
-                   WHERE t>? AND t<=? AND category='cert' ORDER BY t DESC LIMIT ?)""",
-                (start, t, cfg["hosts"]),
+                   WHERE app=? AND t>? AND t<=? AND category='cert' ORDER BY t DESC LIMIT ?)""",
+                (app, start, t, cfg["hosts"]),
             )
-        if clusters[t] >= cfg["hosts"]:
+        if clusters[key] >= cfg["hosts"]:
             return "cluster"
-    key = category, host, t
+    key = app, category, host, t
     if key not in repeats:
         repeats[key] = engine.val(
             """SELECT COUNT(*) FROM (SELECT DISTINCT t FROM transport_events
-               WHERE category=? AND host=? AND t>? AND t<=? LIMIT ?)""",
-            (category, host, start, t, cfg["repeat"]),
+               WHERE app=? AND category=? AND host=? AND t>? AND t<=? LIMIT ?)""",
+            (app, category, host, start, t, cfg["repeat"]),
         )
     return "repeat" if repeats[key] >= cfg["repeat"] else ""
 
 
-def _notify(engine, tick, candidates, cfg):
+def _notify(engine, tick, app, candidates, cfg):
     if engine.val(
         "SELECT 1 FROM notes WHERE kind='transport' AND app=? AND t=? LIMIT 1",
-        (APP, tick),
+        (app, tick),
     ):
         return
     for pattern, (title, body, cool) in _ALERTS.items():
@@ -242,13 +243,13 @@ def _notify(engine, tick, candidates, cfg):
         if engine.val(
             """SELECT 1 FROM notes WHERE kind='transport' AND app=? AND title=?
                AND t BETWEEN ? AND ? LIMIT 1""",
-            (APP, title, tick - cool, tick),
+            (app, title, tick - cool, tick),
         ):
             continue
         note = engine.db.execute(
             """INSERT INTO notes(t,kind,app,title,body,level)
                VALUES(?,'transport',?,?,?,'Review')""",
-            (tick, APP, title, body.format(**cfg)),
+            (tick, app, title, body.format(**cfg)),
         ).lastrowid
         engine.db.execute(
             "UPDATE transport_events SET note=?,noteTime=? WHERE id=?",
@@ -264,11 +265,18 @@ def observe(engine, tick, raw_rows):
     cfg = settings(engine)
     if not cfg["enabled"]:
         return 0
-    batch = [
-        r
-        for r in islice(raw_rows, 2048)
-        if valid(r, tick) and cfg[SIGNALS[r["signal"]]]
-    ]
+    batch = []
+    for row in islice(raw_rows, 2048):
+        # Only the receiver supplies app. Keep the extension wire schema
+        # closed and never guess a browser when attribution is missing.
+        if type(row) is not dict:
+            continue
+        fields = row.copy()
+        app = fields.pop("app", None)
+        if type(app) is not str or app not in browserlink.APPS:
+            continue
+        if valid(fields, tick) and cfg[SIGNALS[fields["signal"]]]:
+            batch.append(row)
     if not batch:
         return 0
     batch.sort(key=lambda r: r["t"])
@@ -278,8 +286,9 @@ def observe(engine, tick, raw_rows):
     try:
         for row in batch:
             cur = db.execute(
-                """INSERT OR IGNORE INTO transport_events(t,tick,host,port,kind,source,signal,category,window)
-                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                """INSERT OR IGNORE INTO transport_events(
+                       t,tick,host,port,kind,source,signal,category,window,app
+                   ) VALUES(?,?,?,?,?,?,?,?,?,?)""",
                 (
                     row["t"],
                     tick,
@@ -290,6 +299,7 @@ def observe(engine, tick, raw_rows):
                     row["signal"],
                     SIGNALS[row["signal"]],
                     cfg["window"],
+                    row["app"],
                 ),
             )
             if cur.rowcount:
@@ -301,9 +311,10 @@ def observe(engine, tick, raw_rows):
                 db.execute(
                     "UPDATE transport_events SET pattern=? WHERE id=?", (pattern, ident)
                 )
-                candidates[pattern] = ident
-        if candidates and cfg["alerts"]:
-            _notify(engine, tick, candidates, cfg)
+                candidates.setdefault(row["app"], {})[pattern] = ident
+        if cfg["alerts"]:
+            for app, alerts in candidates.items():
+                _notify(engine, tick, app, alerts, cfg)
         if added:
             cleanup(engine, tick - min(604800, engine.retention))
     except BaseException:
@@ -331,14 +342,14 @@ def erase(engine):
     """Invoked in the companion-disable and clear-history transactions."""
     engine.browser.signals.clear()
     engine.db.execute("DELETE FROM transport_events")
-    engine.db.execute("DELETE FROM notes WHERE kind='transport' AND app=?", (APP,))
+    engine.db.execute("DELETE FROM notes WHERE kind='transport'")
 
 
 _SELECT = """
-SELECT e.t,e.host,e.port,e.kind,e.source,e.signal,e.category,e.pattern,e.window,
+SELECT e.app,e.t,e.host,e.port,e.kind,e.source,e.signal,e.category,e.pattern,e.window,
        n.id AS note,n.t AS noteTime
 FROM transport_events e LEFT JOIN notes n ON n.id=e.note AND n.t=e.noteTime
-    AND n.kind='transport' AND n.app='Brave Browser'
+    AND n.kind='transport' AND n.app=e.app
 """
 
 
@@ -347,6 +358,7 @@ def report(engine, now, q):
     offset = q.get("offset", 0)
     selected = q.get("filter", "all")
     search = q.get("search", "")
+    app = q.get("browser", "")
     if (
         type(span) is not int
         or span < 1
@@ -354,11 +366,16 @@ def report(engine, now, q):
         or not 0 <= offset <= CAP
         or selected not in ("all", "cert", "tls", "redirect", "http", "flagged")
         or not isinstance(search, str)
+        or type(app) is not str
+        or (app and app not in browserlink.APPS)
     ):
         raise ValueError("Choose a valid transport history range and filter.")
     span = min(604800, engine.retention, span)
     condition = " WHERE e.t BETWEEN ? AND ? AND e.tick<=? AND ?"
     args = [now - span, now, now, engine.browser.enabled]
+    if app:
+        condition += " AND e.app=?"
+        args.append(app)
     counts = {"cert": 0, "tls": 0, "redirect": 0, "http": 0, "flagged": 0}
     for category, count, flagged in engine.db.execute(
         "SELECT category,COUNT(*),SUM(pattern!='') FROM transport_events e"
@@ -390,6 +407,8 @@ def report(engine, now, q):
         configure(engine, {}),
         now=now,
         browser=engine.browser.status(),
+        browsers=list(browserlink.APPS),
+        selectedBrowser=app,
         live=engine.live,
         span=span,
         rows=rows,
@@ -403,7 +422,8 @@ def report(engine, now, q):
 
 def evidence(engine, note, now):
     """Return only same-host or same-category support for a saved alert."""
-    if note["app"] != APP:
+    app = note["app"]
+    if app not in browserlink.APPS:
         return None
     end = note["t"]
     floor = now - min(604800, engine.retention)
@@ -414,15 +434,15 @@ def evidence(engine, note, now):
     pattern, window = "", 60
     if note["kind"] == "transport":
         anchor = engine.db.execute(
-            """SELECT * FROM transport_events WHERE note=? AND noteTime=?
+            """SELECT * FROM transport_events WHERE app=? AND note=? AND noteTime=?
                AND t BETWEEN ? AND ?""",
-            (note["id"], end, floor, end),
+            (app, note["id"], end, floor, end),
         ).fetchone()
         if not anchor:
             return empty
         pattern, window, end = anchor["pattern"], anchor["window"], anchor["t"]
-    condition = " WHERE e.t>? AND e.t<=? AND e.tick<=?"
-    args = [max(floor - 1, end - window), end, note["t"]]
+    condition = " WHERE e.app=? AND e.t>? AND e.t<=? AND e.tick<=?"
+    args = [app, max(floor - 1, end - window), end, note["t"]]
     if anchor:
         if pattern == "cluster":
             condition += " AND e.category='cert'"

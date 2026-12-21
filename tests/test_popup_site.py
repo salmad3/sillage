@@ -11,6 +11,8 @@ import popup_site
 import transport
 
 NOW = 1800000000
+BRAVE = "Brave Browser"
+CHROME = "Google Chrome"
 ACTIVE = "store.example"
 DEST = "images.example"
 IP = "8.8.8.8"
@@ -25,9 +27,9 @@ CREATE TABLE connections(id TEXT PRIMARY KEY, app TEXT, scope TEXT, remote TEXT,
 CREATE TABLE socket_delta(t INTEGER, session TEXT, rx INTEGER, tx INTEGER,
     PRIMARY KEY (t,session)) WITHOUT ROWID;
 CREATE TABLE browser_events(tick INTEGER,t INTEGER,ip TEXT,port INTEGER,host TEXT,kind TEXT,source TEXT,
-    PRIMARY KEY (tick,t,ip,port,host,kind,source)) WITHOUT ROWID;
+    app TEXT NOT NULL, PRIMARY KEY (tick,app,t,ip,port,host,kind,source)) WITHOUT ROWID;
 CREATE TABLE transport_events(t INTEGER,tick INTEGER,host TEXT,port INTEGER,kind TEXT,source TEXT,
-    signal TEXT,pattern TEXT);
+    signal TEXT,pattern TEXT,app TEXT NOT NULL);
 """
 
 
@@ -39,10 +41,10 @@ class PopupTest(unittest.TestCase):
         self.db.executescript(TABLES)
         self.db.execute("PRAGMA trusted_schema=OFF")
 
-    def query(self, host=ACTIVE):
+    def query(self, host=ACTIVE, app=BRAVE):
         self.db.execute("PRAGMA query_only=ON")
         try:
-            result = popup_site.read_site(self.db, host, NOW)
+            result = popup_site.read_site(self.db, host, NOW, app)
             self.assertEqual(result["host"], host)
             self.assertEqual((result["start"], result["end"]), (NOW - 299, NOW))
             self.assertEqual(len(result["series"]), 30)
@@ -56,7 +58,7 @@ class PopupTest(unittest.TestCase):
             self.db.execute("PRAGMA query_only=OFF")
 
     def sample(self, at=0, session="one", rx=120, tx=15, *, ip=IP, port=443,
-               app="Brave Browser", scope="Internet", detail=True):
+               app=BRAVE, scope="Internet", detail=True):
         t = NOW + at
         if detail:
             self.db.execute("INSERT OR IGNORE INTO detail_ticks VALUES (?)", (t,))
@@ -65,20 +67,55 @@ class PopupTest(unittest.TestCase):
         )
         self.db.execute("INSERT INTO socket_delta VALUES(?,?,?,?)", (t, session, rx, tx))
 
-    def event(self, at=0, host=DEST, source=ACTIVE, *, ip=IP, port=443, kind="site", age=0):
+    def event(self, at=0, host=DEST, source=ACTIVE, *, ip=IP, port=443, kind="site", age=0,
+              app=BRAVE):
         t = NOW + at
         self.db.execute(
-            "INSERT OR IGNORE INTO browser_events VALUES(?,?,?,?,?,?,?)",
-            (t, t - age, ip, port, host, kind, source),
+            "INSERT OR IGNORE INTO browser_events VALUES(?,?,?,?,?,?,?,?)",
+            (t, t - age, ip, port, host, kind, source, app),
         )
 
     def signal(self, at=0, host=DEST, source=ACTIVE, *, port=443, kind="site",
-               signal="ERR_CERT_DATE_INVALID", pattern=""):
+               signal="ERR_CERT_DATE_INVALID", pattern="", app=BRAVE):
         t = NOW + at
         self.db.execute(
-            "INSERT INTO transport_events VALUES(?,?,?,?,?,?,?,?)",
-            (t, t, host, port, kind, source, signal, pattern),
+            "INSERT INTO transport_events VALUES(?,?,?,?,?,?,?,?,?)",
+            (t, t, host, port, kind, source, signal, pattern, app),
         )
+
+    def test_same_site_and_endpoint_in_two_browsers(self):
+        self.sample()
+        self.event()
+        self.sample(session="chrome", rx=70, tx=2, app=CHROME)
+        self.event(app=CHROME)
+        self.signal(host="chrome.example", pattern="repeat", app=CHROME)
+        brave = self.query()
+        self.assertEqual((brave["matches"], brave["signals"], brave["flags"]), (1, 0, 0))
+        self.assertEqual((brave["rx"], brave["tx"], brave["series"][-1]), (120, 15, 135))
+        self.assertNotIn("chrome.example", json.dumps(brave))
+        chrome = self.query(app=CHROME)
+        self.assertEqual((chrome["matches"], chrome["signals"], chrome["flags"]), (1, 1, 1))
+        self.assertEqual((chrome["rx"], chrome["tx"], chrome["series"][-1]), (70, 2, 72))
+        self.event(source="competing.example", app=CHROME)
+        self.assertEqual(self.query(), brave)
+        shared = self.query(app=CHROME)
+        self.assertEqual((shared["connections"], shared["sharedConnections"]), (0, 1))
+        self.assertEqual(shared["series"], [0] * 30)
+        self.assertNotIn("competing.example", json.dumps(shared))
+
+    def test_no_fallback_to_another_browser(self):
+        self.sample(app=CHROME)
+        self.event()
+        for app in (BRAVE, CHROME, "Unknown", "%"):
+            with self.subTest(app=app):
+                self.assertEqual(self.query(app=app)["rows"], [])
+        self.sample(session="brave")
+        self.signal()
+        self.assertEqual(self.query(app=CHROME)["rows"], [])
+        self.assertEqual(self.query(app="Unknown")["rows"], [])
+        for app in ("", None, False, []):
+            with self.subTest(app=app), self.assertRaises(ValueError):
+                self.query(app=app)
 
     def test_only_exact_active_dns_and_opt_in(self):
         self.event()
@@ -167,7 +204,7 @@ class PopupTest(unittest.TestCase):
         self.assertEqual((result["connections"], result["sharedConnections"]), (0, 2))
         self.assertEqual(result["tx"], 0)
 
-    def test_only_positive_public_brave_deltas_with_details(self):
+    def test_only_positive_public_browser_deltas_with_details(self):
         for i, params in enumerate((
             {"ip": "1.1.1.1"}, {"app": "Other"}, {"scope": "Private"},
             {"rx": 0, "tx": 0}, {"detail": False}, {"port": 8443},

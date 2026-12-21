@@ -1,4 +1,4 @@
-"""Sillage local engine. Private dashboard pipe and optional local Brave receiver."""
+"""Sillage local engine. Private dashboard pipe and optional local browser receiver."""
 
 import collections
 import fcntl
@@ -187,9 +187,8 @@ class Engine:
             "PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE; PRAGMA temp_store=MEMORY; PRAGMA synchronous=NORMAL;"
             + SCHEMA
             + insights.SCHEMA
-            + browserlink.SCHEMA
-            + transport.SCHEMA
         )
+        browserlink.initialize_schema(self.db)
         retention = self.val("SELECT val FROM prefs WHERE key='retention'")
         self.retention = retention if retention in (3600, 86400, WEEK) else WEEK
         self.thresholds = insights.load_setting(
@@ -937,11 +936,12 @@ class Engine:
                 floor=t-data["span"]
                 data["link"]=self.browser.status()
                 data["sources"]=self.rows(
-                    """SELECT b.t,b.tick,b.ip,b.port,b.host,b.source,b.kind
+                    """SELECT b.t,b.tick,b.ip,b.port,b.host,b.source,b.kind,b.app
                        FROM browser_events b JOIN detail_ticks d ON d.t=b.tick
                        WHERE b.tick BETWEEN ? AND ? AND b.t BETWEEN ? AND ?
-                       ORDER BY b.tick DESC,b.t DESC LIMIT 100""",
-                    (floor,t,floor,t)
+                         AND (?='' OR b.app=?)
+                       ORDER BY b.tick DESC,b.t DESC,b.app LIMIT 100""",
+                    (floor,t,floor,t,data["selectedBrowser"],data["selectedBrowser"])
                 ) if self.browser.enabled else []
                 return data
             if action == "eventDetail":

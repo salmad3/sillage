@@ -530,6 +530,21 @@ button.cfNet > span:first-child small {
   padding-left: 20px;
   margin: 6px 0;
 }
+.cfExtensionPage {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 5px 0;
+}
+#extensionPage {
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--stroke);
+  border-radius: 2px;
+  color: var(--fg);
+  background: var(--bg);
+}
 .cfSetup small {
   font-size: 13px;
   color: var(--dim);

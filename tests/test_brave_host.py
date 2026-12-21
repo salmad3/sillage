@@ -15,6 +15,7 @@ import unittest
 
 DIR = Path(__file__).resolve().parents[1] / "scope"
 HOST = DIR / "brave_host"
+APP = "Brave Browser"
 EXT = "mcfgfbcobllidefogjblgbkkjbemmnen"
 ORIGIN = "chrome-extension://" + EXT + "/"
 OK = struct.pack("=I", 4) + b"true"
@@ -46,8 +47,20 @@ class NativePortTests(unittest.TestCase):
         # Keep AF_UNIX paths below Darwin's 104-byte limit.
         temporary = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(temporary.cleanup)
-        self.helper = HOST
         self.home = Path(temporary.name)
+        # A Python test process has no browser identity. Keep the stand-in
+        # beside an unmodified copy of the helper, inside this test's bundle.
+        bundle = self.home / "Resources"
+        bundle.mkdir(mode=0o700)
+        self.helper = bundle / HOST.name
+        self.helper.write_bytes(HOST.read_bytes())
+        self.helper.chmod(0o700)
+        reader = bundle / "popup_site.py"
+        reader.write_bytes((DIR / reader.name).read_bytes())
+        reader.chmod(0o600)
+        self.lookup = bundle / "browsers.py"
+        self.lookup.write_text(f"def parent_app(): return {APP!r}\n")
+        self.lookup.chmod(0o600)
         self.path = self.home / "Library/Application Support/MacScope/brave.sock"
         self.path.parent.mkdir(mode=0o700, parents=True)
         self.endpoint = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
@@ -68,6 +81,16 @@ class NativePortTests(unittest.TestCase):
             self.assertEqual((proc.returncode, stderr), (0, b""))
             return stdout
 
+    def receive(self):
+        packet = self.endpoint.recv(4096)
+        self.assertLessEqual(len(packet), 2000)
+        envelope = json.loads(packet)
+        self.assertEqual(set(envelope), {"app", "rows"})
+        self.assertEqual(envelope["app"], APP)
+        self.assertIsInstance(envelope["rows"], list)
+        self.assertTrue(envelope["rows"])
+        return envelope["rows"]
+
     def test_manifest(self):
         manifest = json.loads((DIR / "BraveSource/manifest.json").read_text())
         public = base64.b64decode(manifest["key"], validate=True)
@@ -76,10 +99,30 @@ class NativePortTests(unittest.TestCase):
         self.assertEqual(set(manifest["permissions"]), {"webRequest", "nativeMessaging"})
         self.assertEqual(set(manifest["host_permissions"]), {"https://*/*", "http://*/*"})
         self.assertEqual(manifest["incognito"], "not_allowed")
-        self.assertEqual(manifest["version"], "1.4.2")
+        self.assertEqual(manifest["version"], "1.5.0")
         self.assertIn("Sillage", manifest["name"])
         self.assertNotIn("content_scripts", manifest)
         self.assertTrue(os.access(HOST, os.X_OK))
+
+    def test_real_helper_rejects_non_browser_parent(self):
+        self.helper = HOST
+        self.site_fixture()
+        self.assertEqual(self.invoke(frame([event()])), b"")
+        self.assertEqual(self.query(), b"")
+        with self.assertRaises(socket.timeout):
+            self.endpoint.recv(4096)
+
+    def test_browser_lookup_must_be_a_trusted_sibling(self):
+        self.lookup.chmod(0o666)
+        self.assertEqual(self.invoke(frame([event()])), b"")
+        outside = self.home / "browsers.py"
+        self.lookup.rename(outside)
+        outside.chmod(0o600)
+        self.assertEqual(self.invoke(frame([event()])), b"")
+        self.lookup.symlink_to(outside)
+        self.assertEqual(self.invoke(frame([event()])), b"")
+        with self.assertRaises(socket.timeout):
+            self.endpoint.recv(4096)
 
     def test_unauthorized_or_missing_receiver(self):
         for origin in ("", "chrome-extension://" + "a" * 32 + "/", ORIGIN + "x"):
@@ -98,11 +141,12 @@ class NativePortTests(unittest.TestCase):
         a = [event(), event(ip="2606:4700:4700::1111", source="a"*32, kind="extension")]
         b = [event(kind="unknown", source=""), event(kind="navigation", source="")]
         self.assertEqual(self.invoke(frame(a) + frame(b)), OK * 3)
-        self.assertEqual(json.loads(self.endpoint.recv(4096)), a)
-        self.assertEqual(json.loads(self.endpoint.recv(4096)), b)
+        self.assertEqual(self.receive(), a)
+        self.assertEqual(self.receive(), b)
 
     def test_untrusted_fields_and_no_metadata_leaks(self):
         bad = [
+            event(app="Google Chrome"), event(app=APP),
             event(url="https://example.org/secret"), event(host="abc.example/path"),
             event(host="my.test?foo=secret"), event(source="me@foo.example"),
             event(kind="extension", source="wrong"), event(kind="unknown"), event(source=None),
@@ -114,7 +158,7 @@ class NativePortTests(unittest.TestCase):
         ]
         clean = event()
         self.assertEqual(self.invoke(frame(bad + [clean])), 2 * OK)
-        self.assertEqual(json.loads(self.endpoint.recv(4096)), [clean])
+        self.assertEqual(self.receive(), [clean])
 
     def test_transport_allowlist_and_mixed_delivery(self):
         labels = [
@@ -133,7 +177,7 @@ class NativePortTests(unittest.TestCase):
         self.assertEqual(self.invoke(frame(rows)), 2 * OK)
         received = []
         while len(received) < len(rows):
-            received.extend(json.loads(self.endpoint.recv(4096)))
+            received.extend(self.receive())
         self.assertEqual(received, rows)
 
     def test_invalid_signals_and_raw_data_are_discarded(self):
@@ -144,6 +188,7 @@ class NativePortTests(unittest.TestCase):
                 "HTTP_RESPONSE extra", "ERR_CERT_END", "ERR_CERT_SELF_SIGNED_LOCAL_NETWORK",
             )
         ] + [
+            transport(app="Google Chrome"), transport(app=APP),
             transport(ip="1.1.1.1"), transport(host="1.1.1.1"), transport(source="2606:4700:4700::1111"),
             transport(host="test.local"), transport(host="192.168.1.1"),
             transport(host="test.example/sensitive"), transport(host="media.example?query"),
@@ -153,7 +198,7 @@ class NativePortTests(unittest.TestCase):
         ]
         clean = transport(signal="HTTP_REDIRECT")
         self.assertEqual(self.invoke(frame(bad + [clean])), 2 * OK)
-        self.assertEqual(json.loads(self.endpoint.recv(4096)), [clean])
+        self.assertEqual(self.receive(), [clean])
 
     def test_invalid_or_truncated_frames(self):
         for item in (b"\x02", struct.pack("=I", 65537), struct.pack("=I", 0),
@@ -173,9 +218,7 @@ class NativePortTests(unittest.TestCase):
                 proc.stdin.flush()
             found = []
             while len(found) < len(rows):
-                packet = self.endpoint.recv(4096)
-                self.assertLessEqual(len(packet), 2000)
-                found.extend(json.loads(packet))
+                found.extend(self.receive())
             self.assertEqual(found, rows)
             self.assertEqual(proc.communicate(timeout=4), (OK, b""))
 
@@ -196,21 +239,22 @@ class NativePortTests(unittest.TestCase):
                 db.executescript("""
                     CREATE TABLE prefs(key TEXT PRIMARY KEY,val INTEGER);
                     INSERT INTO prefs VALUES('brave',1),('retention',3600);
-                    CREATE TABLE browser_events(tick,t,ip,port,host,kind,source);
+                    CREATE TABLE browser_events(tick,t,ip,port,host,kind,source,app);
                     CREATE TABLE connections(id,app,scope,remote,rport);
                     CREATE TABLE socket_delta(t,session,rx,tx);
                     CREATE TABLE detail_ticks(t);
                     CREATE TABLE readings(t);
                     CREATE TABLE settings(key,value);
-                    CREATE TABLE transport_events(t,tick,host,port,kind,source,signal,pattern);
+                    CREATE TABLE transport_events(t,tick,host,port,kind,source,signal,pattern,app);
                     INSERT INTO connections VALUES('abc','Brave Browser','Internet','8.8.8.8',443);
                 """)
                 db.execute("INSERT INTO detail_ticks VALUES(?)", (now,))
                 db.execute("INSERT INTO readings VALUES(?)", (now,))
                 db.execute("INSERT INTO socket_delta VALUES(?,'abc',125,20)", (now,))
-                db.executemany("INSERT INTO browser_events VALUES(?,?,'8.8.8.8',443,?,'site',?)", (
-                    (now, now, "assets.example", "store.example"),
-                    (now, now, "unrelated.example", "other.example"),
+                db.executemany("INSERT INTO browser_events VALUES(?,?,'8.8.8.8',443,?,'site',?,?)", (
+                    (now, now, "assets.example", "store.example", APP),
+                    (now, now, "unrelated.example", "other.example", APP),
+                    (now, now, "other-browser.example", "store.example", "Google Chrome"),
                 ))
         finally:
             db.close()
@@ -226,6 +270,7 @@ class NativePortTests(unittest.TestCase):
         before = path.read_bytes()
         # The working directory of the process must not control imports.
         (self.home / "popup_site.py").write_text("raise RuntimeError('wrong module')\n")
+        (self.home / "browsers.py").write_text("raise RuntimeError('wrong module')\n")
         request = frame(dict(action="site", host="store.example"))
         reply = self.invoke(request + frame([event()]))
         self.assertTrue(reply.startswith(OK))
@@ -239,6 +284,7 @@ class NativePortTests(unittest.TestCase):
         self.assertEqual(parsed["site"]["host"], "store.example")
         self.assertTrue(parsed["site"]["enabled"])
         self.assertIn(b"assets.example", body)
+        self.assertNotIn(b"other-browser.example", body)
         self.assertNotIn(b"unrelated.example", body)
         self.assertNotIn(b"other.example", body)
         self.assertNotIn(str(self.home).encode(), body)
@@ -256,7 +302,8 @@ class NativePortTests(unittest.TestCase):
                      "store.example:443", "site.example\n", "a" * 64 + ".example"):
             with self.subTest(host=host):
                 self.assertEqual(self.query(host), null)
-        for unexpected in (dict(sql="SELECT 1"), dict(action="lookup"), dict(path="other.sqlite")):
+        for unexpected in (dict(sql="SELECT 1"), dict(action="lookup"), dict(path="other.sqlite"),
+                           dict(app="Google Chrome"), dict(app=APP)):
             self.assertEqual(self.query(**unexpected), null)
         duplicate = b'{"action":"site","host":"other.example","host":"store.example"}'
         self.assertEqual(self.invoke(struct.pack("=I", len(duplicate)) + duplicate), null)
@@ -267,14 +314,10 @@ class NativePortTests(unittest.TestCase):
 
     def test_site_query_only_and_reply_size_boundary(self):
         self.site_fixture()
-        bundle = self.home / "Resources"
-        bundle.mkdir(mode=0o700)
-        self.helper = bundle / "brave_host"
-        self.helper.write_bytes(HOST.read_bytes())
-        self.helper.chmod(0o700)
-        module = bundle / "popup_site.py"
+        module = self.helper.with_name("popup_site.py")
         module.write_text(
-            "def read_site(db, host, now):\n"
+            "def read_site(db, host, now, app):\n"
+            f"    assert app == {APP!r}\n"
             "    assert db.execute('PRAGMA query_only').fetchone()[0] == 1\n"
             "    assert db.in_transaction\n"
             "    return dict(enabled=True, host=host, data='x' * "

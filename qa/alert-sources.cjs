@@ -20,7 +20,7 @@ const { t, id } = detail.note;
 const extension = 'abcdefghijklmnopabcdefghijklmnop';
 detail.note = {
   ...detail.note,
-  app: 'Brave Browser',
+  app: 'Microsoft Edge',
   kind: 'transport',
   title: 'Certificate errors on several hosts',
   body: 'Synthetic browser report.',
@@ -87,6 +87,7 @@ const exe = path.join(
           messageHandlers: {
             bridge: {
               postMessage(m) {
+                if (m.action === 'transportReport') window.reportBrowser = m.browser;
                 const data =
                   m.action === 'eventDetail'
                     ? window.syntheticDetail
@@ -121,7 +122,10 @@ const exe = path.join(
     assert.match(byHost('sync.example'), new RegExp(extension));
     assert.doesNotMatch(await panel.innerText(), /unrelated-|192\.0\.2\.5/);
     assert(await panel.evaluate((x) => x.scrollWidth <= x.clientWidth + 1), 'Overflow in narrow view');
+    await panel.locator('[data-act="transportOpen"]').click();
+    assert.equal(await page.evaluate(() => window.reportBrowser), 'Microsoft Edge');
     await page.evaluate(() => {
+      closeTransport();
       closeCase();
       window.syntheticDetail.transport = { rows: [], total: 0, window: 0 };
     });

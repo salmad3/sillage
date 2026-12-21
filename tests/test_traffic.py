@@ -1,4 +1,4 @@
-"""Brave site rankings on synthetic socket sessions. No collector or browser runs."""
+"""Browser site rankings on synthetic socket sessions. No collector or browser runs."""
 
 import json
 from pathlib import Path
@@ -12,7 +12,8 @@ from test_engine import CLOCK, engine, flow, process, sample
 import browserlink
 import traffic
 
-APP = browserlink.APP
+APP = browserlink.LEGACY_APP
+CHROME = "Google Chrome"
 IP = "8.8.8.8"
 SITE = "studio.example"
 HOST = "assets.example"
@@ -52,11 +53,12 @@ class SiteTrafficTests(unittest.TestCase):
             "INSERT INTO socket_delta VALUES(?,?,?,?)", (t, session, rx, tx)
         )
 
-    def event(self, at, source=SITE, host=HOST, *, kind="site", ip=IP, port=443, age=0):
+    def event(self, at, source=SITE, host=HOST, *, kind="site", ip=IP, port=443, age=0, app=APP):
         t = CLOCK + at
         self.db.execute(
-            "INSERT OR IGNORE INTO browser_events VALUES(?,?,?,?,?,?,?)",
-            (t, t - age, ip, port, host, kind, source),
+            """INSERT OR IGNORE INTO browser_events(tick,t,ip,port,host,kind,source,app)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (t, t - age, ip, port, host, kind, source, app),
         )
 
     def report(self, **query):
@@ -82,6 +84,61 @@ class SiteTrafficTests(unittest.TestCase):
 
     def metric(self, row, connections, rx, tx):
         self.assertEqual((row["connections"], row["rx"], row["tx"]), (connections, rx, tx))
+
+    def test_simultaneous_browsers_keep_distinct_sources_on_one_endpoint(self):
+        self.delta(0, "brave", 10, 1)
+        self.event(0)
+        self.delta(0, "chrome", 70, 2, app=CHROME)
+        self.event(0, "news.example", app=CHROME)
+        combined = self.report()
+        self.assertEqual(combined["browser"], "")
+        self.assertEqual(combined["browsers"], list(browserlink.APPS))
+        self.assertEqual(combined["rows"], self.report(browser="")["rows"])
+        self.metric(combined["summary"]["public"], 2, 80, 3)
+        self.metric(combined["summary"]["assigned"], 2, 80, 3)
+        dest = self.report(group="destination")
+        self.metric(dest["selected"], 2, 80, 3)
+        self.assertEqual(dest["selected"]["peers"], 2)
+        self.assertEqual(dest["details"], combined["rows"])
+        for app, site, rx, tx in ((APP, SITE, 10, 1), (CHROME, "news.example", 70, 2)):
+            with self.subTest(app=app):
+                result = self.report(browser=app)
+                self.assertEqual(result["browser"], app)
+                row, = result["rows"]
+                detail, = result["details"]
+                self.assertEqual((row["name"], detail["name"]), (site, HOST))
+                self.metric(result["summary"]["public"], 1, rx, tx)
+                self.metric(row, 1, rx, tx)
+                self.metric(detail, 1, rx, tx)
+
+    def test_identical_reports_and_conflicting_initiators_are_local_to_each_browser(self):
+        for app in (CHROME, "Chromium", APP):
+            self.delta(0, app, 11, 2, app=app)
+            self.event(0, app=app)
+        result = self.report()
+        row, = result["rows"]
+        self.assertEqual((row["matches"], row["peers"]), (3, 1))
+        self.metric(row, 3, 33, 6)
+        self.metric(result["details"][0], 3, 33, 6)
+        self.event(0, "competing.example", app=CHROME)
+        result = self.report(select="site:" + SITE)
+        self.metric(result["selected"], 2, 22, 4)
+        self.metric(result["details"][0], 2, 22, 4)
+        self.assertEqual(result["selected"]["sharedConnections"], 1)
+        self.metric(result["summary"]["shared"], 1, 11, 2)
+        self.metric(self.report(browser=CHROME)["summary"]["assigned"], 0, 0, 0)
+        self.metric(self.report(browser="Chromium")["summary"]["assigned"], 1, 11, 2)
+
+    def test_missing_report_never_borrows_from_another_browser(self):
+        self.delta(0, "chrome", 18, 3, app=CHROME)
+        self.event(0)
+        self.delta(0, "unrecognized", 40, 8, app="Unknown")
+        self.event(0, app="Unknown")
+        for app in ("", CHROME):
+            result = self.report(browser=app)
+            self.assertFalse(result["rows"])
+            self.metric(result["summary"]["unmatched"], 1, 18, 3)
+        self.metric(self.report(browser=APP)["summary"]["public"], 0, 0, 0)
 
     def test_reused_and_parallel_sockets_do_not_multiply_observations_or_bytes(self):
         self.delta(-6, "a", 20, 5)
@@ -235,7 +292,7 @@ class SiteTrafficTests(unittest.TestCase):
         self.assertEqual(r["summary"]["matches"], 0)
         self.metric(r["summary"]["unmatched"], 2, 16, 8)
 
-    def test_public_ip_normalization_follows_brave_receiver(self):
+    def test_public_ip_normalization_follows_browser_receiver(self):
         self.delta(-3, "v6", 300, 3, ip="2606:4700:4700:0:0:0:0:1111")
         self.event(-3, ip="2606:4700:4700::1111")
         self.delta(0, "v4", 40, 1, ip="::ffff:8.8.8.8")
@@ -311,6 +368,10 @@ class SiteTrafficTests(unittest.TestCase):
 
     def test_validate_user_inputs(self):
         for params in (
+            {"browser": "Unknown"},
+            {"browser": "google chrome"},
+            {"browser": None},
+            {"browser": []},
             {"group": "random"},
             {"sort": "not-a-key"},
             {"desc": 1},

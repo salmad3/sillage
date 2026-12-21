@@ -197,7 +197,7 @@ async function exercisePlot(p) {
         });
         window.chrome = {
           runtime: {
-            getManifest: () => ({ version: '1.4.2' }),
+            getManifest: () => ({ version: '1.5.0' }),
             openOptionsPage: async () => window.opened++,
             sendMessage: async (m) => {
               if (m.action === 'checkLink') {

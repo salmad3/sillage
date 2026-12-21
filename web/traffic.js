@@ -1,4 +1,4 @@
-// Read-only estimates from retained Brave matches and socket samples.
+// Read-only estimates from retained browser matches and socket samples.
 // Preserve a selected interval across sorts, pages and drilldowns. An explicit
 // refresh advances rolling presets. Each response belongs to one dialog/tab.
 const stModes = { source: 'Sources', destination: 'Destinations' };
@@ -44,6 +44,12 @@ const stAction = (action, label, value = '', extra = '') =>
 function stCurrent(c, id) {
   return transportState === c && c.tab === 'traffic' && id === c.serial;
 }
+function stChangeBrowser(st) {
+  st.data = st.back = null;
+  st.query.offset = 0;
+  delete st.query.select;
+  delete st.query.detailOffset;
+}
 async function siteTrafficFetch(c, move = 'refresh') {
   if (transportState !== c || c.tab !== 'traffic') return;
   clearTimeout(c.timer);
@@ -56,10 +62,11 @@ async function siteTrafficFetch(c, move = 'refresh') {
   // For rolling views, sort and select against exactly the same samples.
   const range = move !== 'refresh' && prev ? { start: prev.start, end: prev.end } : st.range;
   try {
-    const d = await request('siteTraffic', { ...range, ...st.query });
+    const d = await request('siteTraffic', { ...range, ...st.query, browser: c.browser });
     if (!stCurrent(c, id)) return;
     if (!d?.summary || !Array.isArray(d.rows) || !Array.isArray(d.details))
       throw Error('Site traffic is unavailable. Please try again.');
+    trBrowsers(c, d.browsers, d.browser);
     if (!d.rows.length && d.offset) {
       st.query.offset = 0;
       delete st.query.select;
@@ -69,17 +76,7 @@ async function siteTrafficFetch(c, move = 'refresh') {
     st.data = d;
     st.query.offset = d.offset;
     st.error = '';
-    const link = d.link || {};
-    const status =
-      link.error ||
-      (!link.enabled
-        ? 'Extension off'
-        : !d.live || !link.listening
-          ? 'Receiver paused'
-          : link.last
-            ? 'Last report ' + ts(link.last, true)
-            : 'Waiting for a report');
-    el('trState').textContent = el('trState').title = status;
+    el('trState').textContent = el('trState').title = trStateText(d, true);
   } catch (e) {
     if (!stCurrent(c, id)) return;
     st.error = e.message;
@@ -131,7 +128,7 @@ function stReadout(st) {
   const s = st.data.summary,
     selected = stParts.find(([k]) => k === st.measure);
   if (!selected)
-    return 'Only single-socket matches count toward each estimate. Shared and parallel matches stay separate. Reused connections can carry other requests.';
+    return 'Estimates use a single matching socket in the same browser. Shared and parallel matches stay separate. Reused connections can carry other requests.';
   const [key, label, description] = selected;
   const m = s[key];
   return `<b>${label}</b><span>${N(m.connections)} connections · ${byte(m.rx)} received · ${byte(m.tx)} sent</span><span>${description}</span>`;
@@ -167,7 +164,7 @@ function stOverview(st) {
     })
     .join('');
   return `<div class="stOverview" data-part="${st.measure || ''}">
-    <div class="stTotal"><span>Public traffic · Brave</span><strong>${available ? stAmount(total) : '—'}</strong></div>
+    <div class="stTotal"><span>Public traffic</span><strong>${available ? stAmount(total) : '—'}</strong></div>
     ${gauge}<div class="stMeasures" role="group" aria-label="Inspect traffic breakdown">${metrics}</div>
     </div><div class="stNote" id="stNote" role="status">${stReadout(st)}</div>`;
 }
@@ -255,7 +252,7 @@ function stDetail(st) {
     <div class="stPair"><div><small>Sent</small><strong>${stAmount(r.tx)}</strong></div>
       <div><small>Received</small><strong>${stAmount(r.rx)}</strong></div></div>
     <p>${N(r.connections)} attributed connections · ${N(r.sharedConnections)} shared or unclear</p>
-    ${active ? stAction('Checks', 'Find checks in retained history') : r.kind === 'extension' ? '<p>Compare this ID with brave://extensions.</p>' : '<p>The browser supplied no initiating host.</p>'}
+    ${active ? stAction('Checks', 'Find checks in retained history') : r.kind === 'extension' ? '<p>Look up this ID on the browser’s Extensions page.</p>' : '<p>The browser supplied no initiating host.</p>'}
     </div>
     <div class="stPeers"><div class="stCaption"><h3>${side}</h3><small>Est. traffic</small></div>
     ${details || '<small>No peer detail available.</small>'}
@@ -387,14 +384,7 @@ function siteTrafficAction(c, a, v) {
     }
     case 'transportSiteChecks':
       if (!d.selected) return;
-      c.tab = 'events';
-      c.filter = 'all';
-      c.search = d.selected.name;
-      c.page = 0;
-      c.span = S.retention;
-      el('trBody').innerHTML =
-        '<p class="trMessage" role="status">Finding matching reports across retained history…</p>';
-      return trFetch(c);
+      return trFindChecks(c, d.selected.name);
   }
 }
 
