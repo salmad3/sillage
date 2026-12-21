@@ -719,7 +719,13 @@ const exe = path.join(
       await p.innerText('#stDetail'),
       /maps.example.*CA11AB1E.*FEA57E15.*tiles.example.*charts.example/s,
     );
+    await p.fill('#stStart', '2026-12-20 19:10:31');
+    await p.fill('#stEnd', '2026-12-20 19:20:31');
     await click('SiteSession', 1);
+    await ready();
+    assert.equal(await p.inputValue('#stStart'), '2026-12-20 19:10:31');
+    assert.equal(await p.inputValue('#stEnd'), '2026-12-20 19:20:31');
+    await p.selectOption('#stSpan', '420');
     await ready();
     const pinnedTab = (await latest()).tabKey;
     assert(pinnedTab.startsWith('Google Chrome:fea57e15'));

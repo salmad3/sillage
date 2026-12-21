@@ -1072,6 +1072,7 @@ async function refresh(action = 'snapshot', params = {}) {
       ['history', 'signals'].includes(view)
     )
       history();
+    return true;
   } catch (e) {
     if (seq === latest) {
       toast(e.message);
@@ -1260,6 +1261,10 @@ async function dispatch(b) {
       await refresh('retention', { seconds: +v });
       break;
     case 'clear':
+      if (mutating) {
+        toast('Wait for the current change to finish before clearing history.');
+        return;
+      }
       if (
         !confirm(
           'Permanently delete all Sillage history, alerts, pins and saved views, discard the open trace and pause monitoring? The original capture file stays unchanged.',
@@ -1283,8 +1288,7 @@ async function dispatch(b) {
       labError = '';
       historyData = null;
       inspect = null;
-      await refresh('clear');
-      toast('History cleared. Monitoring paused.');
+      if (await refresh('clear')) toast('History cleared. Monitoring paused.');
       break;
     case 'labTab':
       labTab = v;

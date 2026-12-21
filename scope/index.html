@@ -10000,6 +10000,7 @@ async function refresh(action = 'snapshot', params = {}) {
       ['history', 'signals'].includes(view)
     )
       history();
+    return true;
   } catch (e) {
     if (seq === latest) {
       toast(e.message);
@@ -10188,6 +10189,10 @@ async function dispatch(b) {
       await refresh('retention', { seconds: +v });
       break;
     case 'clear':
+      if (mutating) {
+        toast('Wait for the current change to finish before clearing history.');
+        return;
+      }
       if (
         !confirm(
           'Permanently delete all Sillage history, alerts, pins and saved views, discard the open trace and pause monitoring? The original capture file stays unchanged.',
@@ -10211,8 +10216,7 @@ async function dispatch(b) {
       labError = '';
       historyData = null;
       inspect = null;
-      await refresh('clear');
-      toast('History cleared. Monitoring paused.');
+      if (await refresh('clear')) toast('History cleared. Monitoring paused.');
       break;
     case 'labTab':
       labTab = v;
@@ -15430,8 +15434,10 @@ function stUpdate(st, parts) {
     peers = detail.scrollTop;
   for (const [id, html] of Object.entries(parts)) if (st.parts[id] !== html) el(id).innerHTML = html;
   sgRender(st);
-  el('stStart').value = stLocal(st.data.start);
-  el('stEnd').value = stLocal(st.data.end);
+  if (!st.draft) {
+    el('stStart').value = stLocal(st.data.start);
+    el('stEnd').value = stLocal(st.data.end);
+  }
   list.scrollTop = top;
   detail.scrollTop = peers;
   const after = selected();

@@ -143,6 +143,7 @@ function mockBridge(f) {
         s.triage = triage({}, 5);
         return s;
       case 'clear':
+        if (qa.failClear) throw Error('History is busy. Try again.');
         for (const name of ['connections', 'processes', 'totals', 'signals'])
           f[name] = { ...f[name], rows: [], total: 0 };
         s.sample = null;
@@ -728,7 +729,13 @@ function mockBridge(f) {
       assert(n[0] <= 880 && n[1] <= 1, 'layout ' + v + ' ' + n);
     }
     await nav('settings');
+    await page.evaluate(() => (window.__qa.failClear = true));
     await click('clear');
+    assert.equal(await page.locator('#toast').innerText(), 'History is busy. Try again.');
+    assert.equal(await page.evaluate(() => window.__qa.errors.shift()), 'History is busy. Try again.');
+    await page.evaluate(() => (window.__qa.failClear = false));
+    await click('clear');
+    assert.equal(await page.locator('#toast').innerText(), 'History cleared. Monitoring paused.');
     await nav('overview');
     assert.equal(await status(), 'Paused');
     assert.equal(await page.locator('#savedList [data-act=openSaved]').count(), 0);

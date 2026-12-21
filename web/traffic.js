@@ -406,8 +406,10 @@ function stUpdate(st, parts) {
     peers = detail.scrollTop;
   for (const [id, html] of Object.entries(parts)) if (st.parts[id] !== html) el(id).innerHTML = html;
   sgRender(st);
-  el('stStart').value = stLocal(st.data.start);
-  el('stEnd').value = stLocal(st.data.end);
+  if (!st.draft) {
+    el('stStart').value = stLocal(st.data.start);
+    el('stEnd').value = stLocal(st.data.end);
+  }
   list.scrollTop = top;
   detail.scrollTop = peers;
   const after = selected();
