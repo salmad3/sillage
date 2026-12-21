@@ -21,7 +21,7 @@ SHARED = (
 )
 MACOS = (
     "components.py", "platforms/macos.py", "platforms/macos_browser.py",
-    "collector.py", "identity.py", "trace.py", "Network-demo.pcapng",
+    "collector.py", "identity.py", "trace.py", "capture_summary.py", "Network-demo.pcapng",
     "brave_host", "browsers.py", "popup_site.py",
 ) + tuple("BraveSource/" + name for name in SITE_INSPECTOR)
 WINDOWS_LIVE = (

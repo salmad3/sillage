@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import time
@@ -10,8 +11,12 @@ from unittest.mock import patch
 
 WORK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WORK / "scope"))
+import capture_summary as summary
 import trace
 from platforms.windows import packet
+
+sys.path.insert(0, str(WORK / "qa"))
+from deep_captures import captures, check_summary
 
 SAMPLE = WORK / "scope" / "Network-demo.pcapng"
 TLS = WORK / "test-tls" / "hello.pcap"
@@ -66,6 +71,23 @@ class ImportTests(unittest.TestCase):
         self.assertTrue(data["warnings"])
         self.assertEqual(list(self.root.iterdir()), [])
 
+    def test_nanosecond_classic_capture(self):
+        # Preserve the fixture's packet bytes and timestamps at nanosecond resolution.
+        content = bytearray(TLS.read_bytes())
+        self.assertEqual(content[:4], bytes.fromhex("d4c3b2a1"))
+        content[:4] = bytes.fromhex("4d3cb2a1")
+        offset = 24
+        while offset < len(content):
+            micros, length = struct.unpack_from("<II", content, offset + 4)
+            struct.pack_into("<I", content, offset + 4, micros * 1000)
+            offset += 16 + length
+        path = self.root / "nano.pcap"
+        path.write_bytes(content)
+        data = trace.analyze(str(path))
+        self.assert_windows_summary(path, data)
+        self.assertEqual((data["packets"], data["duration"]), (6, .075))
+        self.assertEqual(data["tls"][0]["host"], "hello.example")
+
     def test_reject_invalid_inputs(self):
         link = self.root / "link.pcap"
         link.symlink_to(TLS)
@@ -75,66 +97,37 @@ class ImportTests(unittest.TestCase):
         bad.write_bytes(b"not a capture")
         large = self.root / "too-big.pcap"
         with large.open("wb") as stream:
-            stream.truncate(trace.MAX_INPUT + 1)
+            stream.truncate(summary.MAX_INPUT + 1)
         for path in [link, fifo, bad, large, self.root, "/dev/null", "relative.pcap", "nul\0.pcap"]:
             with self.subTest(path=path), self.assertRaises(ValueError):
                 trace.analyze(str(path))
         self.assertEqual(len(list(self.root.iterdir())), 4)
 
-    def test_conflicting_reversed_and_ipv6_tuples(self):
-        source = self.root / "owners"
-        source.write_text(
-            "A\t100\t\t\t2001:db8::1\t2001:db8::2\t40000\t443\t\t\n"
-            "B\t101\t\t\t2001:db8::2\t2001:db8::1\t443\t40000\t\t\n"
-            "C\t102\t\t\t2001:db8::1\t2001:db8::2\t\t\t40000\t443\n"
-        )
-        owners = trace._owners(source, time.monotonic() + 1)
-        pair = ("2001:db8::1", 40000, "2001:db8::2", 443)
-        self.assertEqual(owners[trace._key("TCP", *pair)], trace.UNKNOWN)
-        self.assertEqual(owners[trace._key("UDP", *pair)], ("C", 102))
+    def test_analyzer_output_must_be_a_private_regular_file(self):
+        source = self.root / "private"
+        source.write_bytes(b"{}")
+        log = self.root / "conn.log"
+        for create in (lambda: log.symlink_to(source), lambda: os.mkfifo(log), lambda: os.link(source, log)):
+            create()
+            with self.assertRaisesRegex(ValueError, "output format"):
+                trace._project(self.root, {}, {}, time.monotonic() + 1)
+            log.unlink()
+        log.symlink_to(source)
+        with self.assertRaises(FileExistsError), patch.object(trace.subprocess, "Popen") as spawn:
+            trace._run(self.root, time.monotonic() + 5, trace.ZEEK, [], "conn.log")
+        spawn.assert_not_called()
+        self.assertEqual(source.read_bytes(), b"{}")
 
-    def test_secrets_are_not_projected(self):
-        for name, row in {
-            "http": dict(host="user:secret@example.org", uri="/secret", password="secret"),
-            "dns": dict(query="abc.example", qtype=1, answers=["secret", "192.0.2.4"]),
-            "ssl": dict(server_name="https://example.org/secret"),
-        }.items():
-            (self.root / (name + ".log")).write_text(json.dumps(row))
-        result = dict(flows=[], warnings=[], dns=[], http=[], tls=[])
-        trace._project(self.root, {}, result)
-        self.assertNotIn("secret", json.dumps(result))
-        self.assertEqual(result["dns"][0]["answers"], ["192.0.2.4"])
-
-    def test_dns_and_host_fields_never_echo_arbitrary_suffixes(self):
-        rows = [
-            dict(query="abc.example", qtype=16, answers=["192.0.2.4", "2001:db8::1%hidden"]),
-            dict(query="abc.example", qtype=28, answers=["2001:db8::12", "::1%hidden"]),
-            dict(query="abc.example", answers=["192.0.2.6"]),
-        ]
-        (self.root / "dns.log").write_text("\n".join(map(json.dumps, rows)))
-        result = dict(flows=[], warnings=[], dns=[], http=[], tls=[])
-        trace._project(self.root, {}, result)
-        self.assertEqual([r["answers"] for r in result["dns"]], [[], ["2001:db8::12"], []])
-        self.assertEqual(trace._host("[2001:db8::1]:443"), "2001:db8::1")
-        for value in ["[::1]@example.com", "[::1%hidden]", "fe80::1%hidden", "[::1]/path"]:
-            self.assertEqual(trace._host(value), "")
-
-    def test_large_log_record_skips_only_that_row(self):
-        data = (b"X" * 300) + b'\n{"qtype":1}\n'
-        (self.root / "dns.log").write_bytes(data)
-        warnings = []
-        with patch.object(trace, "MAX_RECORD", 32):
-            entries = list(trace._records(self.root, "dns", 2, warnings, time.monotonic() + 5))
-        self.assertEqual(entries, [{"qtype": 1}])
-        self.assertEqual(warnings, ["An oversized log entry was skipped."])
+    def test_expired_deadline_stops_log_projection(self):
+        (self.root / "conn.log").write_bytes(b"{}")
         with self.assertRaisesRegex(ValueError, "timed out"):
-            list(trace._records(self.root, "dns", 2, [], time.monotonic() - 1))
+            trace._project(self.root, {}, {"warnings": []}, time.monotonic() - 1)
 
     def test_finished_parser_cannot_bypass_total_log_limit(self):
         # Fast exit skips all checks inside the child polling loop.
         (self.root / "dns.log").write_bytes(b"1" * 11)
         (self.root / "ssl.log").write_bytes(b"2" * 11)
-        with patch.object(trace, "MAX_LOGS", 20), patch.object(trace.subprocess, "Popen") as spawn:
+        with patch.object(summary, "MAX_LOGS", 20), patch.object(trace.subprocess, "Popen") as spawn:
             child = spawn.return_value.__enter__.return_value
             child.poll.return_value = child.returncode = 0
             with self.assertRaisesRegex(ValueError, "log limit"):
@@ -147,25 +140,22 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [])
         self.assertFalse(trace._busy.locked())
 
-    def test_capture_quality_warnings_use_observed_tcp_and_zeek_gaps_only(self):
-        records = [
-            {"uid": "A", "proto": "tcp", "conn_state": "OTH", "missed_bytes": 512},
-            {"uid": "B", "proto": "tcp", "conn_state": "SF", "missed_bytes": 1024},
-            {"uid": "C", "proto": "udp", "conn_state": "OTH", "missed_bytes": 0},
-        ]
-        (self.root / "conn.log").write_text("\n".join(map(json.dumps, records)))
-        result = dict(flows=[], warnings=[], dns=[], http=[], tls=[])
-        trace._project(self.root, {}, result)
-        self.assertEqual(len(result["flows"]), 3)
-        self.assertIn("1,536 missing bytes across 2 connections", result["warnings"][0])
-        self.assertIn("1 TCP connection", result["warnings"][1])
-
     def test_busy_and_timeout(self):
         with trace._busy, self.assertRaisesRegex(ValueError, "already"):
             trace.analyze(str(SAMPLE))
-        with patch.object(trace, "TIMEOUT", -1), self.assertRaisesRegex(ValueError, "timed out"):
+        with patch.object(summary, "TIMEOUT", -1), self.assertRaisesRegex(ValueError, "timed out"):
             trace.analyze(str(SAMPLE))
         self.assertEqual(list(self.root.iterdir()), [])
+
+
+class MacReferenceTests(unittest.TestCase):
+    def test_services_and_reassembly(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name, data in captures().items():
+                with self.subTest(name=name):
+                    path = Path(root) / name
+                    path.write_bytes(data)
+                    check_summary(name, trace.analyze(str(path)))
 
 
 if __name__ == "__main__":
