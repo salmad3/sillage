@@ -384,6 +384,8 @@ const exe = path.join(
           .filter((r) => !q.tabKey || r.key === q.tabKey)
           .map((r) => ({
             name: r.profile.startsWith('fea57e15') ? 'charts.example' : 'tiles.example',
+            h3Rx: r.profile.startsWith('fea57e15') ? 500 : 0,
+            h3Requests: r.profile.startsWith('fea57e15') ? 1 : 0,
             matches: r.matches,
             rx: r.rx,
           }));
@@ -779,7 +781,7 @@ const exe = path.join(
     const pinnedTab = (await latest()).tabKey;
     assert(pinnedTab.startsWith('Google Chrome:fea57e15'));
     assert.doesNotMatch(await p.innerText('#stDetail'), /tiles.example/);
-    assert.match(await p.innerText('#stDetail'), /charts.example/);
+    assert.match(await p.innerText('#stDetail'), /charts.example.*HTTP\/3 500 B/s);
     if (process.argv.includes('--preview'))
       await p.screenshot({ path: path.join(__dirname, 'site-measured.png') });
     for (const width of [1336, 1100, 1030, 880, 760]) {

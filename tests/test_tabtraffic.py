@@ -251,7 +251,7 @@ class MeasurementTests(MeasurementFixture, unittest.TestCase):
         self.assertNotIn("other-", json.dumps(selected))
 
     def test_measured_sites_count_completions_without_socket_evidence(self):
-        self.add(response(), response(), response(2, rx=300), response(tab=T2, rx=200),
+        self.add(response(), response(), response(2, rx=300, protocol="h3"), response(tab=T2, rx=200),
                  response(profile=P2, host="other-profile.example", rx=1000))
         self.add(response(host="other-browser.example", rx=2000), app=BRAVE)
         # A session label reused for another site must not move its earlier responses.
@@ -264,7 +264,7 @@ class MeasurementTests(MeasurementFixture, unittest.TestCase):
         self.assertEqual(r["detailTotal"], 4)
         self.assertIsNone(r["selectedTab"])
         self.assertEqual(sum(h["rx"] for h in r["hosts"]), 3600)
-        self.assertEqual(r["hosts"][-1], dict(name="assets.example", rx=600, matches=3))
+        self.assertEqual(r["hosts"][-1], dict(name="assets.example", rx=600, matches=3, h3Rx=300, h3Requests=1))
         self.assertNotIn("timeline", r)
         self.assertNotIn(response()["request"], json.dumps(r))
         self.assertNotIn("tx", r["summary"])
@@ -277,7 +277,7 @@ class MeasurementTests(MeasurementFixture, unittest.TestCase):
         self.assertEqual(scoped["detailTotal"], 3)
         self.assertEqual(scoped["selectedTab"], dict(key=key, app=CHROME, profile=P1, tab=T1,
                                                      matches=2, peers=1, first=CLOCK, last=CLOCK, rx=400))
-        self.assertEqual(scoped["hosts"], [dict(name="assets.example", rx=400, matches=2)])
+        self.assertEqual(scoped["hosts"], [dict(name="assets.example", rx=400, matches=2, h3Rx=300, h3Requests=1)])
         self.assertNotIn("other-browser", json.dumps(scoped))
         self.assertNotIn("only-other", json.dumps(scoped))
 
@@ -319,7 +319,7 @@ class MeasurementTests(MeasurementFixture, unittest.TestCase):
         self.assertEqual(r["selected"]["name"], "studio.example")
         self.assertTrue(r["detailHasMore"])
         self.assertEqual((r["hostOffset"], r["hostTotal"], r["hostHasMore"]), (size, size + 1, False))
-        self.assertEqual(r["hosts"], [dict(name="cdn000.example", matches=1, rx=1)])
+        self.assertEqual(r["hosts"], [dict(name="cdn000.example", matches=1, rx=1, h3Rx=0, h3Requests=0)])
         site_key = "site:site000.example"
         selected = self.measured(select=site_key)
         self.assertEqual((selected["offset"], selected["selected"]["key"]), (size, site_key))

@@ -69,7 +69,9 @@ function msDetail(st) {
       (
         h,
       ) => `<div class="tmDest"><span>${esc(h.name)}</span><span title="${N(h.rx)} encoded bytes">${byte(h.rx)}</span>
-      <small>${N(h.matches)} ${h.matches === 1 ? 'response' : 'responses'}</small></div>`,
+      <small>${N(h.matches)} ${h.matches === 1 ? 'response' : 'responses'}${h.h3Requests
+          ? ` · <span title="${N(h.h3Requests)} responses over QUIC · ${N(h.h3Rx)} encoded bytes">HTTP/3 ${byte(h.h3Rx)}</span>`
+          : ''}</small></div>`,
     )
     .join('');
   return `<div class="stItem">

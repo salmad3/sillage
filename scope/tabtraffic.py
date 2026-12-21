@@ -201,7 +201,9 @@ def measured_sites(engine, start, end, browser, q):
             condition += " AND app=:app AND profile=:profile AND tab=:tab"
             args.update(selected_tab)
         hosts = engine.db.execute(
-            f"""SELECT host AS name,sum(rx) AS rx,count(*) AS matches
+            f"""SELECT host AS name,sum(rx) AS rx,count(*) AS matches,
+                       sum(CASE WHEN protocol='h3' THEN rx ELSE 0 END) AS h3Rx,
+                       count(CASE WHEN protocol='h3' THEN 1 END) AS h3Requests
                 FROM tab_requests WHERE {condition} GROUP BY host ORDER BY rx DESC,name""", args,
         )
     host_count, hosts_at, host_more, destinations = _page(hosts, hosts_at)

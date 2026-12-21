@@ -125,7 +125,7 @@ function tmDetail(r, d) {
   const targets = d.destinations.map(
     (dest) => `<div class="tmDest">
     <span>${esc(dest.host)}</span><span title="${N(dest.rx)} bytes">${byte(dest.rx)}</span>
-    <small>${esc(dest.protocol)} · ${N(dest.requests)} ${dest.requests === 1 ? 'response' : 'responses'}</small>
+    <small>${dest.protocol === 'h3' ? 'HTTP/3 · QUIC' : esc(dest.protocol)} · ${N(dest.requests)} ${dest.requests === 1 ? 'response' : 'responses'}</small>
   </div>`,
   );
   return `<div class="stItem">

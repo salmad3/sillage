@@ -10,12 +10,11 @@ const http2 = require('node:http2');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { chromium } = require('playwright-core');
+const { origin, openProfile, exercise } = require('./precision-driver.cjs');
 const root = path.resolve(__dirname, '..');
 const product = 'Google Chrome for Testing';
 const bundle = product + '.app';
 const cache = path.join(os.homedir(), 'Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64', bundle);
-const origin = 'chrome-extension://mcfgfbcobllidefogjblgbkkjbemmnen/';
 const python = '/usr/bin/python3';
 
 async function fixture(home) {
@@ -74,6 +73,8 @@ async function fixture(home) {
   await once(server, 'listening');
   return {
     pin,
+    protocol: 'h2',
+    sizes: { '/small': 12345, '/large': 73456, '/single': 4096 },
     port: server.address().port,
     shared: () => shared,
     close() {
@@ -154,7 +155,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
   };
 }
 
-async function openProfile(home, env, ext, name, server) {
+async function openMacProfile(home, env, ext, name, server) {
   const dir = path.join(home, name);
   const registry = path.join(dir, 'NativeMessagingHosts');
   fs.mkdirSync(registry, { recursive: true });
@@ -168,171 +169,7 @@ async function openProfile(home, env, ext, name, server) {
       allowed_origins: [origin],
     }),
   );
-  const ctx = await chromium.launchPersistentContext(dir, {
-    executablePath: path.join(home, 'run'),
-    env,
-    headless: true,
-    timeout: 15000,
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      '--disable-background-networking',
-      '--disable-component-update',
-      '--disable-sync',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--use-mock-keychain',
-      '--password-store=basic',
-      '--no-proxy-server',
-      '--host-resolver-rules=MAP meter.example 127.0.0.1, MAP * ~NOTFOUND',
-      '--ignore-certificate-errors-spki-list=' + server.pin,
-      '--disable-extensions-except=' + ext,
-      '--load-extension=' + ext,
-    ],
-  });
-  try {
-    const worker =
-      ctx.serviceWorkers().find((w) => w.url().startsWith(origin)) ||
-      (await ctx.waitForEvent('serviceworker', {
-        predicate: (w) => w.url().startsWith(origin),
-        timeout: 5000,
-      }));
-    const options = await ctx.newPage();
-    await options.goto(origin + 'status.html');
-    assert.equal(
-      (await options.evaluate(() =>
-        chrome.runtime.sendMessage({ action: 'measureStatus' }).catch(() => null),
-      )) ?? null,
-      null,
-    );
-    assert.equal(await options.locator('#showMeter').isVisible(), false);
-    const tab = async () => {
-      const page = await ctx.newPage();
-      await page.goto('https://meter.example:' + server.port + '/fixture?private=ignored', { timeout: 7000 });
-      return page;
-    };
-    const popup = async (page, start) => {
-      await page.bringToFront();
-      await worker.evaluate(() => chrome.action.openPopup());
-      await options.waitForFunction(
-        () => {
-          const win = chrome.extension.getViews({ type: 'popup' })[0];
-          return win && win.document.getElementById('showLink')?.clientWidth;
-        },
-        null,
-        { timeout: 5000 },
-      );
-      const click = (id) =>
-        options.evaluate(
-          (id) => chrome.extension.getViews({ type: 'popup' })[0].document.getElementById(id).click(),
-          id,
-        );
-      await click('showMeter');
-      const read = async (live) => {
-        const result = await options.waitForFunction(
-          (live) => {
-            const doc = chrome.extension.getViews({ type: 'popup' })[0]?.document;
-            if (!doc || doc.getElementById('meterToggle').disabled) return false;
-            const error = doc.getElementById('meterError').textContent;
-            if (error) return { error };
-            const active = doc.getElementById('meter').hasAttribute('data-live');
-            if (live !== active) return false;
-            return {
-              active,
-              host: doc.getElementById('meterSite').textContent,
-              ids: doc.getElementById('meterIDs').textContent,
-              bytes: doc.getElementById('meterBytes').title,
-              overflow: doc.body.scrollWidth > 390 || doc.body.scrollHeight > 600,
-            };
-          },
-          live,
-          { timeout: 7000 },
-        );
-        const r = await result.jsonValue();
-        assert.ok(!r.error, r.error);
-        assert.equal(r.host, 'meter.example');
-        assert.equal(r.overflow, false);
-        return r;
-      };
-      let view = await read(!start);
-      if (start) {
-        await click('meterToggle');
-        view = await read(true);
-      } else {
-        await click('meterToggle');
-        await read(false);
-      }
-      await options.evaluate(() => chrome.extension.getViews({ type: 'popup' })[0]?.close());
-      return view;
-    };
-    const simulatePublicPeer = async () => {
-      // Only this disposable service worker's address classifier maps our
-      // exact loopback peer to a public fixture. No packaged code is changed.
-      await worker.evaluate(() => {
-        const real = publicAddress;
-        publicAddress = (value) => (value === '127.0.0.1' ? '8.8.8.8' : real(value));
-      });
-    };
-    return { ctx, tab, popup, worker, simulatePublicPeer };
-  } catch (error) {
-    await ctx.close();
-    throw error;
-  }
-}
-
-async function transfer(profile, page, route) {
-  // Use an independent protocol observer to compare exact encoded lengths.
-  const observer = await profile.ctx.newCDPSession(page);
-  await observer.send('Network.enable');
-  let id;
-  observer.on('Network.responseReceived', (e) => {
-    if (new URL(e.response.url).pathname === route) {
-      assert.equal(e.response.protocol, 'h2');
-      id = e.requestId;
-    }
-  });
-  const bytes = new Promise((resolve) =>
-    observer.on('Network.loadingFinished', (e) => {
-      if (e.requestId === id) resolve(e.encodedDataLength);
-    }),
-  );
-  const size = await page.evaluate(
-    async (route) =>
-      (await (await fetch(route, { signal: AbortSignal.timeout(6000) })).arrayBuffer()).byteLength,
-    route,
-  );
-  const rx = await Promise.race([
-    bytes,
-    new Promise((_, reject) => setTimeout(() => reject(Error('No completion')), 2000)),
-  ]);
-  await observer.detach();
-  assert.ok(rx >= size);
-  return rx;
-}
-
-function checkMeasured(report, popups, lengths, profiles) {
-  const { measured, drilldowns, estimated } = report;
-  const rx = lengths.reduce((sum, n) => sum + n, 0);
-  const tabs = lengths.length;
-  assert.equal(estimated, 0);
-  assert.equal(measured.group, 'measured');
-  assert.deepEqual(measured.summary, { rx, requests: tabs, sites: 1, destinations: 1, tabs, profiles });
-  assert.deepEqual(measured.rows, [measured.selected]);
-  assert.equal(measured.selected.key, 'site:meter.example');
-  assert.equal(measured.selected.rx, rx);
-  assert.equal(measured.selected.tabs, tabs);
-  assert.deepEqual(measured.hosts, [{ name: 'meter.example', rx, matches: tabs }]);
-  assert.equal(measured.details.length, tabs);
-  for (const [i, popup] of popups.entries()) {
-    const row = report.rows.find((r) => popup.ids.endsWith(r.tab.slice(0, 8).toUpperCase()));
-    assert.equal(row.rx, lengths[i]);
-    assert.ok(popup.ids.includes(row.profile.slice(0, 8).toUpperCase()));
-    const key = [product, row.profile, row.tab].join(':');
-    const tab = measured.details.find((r) => r.key === key);
-    assert.equal(tab.rx, lengths[i]);
-    const detail = drilldowns.find((d) => d.tab.key === key);
-    assert.deepEqual(detail.tab, tab);
-    assert.deepEqual(detail.hosts, [{ name: 'meter.example', rx: lengths[i], matches: 1 }]);
-  }
+  return openProfile({ dir, executablePath: path.join(home, 'run'), env, ext, server });
 }
 
 async function main() {
@@ -347,7 +184,7 @@ async function main() {
     PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
     MACSCOPE_CFT: path.join(home, bundle, 'Contents/MacOS', product),
   };
-  let server, listener, first, second;
+  let server, listener;
   try {
     server = await fixture(home);
     execFileSync('/bin/cp', ['-cR', cache, path.join(home, bundle)]);
@@ -374,69 +211,14 @@ async function main() {
       { mode: 0o700 },
     );
     listener = await receiver(app, env);
-    first = await openProfile(home, env, ext, 'one', server);
-    const a = await first.tab(),
-      b = await first.tab();
-    const left = await first.popup(a, true),
-      right = await first.popup(b, true);
-    assert.notEqual(left.ids, right.ids);
-    assert.equal(left.ids.slice(0, 16), right.ids.slice(0, 16));
-    await transfer(first, a, '/single');
-    assert.equal(
-      await first.worker.evaluate(async () => {
-        const tabs = await chrome.tabs.query({ url: 'https://meter.example/*' });
-        const results = await Promise.all(
-          tabs.map((t) => tabMeter.status({ id: t.id, windowId: t.windowId, host: 'meter.example' })),
-        );
-        return results.filter((r) => r.active && r.rx === 0).length;
-      }),
-      2,
-      'Unmodified build must exclude loopback',
-    );
-    await first.simulatePublicPeer();
-    const both = await Promise.all([transfer(first, a, '/small'), transfer(first, b, '/large')]);
-    assert.ok(server.shared(), 'The two streams must share one HTTP/2 session');
-    const report = await listener.report(2);
-    assert.equal(report.summary.profiles, 1);
-    assert.equal(report.summary.tabs, 2);
-    assert.deepEqual(
-      report.rows.map((r) => r.rx),
-      [both[1], both[0]],
-    );
-    assert.equal(report.summary.rx, both[0] + both[1]);
-    checkMeasured(report, [left, right], both, 1);
-    const stopped = await first.popup(a, false);
-    assert.equal(Number(stopped.bytes.replace(/\D/g, '')), both[0]);
-    console.log('Shared HTTP/2 connection verified. Independent protocol bytes:', both);
-    second = await openProfile(home, env, ext, 'two', server);
-    const c = await second.tab(),
-      next = await second.popup(c, true);
-    assert.notEqual(next.ids.slice(0, 16), left.ids.slice(0, 16));
-    await second.simulatePublicPeer();
-    const third = await transfer(second, c, '/single');
-    const combined = await listener.report(3);
-    assert.equal(combined.summary.tabs, 3);
-    assert.equal(combined.summary.profiles, 2);
-    assert.equal(combined.summary.rx, third + report.summary.rx);
-    checkMeasured(combined, [left, right, next], [...both, third], 2);
-    console.log('Measured site, tab and destination totals verified without socket samples.');
-    fs.unlinkSync(path.join(app, 'brave.sock'));
-    await Promise.all(
-      [first, second].map(async ({ worker }) => {
-        const deadline = Date.now() + 6000;
-        while (Date.now() < deadline) {
-          if (!(await worker.evaluate(() => tabMeter.busy()))) return;
-          await new Promise((resolve) => setTimeout(resolve, 150));
-        }
-        throw Error('Monitor pause did not end measurements');
-      }),
-    );
-    console.log(
-      'Verified separate profile IDs, exact native totals, popup stop and automatic stop on receiver loss.',
-    );
+    await exercise({
+      server,
+      listener,
+      product,
+      open: (name) => openMacProfile(home, env, ext, name, server),
+      pause: () => fs.unlinkSync(path.join(app, 'brave.sock')),
+    });
   } finally {
-    await first?.ctx.close();
-    await second?.ctx.close();
     if (listener?.p.exitCode === null) listener.p.kill();
     server?.close();
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
