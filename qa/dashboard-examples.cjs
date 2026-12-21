@@ -249,7 +249,7 @@ async function trafficFigures(page, { source, selected }, shot) {
   const investigation = page.locator('#ivDialog');
   await investigation.locator('[data-iv-section="peers"]').nth(1).click();
   assert.match(await investigation.locator('tr[aria-current="true"]').innerText(), /sync\.example/);
-  assert.match(await investigation.locator('[data-iv-section="comparison"]').innerText(), /9 earlier/);
+  assert.match(await investigation.locator('[data-iv-section="comparison"]').innerText(), /9 matching/);
   assert.match(await investigation.locator('[data-iv-section="measured"]').innerText(), /2 measured tabs/);
   await shot('investigation', investigation);
   await page.click('#ivClose');

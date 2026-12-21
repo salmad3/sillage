@@ -220,7 +220,9 @@ In [builds from source](development.md#platform-support) after 2.14.0, pin a sam
 
 Select a finding to highlight its source row. **Earlier peaks** lists comparable moments on the same graph. Select a time to open that sample and **Back** to return. A connection that several sites used during the original interval stays shared when you look at a single sample.
 
-If you selected a track, Sillage compares peaks on that track. For a pin on the graph or **Peak**, it compares download rates when the sample has downloads and upload rates otherwise. An earlier peak must exceed the two samples on each side. All five samples must precede the pin and have sufficient coverage. Sillage compares only peaks with the same leading destination or source on that track. Once three peaks qualify, the comparison includes their median upload rate.
+If you selected a track, Sillage compares peaks on that track. For a pin on the graph or **Peak**, Sillage uses the direction with the higher rate. An earlier peak must exceed the two samples on each side. All five samples must precede the pin and have sufficient coverage. Sillage compares only peaks with the same leading destination or source on that track. Once three peaks qualify, the comparison includes their median upload rate.
+
+Shared connections can change the ranking. If the unassigned traffic could put a different destination in first place, Sillage leaves the leader open. The investigation shows those bytes separately and skips comparisons that depend on the affected samples.
 
 For a reported site, select **Tab evidence** or the completed response count to check [Precision](#measure-one-tab). The list covers monitored tabs on that top-level site within the browser filter. A response counts in full when it finishes, even if the download began earlier. A tab can use a different connection, and a frame can report a different site. Keep these totals separate from the graph. They cannot tell you which tab sent an upload.
 

@@ -98,6 +98,13 @@ class Investigations(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.detail(first)
 
+    def test_precision_delivery_window_includes_the_eighth_second(self):
+        graph = self.graph()
+        self.now += 8
+        self.assertTrue(self.detail(graph, CLOCK)["measured"]["settling"])
+        self.now += 1
+        self.assertFalse(self.detail(graph, CLOCK)["measured"]["settling"])
+
     def test_only_an_exact_pin_and_revision_are_accepted(self):
         graph = self.graph()
         pin = dict(action="spikeDetail", revision=graph["revision"], t=CLOCK)

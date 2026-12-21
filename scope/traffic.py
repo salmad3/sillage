@@ -240,7 +240,7 @@ def _point(t, elapsed, groups):
                 break
             leaders.add(key)
         ranked = [k for k in ranked if k in leaders]
-    peers = [dict(key=kind + ":" + name, name=name, **groups.pop((kind, name)))
+    peers = [dict(key=kind + ":" + name, name=NAMES.get(kind, name), **groups.pop((kind, name)))
              for kind, name in ranked]
     return dict(t=t, elapsed=elapsed, peers=peers, unresolved=unresolved,
                 other=_counts(groups.values()), **point)
@@ -252,16 +252,30 @@ def _timeline(engine, start, end, buckets, owners, others, selected):
     span = end - start
     step = 3 if span <= 420 else next(s for s in BIN_SECONDS if s * 180 >= span)
     width = 1 if step == 3 else step
-    bins, earliest = {}, {}
+    bins, earliest, excluded = {}, {}, {}
+    dimension = 2 if selected[0] == "destination" else 1
     for (_, tick, _, _), (events, samples) in buckets.items():
-        if _owner(samples, owners) != selected:
+        if not samples:
             continue
-        sid, rx, tx, opened = samples[0]
+        owner = _owner(samples, owners)
+        if owner != selected and (owner or not any(e[dimension] == selected for e in events)):
+            continue
         key = tick // width * width
-        groups = bins.setdefault(key, {})
         # The browser observation can predate its matching socket poll.
         # Discard the whole point as soon as either side of a match expires.
         earliest[key] = min(earliest.get(key, tick), min(event[0] for event in events))
+        if not owner:
+            # A possible match can rule out a leader. Count each ambiguous
+            # socket once, even if several browser events mention this site.
+            # Never credit these bytes to the selection or the graph.
+            candidate = excluded.setdefault(key, _counts())
+            for _, rx, tx, opened in samples:
+                candidate["rx"] += rx
+                candidate["tx"] += tx
+                candidate["newConnections"] += opened
+            continue
+        sid, rx, tx, opened = samples[0]
+        groups = bins.setdefault(key, {})
         peer = others[sid]  # None if this socket had more than one counterpart.
         if peer not in groups:
             groups[peer] = _counts()
@@ -283,17 +297,39 @@ def _timeline(engine, start, end, buckets, owners, others, selected):
     )
     points = []
     previous = None
+
+    def finish_bin(continued=False):
+        if not points or step == 3:
+            return
+        # Polls are assigned by finish time. Even uninterrupted 3.05 s
+        # sampling can put only 19 polls in a minute. Check the actual
+        # span between ticks, allowing for integer timestamp truncation.
+        point = points[-1]
+        drift = (previous - first) - (point["elapsed"] - first_elapsed)
+        # A continuous next reading confirms the right edge. Without it,
+        # the final tick must be within one poll of the boundary.
+        tail = point["t"] + width - 1 - previous
+        if abs(drift) >= 1 or (not continued and tail >= last_elapsed):
+            point["complete"] = False
+
     for t, elapsed in coverage:
         key = t // width * width
+        continuous = elapsed <= 4 and (previous is None or
+                                       (t - previous <= 4 and abs(t - previous - elapsed) < 1))
         if not points or points[-1]["t"] != key:
-            points.append(dict(_point(key, 0, bins.get(key, {})), complete=True,
+            finish_bin(continuous)
+            first, first_elapsed = t, elapsed
+            # Even with no preceding tick in the report, the first poll
+            # must reach back across the bin's left edge.
+            points.append(dict(_point(key, 0, bins.get(key, {})), complete=t - key < elapsed,
+                               excluded=excluded.get(key, _counts()),
                                observedFrom=min(max(start, key), earliest.get(key, t))))
         point = points[-1]
         point["elapsed"] += elapsed
-        if elapsed > 4 or (previous is not None and
-                           (t - previous > 4 or abs(t - previous - elapsed) >= 1)):
+        if not continuous:
             point["complete"] = False
-        previous = t
+        previous, last_elapsed = t, elapsed
+    finish_bin()
     return dict(step=step, points=points)
 
 

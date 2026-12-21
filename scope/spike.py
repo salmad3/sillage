@@ -21,7 +21,7 @@ def _leader(point, metric):
     # Other hosts are distinct from the displayed rows. Unresolved bytes
     # could belong to any host, including the runner-up.
     runner_up = ranked[1][metric] if len(ranked) > 1 else 0
-    possible = max(runner_up, point["other"][metric]) + point["unresolved"][metric]
+    possible = max(runner_up, point["other"][metric]) + point["unresolved"][metric] + point["excluded"][metric]
     return ranked[0] if ranked[0][metric] > possible else None
 
 
@@ -30,21 +30,21 @@ def _interval(report, index):
     points, step = report["timeline"]["points"], report["timeline"]["step"]
     p = points[index]
     t, elapsed = p["t"], p["elapsed"]
+    floor = report.get("cutoff", report["start"])
     if step == 3:
         # A reported poll covers (t - elapsed, t]. Fractional jitter must
         # never include completions already counted at the previous poll.
         first = t - ceil(elapsed) + 1
         if index:
             first = max(first, points[index - 1]["t"] + 1)
-        floor = report.get("cutoff", report["start"])
         complete = p["complete"] and first >= floor
         return max(first, floor), t, complete
 
-    # Aligned bins include all polls stamped in [t, t + step). Exclude
-    # clipped edges and gaps from the comparison, even for a nonzero bin.
-    start, end = max(report["start"], t), min(report["end"], t + step - 1)
+    # The timeline checks both edges before discarding individual poll
+    # times. Its measured duration can differ from the bin width.
+    start, end = max(floor, t), min(report["end"], t + step - 1)
     contiguous = not index or points[index - 1]["t"] == t - step
-    complete = contiguous and end - start + 1 == step and abs(step - elapsed) < 1 and p["complete"]
+    complete = contiguous and end - start + 1 == step and p["complete"]
     return start, end, complete
 
 
@@ -58,7 +58,7 @@ def _analysis(report, index, complete, focus):
     pin = points[index]
     keys = ("rx", "tx", "newConnections")
     leaders = {key: _leader(pin, key) for key in keys}
-    metric = focus or ("rx" if pin["rx"] else "tx")
+    metric = focus or ("tx" if pin["tx"] > pin["rx"] else "rx")
     leader = leaders[metric]
     findings = []
     for key in keys:
@@ -69,9 +69,11 @@ def _analysis(report, index, complete, focus):
     if not findings:
         findings.append(dict(kind="quiet", section="peers", index=None))
     previous_uploads = set()
+    repeated = False
     peaks = []
-    if complete and leader:
-        rates = [_value(p, metric) if _interval(report, i)[2] else None
+    shared = any(pin["excluded"].values())
+    if complete and leader and not shared:
+        rates = [_value(p, metric) if _interval(report, i)[2] and not any(p["excluded"].values()) else None
                  for i, p in enumerate(points[:index])]
         for i in range(2, index - 2):
             group = rates[i - 2:i + 3]
@@ -79,19 +81,23 @@ def _analysis(report, index, complete, focus):
                 continue
             p = points[i]
             earlier = _leader(p, metric)
-            if not earlier or earlier["key"] != leader["key"]:
-                continue
             sent = _leader(p, "tx")
+            if not earlier or earlier["key"] != leader["key"]:
+                # A different download leader excludes this peak from the
+                # median, but can still contradict a change of upload leader.
+                if sent and leaders["tx"] and sent["key"] == leaders["tx"]["key"]:
+                    repeated = True
+                continue
             previous_uploads.add(sent and sent["key"])
             peaks.append(dict(t=p["t"], observedFrom=p["observedFrom"],
                               elapsed=p["elapsed"], rx=p["rx"], tx=p["tx"],
                               newConnections=p["newConnections"], uploadLeader=sent and sent["name"]))
     download, upload = leaders["rx"], leaders["tx"]
-    changed = bool(upload and len(peaks) >= 3 and len(previous_uploads) == 1
+    changed = bool(upload and not repeated and len(peaks) >= 3 and len(previous_uploads) == 1
                    and None not in previous_uploads and upload["key"] not in previous_uploads)
     findings.append(dict(kind="comparison", section="comparison", index=None, changed=changed))
     baseline = median(p["tx"] / p["elapsed"] for p in peaks) if len(peaks) >= 3 else None
-    return findings, dict(metric=metric, leader=leader and leader["name"], peaks=peaks,
+    return findings, dict(metric=metric, leader=leader and leader["name"], peaks=peaks, shared=shared,
                           complete=complete, medianTxRate=baseline,
                           downloadLeader=download and download["name"], uploadLeader=upload and upload["name"])
 

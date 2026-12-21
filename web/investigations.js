@@ -30,7 +30,22 @@ function ivValidate(action, state) {
     state.now - state.retention > s.oldest ||
     state.now < s.opened
   )
-    ivClose();
+    return ivClose();
+  // The pin can outlive the oldest part of a full-retention chart.
+  if (s.chart && s.data && state.now - state.retention > s.chart.start) {
+    el('ivTrace').innerHTML = ivTrace(s, s.data.point, state.now);
+  }
+}
+
+function ivTrace(s, p, now) {
+  const cutoff = now - s.retention;
+  let graph = s.transport.traffic.graph;
+  if (cutoff > s.chart.start) {
+    const points = graph.points.filter((r) => r.observedFrom >= cutoff);
+    if (!points.length) return '';
+    graph = sgModel({ ...s.chart, timeline: { step: graph.step, points } });
+  }
+  return sgDrawing(graph) + '<b style="left:' + 100 * graph.at(p) + '%"></b>';
 }
 function ivOpen(button, transport, oldest) {
   const s = (ivSession = {
@@ -166,7 +181,12 @@ function ivSpikeItem(s, d, f) {
       return item(
         name + ' · ' + sgRate(p[key] / p.elapsed),
         row
-          ? row.name + ' accounted for ' + ivPart(row[key], p[key]) + ' of ' + byte(p[key]) + '.'
+          ? row.name +
+              ' accounted for ' +
+              ivPart(row[key], p[key]) +
+              ' of ' +
+              byte(p[key]) +
+              (p.excluded[key] ? ' assigned.' : '.')
           : 'No single ' + side + ' can be identified as the leader for these bytes.',
       );
     }
@@ -177,6 +197,11 @@ function ivSpikeItem(s, d, f) {
       );
     case 'comparison': {
       const n = c.peaks.length;
+      if (c.shared)
+        return item(
+          'Shared activity',
+          'Other sockets could also belong to this selection. This sample is excluded from comparisons.',
+        );
       const earlier = c.peaks[0]?.uploadLeader;
       const title = f.changed
         ? 'A different ' + side + ' led uploads'
@@ -192,7 +217,7 @@ function ivSpikeItem(s, d, f) {
       return item(
         title,
         (f.changed
-          ? earlier + ' led uploads at all ' + n + ' earlier ' + ivLanes[c.metric] + ' peaks. '
+          ? earlier + ' led uploads at all ' + n + ' matching ' + ivLanes[c.metric] + ' peaks. '
           : '') +
           'Upload reached ' +
           sgRate(p.tx / p.elapsed) +
@@ -201,27 +226,32 @@ function ivSpikeItem(s, d, f) {
           ' at those peaks.',
       );
     }
-    case 'measured':
+    case 'measured': {
+      const warning =
+        (m.settling ? 'Recent responses may still arrive. ' : '') +
+        (m.limited ? 'Some measurements may be missing. ' : '');
       if (m.state === 'observed')
         return item(
           ivSamples(m.matches, 'completed response'),
-          byte(m.rx) +
+          warning +
+            byte(m.rx) +
             ' received across ' +
             ivSamples(m.total, 'measured tab') +
-            '. Uploads cannot be assigned to a tab.',
+            ' open to this site. Uploads cannot be assigned to a tab.',
         );
       return item(
         'Tab evidence',
         m.state === 'empty'
-          ? 'No completed responses were recorded for this site in this interval.'
+          ? warning + 'No completed responses are on record for tabs open to this site.'
           : 'Tab measurements are unavailable for this interval.',
       );
+    }
   }
 }
 function ivAlertItem(d, f) {
   const { section, index: i, kind } = f;
   const during = d.during;
-  const item = (title, text) => ivItem(section, title, text, i);
+  const item = (title, text) => ivItem(section, title, text, f.indices || i);
   switch (kind) {
     case 'window':
       return item(
@@ -268,6 +298,8 @@ function ivAlertItem(d, f) {
       );
     }
     case 'requests': {
+      if (!d.browser.enabled)
+        return item('Request source', 'Site Inspector is off. Browser evidence is unavailable.');
       const r = d.browser.matches[i];
       return item(
         'Request source',
@@ -289,6 +321,11 @@ function ivAlertItem(d, f) {
     }
     case 'related': {
       const r = d.related[i];
+      if (!r)
+        return item(
+          'Nearby alerts',
+          'Other alerts occurred within ten minutes. Timing alone cannot link their causes.',
+        );
       return item('Same app · ' + ts(r.t), r.title + '. Proximity alone cannot link the causes.');
     }
   }
@@ -319,11 +356,9 @@ function ivShow(s, d, initial, scroll = 0) {
     ? 'Estimated rates'
     : (d.scope === 'All' ? 'All sockets' : 'Public IPs') + ' · Minute ending';
   const trace = site
-    ? '<div class="ivTrace" role="img" aria-label="Pinned sample on the original graph. Each track has its own scale." title="Download, upload and new connections · Separate scales">' +
-      sgDrawing(graph) +
-      '<b style="left:' +
-      100 * graph.at(p) +
-      '%"></b></div>'
+    ? '<div id="ivTrace" class="ivTrace" role="img" aria-label="Pinned sample on the original graph. Each track has its own scale." title="Download, upload and new connections · Separate scales">' +
+      ivTrace(s, p, Math.max((held || S).now, s.opened)) +
+      '</div>'
     : '';
   const note = site
     ? 'Graph read at ' + ts(d.asOf) + ' · ' + ivStamp(chart.start, chart.end)
@@ -365,17 +400,21 @@ function ivShow(s, d, initial, scroll = 0) {
   </section>`;
   ivView(s, Math.max(0, d.findings.indexOf(initial)));
   if (scroll) el('ivScroll').scrollTop = scroll;
-  el('ivClose').focus({ preventScroll: true });
+  const heading = el('ivHeading');
+  heading.tabIndex = -1;
+  heading.setAttribute('aria-label', label + ' · ' + when);
+  heading.focus({ preventScroll: true });
 }
 
 // Cells are rendered by the section that owns their data and markup.
-function ivTable(columns, rows, marked = null) {
-  if (!rows.length) return '<p class="ivEmpty">No matching records in this interval.</p>';
+function ivTable(columns, rows, marked = null, empty = 'No matching records in this interval.') {
+  if (!rows.length) return '<p class="ivEmpty">' + esc(empty) + '</p>';
   const labels = columns.map((col) => `<th scope="col">${esc(col)}</th>`).join('');
   const body = rows
     .map((row, i) => {
       const cells = row.map((v) => `<td>${v}</td>`).join('');
-      return `<tr${i === marked ? ' aria-current="true"' : ''}>${cells}</tr>`;
+      const current = Array.isArray(marked) ? marked.includes(i) : marked === i;
+      return `<tr${current ? ' aria-current="true"' : ''}>${cells}</tr>`;
     })
     .join('');
   return `<table><thead><tr>${labels}</tr></thead><tbody>${body}</tbody></table>`;
@@ -398,7 +437,9 @@ function ivSpikeRows(s, item) {
         rows.map((r) => [esc(r.name), byte(r.rx), byte(r.tx), N(r.newConnections)]),
         item.index,
       ),
-      'Estimated bytes and new connections in this sample. Ownership uses the original graph range. Shared bytes stay unassigned.',
+      d.comparison.shared
+        ? ivExcluded(p.excluded)
+        : 'Estimated bytes and new connections in this sample. Ownership uses the original graph range. Shared bytes stay unassigned.',
     ];
   }
   if (item.section === 'comparison') {
@@ -420,6 +461,12 @@ function ivSpikeRows(s, item) {
             esc(sgRate(r.tx / r.elapsed)),
             c.metric === 'newConnections' ? N(r.newConnections) : esc(r.uploadLeader || 'Unclear'),
           ]),
+        null,
+        c.shared
+          ? ivExcluded(p.excluded)
+          : !c.complete || !c.leader
+            ? item.text
+            : 'No earlier peak on this graph qualified for comparison.',
       ),
       'Each ' +
         ivLanes[c.metric] +
@@ -447,6 +494,9 @@ function ivSpikeRows(s, item) {
       byte(r.rx),
     ]),
     s.tab,
+    m.state === 'unavailable'
+      ? 'Precision measurements are unavailable.'
+      : 'No completed responses are on record for tabs open to this site.',
   );
   const hosts = t
     ? '<h3>Tab ' +
@@ -464,10 +514,21 @@ function ivSpikeRows(s, item) {
     (m.limited ? 'Some measurements may be missing. ' : '') +
       (m.settling ? 'Recent responses may still arrive. ' : '') +
       (m.total > m.tabs.length ? 'Showing the largest ' + m.tabs.length + ' sessions. ' : '') +
-      'Precision counts entire responses when they finish. A tab can use a different connection. Labels apply only here. Read at ' +
+      'Precision counts entire responses when they finish. A tab can use a different connection. Labels apply only to this sample. Read at ' +
       ts(d.measuredAsOf) +
       '.',
   ];
+}
+function ivExcluded(counts) {
+  return (
+    'Excluded from this estimate · ' +
+    byte(counts.rx) +
+    ' received, ' +
+    byte(counts.tx) +
+    ' sent and ' +
+    ivSamples(counts.newConnections, 'new connection') +
+    ' on ambiguous sockets. Ownership is unknown.'
+  );
 }
 function ivAlertRows(d, f) {
   const i = f.index;
@@ -525,6 +586,7 @@ function ivAlertRows(d, f) {
             ts(m.last),
           ]),
           i,
+          d.browser.enabled ? 'No browser matches for these endpoints.' : 'Site Inspector is off.',
         ),
         (d.browser.truncated ? 'Only part of the list is shown. ' : '') +
           'Matches use the same browser and sampled endpoint. Frames and workers may initiate requests.',
@@ -540,6 +602,7 @@ function ivAlertRows(d, f) {
             ts(r.t),
           ]),
           i,
+          'The original browser report is unavailable.',
         ),
         (d.transport?.truncated ? 'Only part of the list is shown. ' : '') +
           'Only a highlighted report is linked to this alert. Nearby observations can have different causes.',

@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_engine import CLOCK, engine, flow, process, sample, replay_engine
 import browserlink
 import traffic
+import spike
 
 APP = browserlink.LEGACY_APP
 CHROME = "Google Chrome"
@@ -134,6 +135,39 @@ class SiteTrafficTests(unittest.TestCase):
             self.db.execute("UPDATE readings SET elapsed=? WHERE t=?", (duration, CLOCK + tick))
         point, = self.report(span=420)["timeline"]["points"]
         self.assertEqual((point["t"], point["elapsed"], point["rx"]), (CLOCK, 4, 80))
+
+    def test_excluded_parallel_sockets_can_change_the_leader_without_earning_bytes(self):
+        self.delta(0, "clear", 1, 250)
+        self.event(0)
+        self.delta(0, "p1", 0, 9000, port=8443)
+        self.delta(0, "p2", 0, 8000, port=8443)
+        self.event(0, host="parallel.example", port=8443)
+        self.event(0, host="parallel.example", port=8443, age=1)
+        self.delta(0, "other", 0, 10000, port=8444)
+        self.event(0, source="other.example", port=8444)
+        report = self.report(span=420, select="site:" + SITE)
+        result = spike.describe(self.e, report, CLOCK)
+        self.assertEqual(result["point"]["excluded"], dict(rx=0, tx=17000, newConnections=2))
+        self.assertEqual(result["point"]["tx"], 250)
+        self.assertTrue(result["comparison"]["shared"])
+        self.assertIsNone(result["comparison"]["uploadLeader"])
+        self.assertEqual(result["comparison"]["metric"], "tx")
+        focused = spike.describe(self.e, report, CLOCK, "rx")
+        self.assertEqual(focused["comparison"]["metric"], "rx")
+        self.assertEqual(focused["comparison"]["leader"], HOST)
+
+    def test_ambiguous_neighbors_cannot_create_an_earlier_peak(self):
+        for i in range(6):
+            tick = 3 * (i - 5)
+            self.delta(tick, "clear", 120 if i == 2 else 20, 0)
+            self.event(tick)
+        before = spike.describe(self.e, self.report(span=420), CLOCK)
+        self.assertEqual(len(before["comparison"]["peaks"]), 1)
+        for source in (SITE, "other.example"):
+            self.event(-6, source=source, port=8443)
+        self.delta(-6, "mixed", 900, 0, port=8443)
+        after = spike.describe(self.e, self.report(span=420, select="site:" + SITE), CLOCK)
+        self.assertEqual(after["comparison"]["peaks"], [])
 
     def test_timeline_rechecks_ownership_across_the_entire_window_and_per_browser(self):
         self.delta(-3, "a", 800, 10)

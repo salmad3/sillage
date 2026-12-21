@@ -81,7 +81,7 @@ class Graphs:
             raise ValueError("This graph has expired. Refresh Site traffic and choose a sample.")
         result = spike.describe(engine, view, query["t"], query.get("focus"))
         point = result["point"] = deepcopy(result["point"])
-        result["measured"]["settling"] = now - result["end"] < 8
+        result["measured"]["settling"] = now - result["end"] <= 8
         result.update(
             schema=SCHEMA, kind="spike", revision=view["revision"], t=point["t"],
             asOf=view["asOf"], measuredAsOf=now,

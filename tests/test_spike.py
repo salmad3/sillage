@@ -75,6 +75,17 @@ class SpikeTests(MeasurementFixture, unittest.TestCase):
         self.assertIsNone(sample["comparison"]["leader"])
         self.assertIsNone(sample["comparison"]["uploadLeader"])
 
+    def test_a_different_download_leader_can_still_refute_a_change_in_uploads(self):
+        for i in range(24):
+            at = (i - 23) * 3
+            self.poll(at, rx=300 if i in (2, 7, 12, 23) else 10, tx=3)
+            if i in (17, 23):
+                self.poll(at, rx=400 if i == 17 else 1, tx=40, name="sync.example", sid="b")
+        result = spike.describe(self.e, self.graph(), CLOCK)
+        self.assertEqual(len(result["comparison"]["peaks"]), 3)
+        check = next(f for f in result["findings"] if f["kind"] == "comparison")
+        self.assertFalse(check["changed"])
+
     def test_ties_quiet_samples_and_hidden_competitors(self):
         self.poll(-6)
         self.poll(-6, name="equal.example", sid="b")
@@ -200,6 +211,43 @@ class SpikeTests(MeasurementFixture, unittest.TestCase):
         detail = spike.describe(self.e, self.graph(span=900), CLOCK - 6)
         self.assertEqual(detail["point"]["elapsed"], 6)
         self.assertFalse(detail["comparison"]["complete"])
+
+    def test_continuous_fractional_cadence_can_have_nineteen_polls_per_minute(self):
+        # The peak minute starts three seconds before a poll and contains
+        # 19 completions. Its predecessor ends one second before the edge.
+        for i in range(-59, 78):
+            offset = -240 + (300 + 305 * i) // 100
+            self.poll(offset, rx=100 if -240 <= offset < -180 else 60, elapsed=3.05)
+        graph = self.graph(span=10800)
+        self.assertEqual(graph["timeline"]["step"], 60)
+        minute = spike.describe(self.e, graph, CLOCK - 240)
+        self.assertAlmostEqual(minute["point"]["elapsed"], 19 * 3.05)
+        self.assertEqual((minute["start"], minute["end"]), (CLOCK - 240, CLOCK - 181))
+        self.assertTrue(minute["comparison"]["complete"])
+        peaks = spike.describe(self.e, graph, CLOCK - 60)["comparison"]["peaks"]
+        self.assertEqual([p["t"] for p in peaks], [CLOCK - 240])
+        with self.e.db:
+            self.e.db.execute("DELETE FROM detail_ticks WHERE t=?", (CLOCK - 237,))
+        damaged = self.graph(span=10800)
+        self.assertFalse(spike.describe(self.e, damaged, CLOCK - 240)["comparison"]["complete"])
+        self.assertFalse(spike.describe(self.e, damaged, CLOCK - 60)["comparison"]["peaks"])
+
+    def test_missing_boundary_polls_disqualify_both_edges(self):
+        # Missing first tick, missing final tick, and then a gap crossing
+        # into the next minute. The last uninterrupted minute is usable.
+        for offset in range(-237, 0, 3):
+            if offset != -123:
+                self.poll(offset)
+        graph = self.graph(span=10800)
+        for offset in (-240, -180, -120):
+            self.assertFalse(spike.describe(self.e, graph, CLOCK + offset)["comparison"]["complete"])
+        self.assertTrue(spike.describe(self.e, graph, CLOCK - 60)["comparison"]["complete"])
+
+    def test_small_individual_timing_errors_cannot_accumulate_into_a_gap(self):
+        for offset in range(-60, 0, 3):
+            self.poll(offset, elapsed=2.6)
+        result = spike.describe(self.e, self.graph(span=10800), CLOCK - 60)
+        self.assertFalse(result["comparison"]["complete"])
 
 
 if __name__ == "__main__":

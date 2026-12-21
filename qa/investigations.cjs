@@ -157,14 +157,27 @@ async function exercise(browser, f, windows) {
   assert.equal(await proof.locator('[data-iv-time]').count(), peak.comparison.peaks.length);
   await click('[data-iv-time="' + earlier + '"]');
   await page.locator('#ivBack').waitFor();
-  assert.ok((await dialog.innerText()).includes(new Date(earlier * 1000).toISOString().slice(11, 19)));
+  const time = new Date(earlier * 1000).toISOString().slice(11, 19);
+  assert.ok((await dialog.innerText()).includes(time));
+  assert.ok((await page.locator('#ivHeading:focus').getAttribute('aria-label')).includes(time));
   await finding('measured');
   assert.equal(await dialog.locator('[data-iv-tab]').count(), 0);
   assert.equal(await proof.locator('tr').count(), 0);
+  assert.match(await proof.innerText(), /No completed responses/);
   await click('#ivBack');
   assert.equal(await proof.locator('[data-iv-view="comparison"]').count(), 1);
   await finding('measured');
   assert.equal(await proof.locator('[data-iv-tab]').count(), 2);
+  // Retention advances even when the main workbench is frozen. The trace
+  // should lose its earliest poll without moving this later selection.
+  const clipped = await page.evaluate(() => {
+    const trace = document.querySelector('#ivTrace');
+    const before = trace.innerHTML;
+    const first = ivSession.chart.timeline.points[0];
+    ivValidate('snapshot', { ...S, now: first.t + 1 + S.retention });
+    return before !== trace.innerHTML && ivDialog.open;
+  });
+  assert.equal(clipped, true);
   await click('#ivClose');
   await dialog.waitFor({ state: 'hidden' });
   assert.notEqual(await page.evaluate(() => window.test.tick), tick, 'live updates must resume');
