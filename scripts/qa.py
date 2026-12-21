@@ -19,6 +19,7 @@ PORTABLE = (
     "test_engine.EngineTest", "test_evidence", "test_insights", "test_platforms",
     "test_popup_site", "test_precision", "test_routing", "test_tabtraffic.MeasurementTests",
     "test_traffic", "test_transport", "test_triage", "test_windows_tcp",
+    "test_windows_estats", "test_windows_process", "test_windows_monitor", "test_windows_view",
 )
 
 

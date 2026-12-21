@@ -116,6 +116,25 @@ jobs:
           $actual = git hash-object --no-filters scope/index.html
           $expected = git rev-parse HEAD:scope/index.html
           if ($actual -ne $expected) { throw 'Rebuild scope/index.html from web/' }
+      - name: Verify packaged live rates with Python and Node on shared destinations
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = Join-Path $env:RUNNER_TEMP 'Sillage live'
+          python -X utf8 -IB scripts/bundle.py windows "$out"
+          $dir = Join-Path $out 'unpacked'
+          Expand-Archive -LiteralPath (Join-Path $out 'sillage-windows.zip') -DestinationPath $dir
+          Copy-Item tests/test_windows_live.py "$dir"
+          Set-Location -LiteralPath $dir
+          python -X utf8 -IB test_windows_live.py
+          $frames = python -X utf8 -IB sillage.py --json --samples 2 --pid $PID --interval 0.25
+          if ($frames.Count -ne 2) { throw 'Expected two frames' }
+          foreach ($frame in $frames) {
+            $report = $frame | ConvertFrom-Json
+            if ($report.schema -ne 'sillage.tcp/v1') { throw 'Unexpected output' }
+            foreach ($proc in $report.processes) {
+              if ($proc.pid -ne $PID) { throw 'Unexpected process' }
+            }
+          }
       - name: Run the Windows development package outside the checkout
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
