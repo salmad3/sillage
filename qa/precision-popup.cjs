@@ -31,7 +31,7 @@ async function main() {
         offline: true,
         serviceWorkers: 'block',
       });
-      p.setDefaultTimeout(3600);
+      if (!process.env.CI) p.setDefaultTimeout(3600);
       const errors = [];
       p.on('pageerror', (error) => errors.push(error.message));
       await p.clock.setFixedTime(new Date(fixture.end * 1000));

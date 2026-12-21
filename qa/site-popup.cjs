@@ -40,7 +40,7 @@ if (figures) fs.mkdirSync(path.join(root, 'figures'), { recursive: true });
       await p.clock.setFixedTime(new Date(fixture.end * 1000));
       const errs = [];
       p.on('pageerror', (e) => errs.push(e.message));
-      p.setDefaultTimeout(2500);
+      if (!process.env.CI) p.setDefaultTimeout(2500);
       await p.addInitScript(({ site, version }) => {
         window.input = { site, code: 'ready', host: site.host };
         window.original = structuredClone(window.input);

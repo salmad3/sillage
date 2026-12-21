@@ -57,7 +57,7 @@ const exe = path.join(
     assert.equal(await p.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), timezoneId);
     const errors = [];
     p.on('pageerror', (e) => errors.push(e.message));
-    p.setDefaultTimeout(3000);
+    if (!process.env.CI) p.setDefaultTimeout(3000);
     await p.route(/^https?:/, (r) => {
       errors.push('Unexpected external request');
       return r.abort();

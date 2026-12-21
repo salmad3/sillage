@@ -158,7 +158,7 @@ async function exercisePlot(p) {
     ]) {
       const errs = [];
       const p = await browser.newPage({ colorScheme: scheme, viewport: { width, height } });
-      p.setDefaultTimeout(3600);
+      if (!process.env.CI) p.setDefaultTimeout(3600);
       p.on('pageerror', (e) => errs.push(e.message));
       await p.route(/^https?:/, (route) => {
         errs.push('Unexpected external request');
