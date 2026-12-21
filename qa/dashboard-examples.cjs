@@ -34,6 +34,9 @@ function syntheticBridge(f) {
       case 'eventDetail':
         data = f.cases[m.note];
         break;
+      case 'spikeDetail':
+        if (m.revision === f.traffic.source.revision) data = f.traffic.spikes[m.t];
+        break;
       case 'siteTrafficTick':
         return; // The example clock stays fixed on the last three-second poll.
       case 'siteTraffic': {
@@ -241,6 +244,15 @@ async function trafficFigures(page, { source, selected }, shot) {
     ['public', 'assigned', 'shared', 'unmatched'].map((key) => size(source.summary[key].traffic)),
   );
   await shot('site-traffic', panel);
+
+  await page.click('#sgInvestigate');
+  const investigation = page.locator('#ivDialog');
+  await investigation.locator('[data-iv-section="peers"]').nth(1).click();
+  assert.match(await investigation.locator('tr[aria-current="true"]').innerText(), /sync\.example/);
+  assert.match(await investigation.locator('[data-iv-section="comparison"]').innerText(), /9 earlier/);
+  assert.match(await investigation.locator('[data-iv-section="measured"]').innerText(), /2 measured tabs/);
+  await shot('investigation', investigation);
+  await page.click('#ivClose');
 
   await page.click('[data-act="transportSiteGroup"][data-val="measured"]');
   await panel.locator('.msTab').first().click();

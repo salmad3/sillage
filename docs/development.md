@@ -113,7 +113,7 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | `make test-portable` | Exercises the shared engine, process attribution, TCP counters and viewer. Windows also runs native checks |
 | `make check-pack` | Rebuilds the dashboard in a temporary directory and compares it byte for byte with the bundled page |
 | `make test-companion` | Renders the standard and Precision popups and the options page with synthetic responses in both themes |
-| `make test-traffic` | Exercises the bundled Site traffic and Measured views with a fresh offline fixture. Requires Chromium and the QA dependencies |
+| `make test-traffic` | Exercises Site traffic, Measured and linked investigations with offline fixtures through both desktop message formats. Requires Chromium and the QA dependencies |
 | `make figures` | Checks the [displayed measurements](#screenshots) and renders both themes in `figures/` |
 | `make test-import` | Exercises Wireshark and Zeek with the bundled examples and generated protocol and reassembly tests |
 | `make test-ui` | Regenerates the ignored `qa/fixture.json` and tests the dashboard and companion. Requires the packet tools |
@@ -135,7 +135,19 @@ Run `make figures` after installing the test dependencies and Chromium. You can 
 
 The [dashboard fixture](../qa/dashboard-fixture.py) sends synthetic samples through the local engine. It replaces names and addresses with fictional apps and documentation addresses before the [renderer](../qa/dashboard-examples.cjs) opens the dashboard. The renderer checks the visible readings against the engine output. The **Live** indicator reflects the simulated session.
 
-The [Site traffic fixture](../qa/traffic_examples.py) builds seven minutes of socket samples in a temporary database. Precision records begin two minutes later. Both figures use the same browsing session and the app’s normal reporting queries. The renderer pins the peak, checks each destination’s rates and new connections, then selects a measured tab and verifies its downloads by host.
+The [Site traffic fixture](../qa/traffic_examples.py) builds seven minutes of socket samples in a temporary database. Precision records begin two minutes later. The renderer pins the peak, checks the upload finding against its destination row and verifies the selected tab’s downloads by host. All three views use the same session.
+
+## Linked investigations
+
+Both desktop hosts use the [investigation module](../scope/investigations.py). Each `sillage.investigation/v1` response carries a kind, an anchor, a revision, observation times and findings. A finding names an evidence section. Its optional row index refers only to the array in that response. A missing index leaves the whole section available for inspection. A client must discard the links when it replaces the response.
+
+- `eventDetail` checks the note ID, app and event time. The [alert checks](../scope/alert_findings.py) read the same report as Review, including its coverage and truncation flags.
+- `siteTraffic` retains the displayed graph and one replacement in memory. `spikeDetail` accepts its revision, a plotted timestamp and an optional track. The [comparison](../scope/spike.py) uses those points directly. Running the socket query again over a shorter interval could hide a competing site on a reused connection.
+- Precision uses a separate, bounded [query](../scope/tabtraffic.py) for response completions. Individual polls end at the plotted second. A longer bin starts at the plotted second and ends just before the next boundary, clipped to the report. The response includes a separate read time and uses profile and tab numbers local to that sample.
+
+The desktop owns the data and runs the checks locally. A revision identifies a graph inside the running app and grants no external access. Future clients need a separate permission check and a filtered projection of the selected evidence. Keep the engine command dispatcher private. An agent activity record would need its own anchor and a verified link to a process or request before attributing traffic to it. Overlapping times alone establish only coincidence.
+
+The [offline replay](../qa/investigations.cjs) opens findings in the packed dashboard using both desktop message formats. It exercises a delayed reply after navigation, an earlier peak without tab measurements and a certificate warning among nearby successful transfers.
 
 The [site fixture](../qa/site-fixture.py) calls the same report query as Site Inspector on an in-memory database. Only the test accepts documentation addresses as public peers. The [popup test](../qa/site-popup.cjs) checks the totals, opens a warning and simulates a response that arrived between samples.
 

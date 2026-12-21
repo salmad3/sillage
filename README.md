@@ -90,6 +90,21 @@ The upload and download peak together. The destination list shows that most of t
 
 When several tabs share a connection, its byte count alone can’t tell you which tab received a download. Select **Shared / unclear** to see [why traffic stayed unassigned](docs/guide.md#how-to-read-the-numbers).
 
+## Investigate a spike or alert
+
+The **Investigate** button in Site traffic and Review is available in [builds from source](docs/development.md#platform-support) on macOS and Windows. The 2.14.0 downloads predate it.
+
+In the example above, is it usual for `sync.example` to receive most of the upload? Pin the spike and choose **Investigate**. At each of nine earlier download peaks, `imagery.example` received the largest share of the upload. Select the comparison to open any of those samples and see what changed.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="figures/investigation-dark.png">
+    <img src="figures/investigation-light.png" alt="The upload finding highlights sync.example in the destination table. It received 281 KiB of the 326 KiB sent during the sample.">
+  </picture>
+</p>
+
+In [Review](docs/guide.md#investigate-one-alert), open an alert and choose **Investigate** beside the assessment. Each finding takes you to the records behind it. If several processes could account for a transfer, Sillage shows the candidates and leaves the question open.
+
 ## Measured downloads
 
 [Precision](docs/guide.md#measure-one-tab) is an optional build of Site Inspector that requires debugger permission. Start measuring in each tab, then reload the pages you want to compare. Under **Site traffic → Measured**, select a site and a tab to see how many bytes the browser reported for each host’s completed responses.

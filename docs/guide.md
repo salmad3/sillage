@@ -75,6 +75,10 @@ Change individual rules, thresholds or durations in **Settings → Alert rules**
 
 Choose an item in **Review**. A group can contain several events. Select the event by rule and time above the tabs. The default is the most actionable rule in the group. Click an alert marker in a timeline, an app’s recent alert in Monitor, or a row in **All events** for an individual investigation. Escape closes that view. Reading evidence leaves review status unchanged.
 
+In [builds from source](development.md#platform-support) after 2.14.0, choose **Investigate** beside the assessment. For an upload, select **Largest recipient** to find the address that received the most data. **Process evidence** shows which process sent the most. Those totals describe the same minute. They cannot establish which process sent bytes to a particular address.
+
+For a connection warning, Sillage looks for the browser report that triggered the alert. If that report has expired, another connection to the same host can’t explain the warning. The table shows the remaining observations without highlighting a replacement.
+
 - **Summary** explains the assessment, preserves the original measurement and compares the app’s traffic before, during and after the event. “At flag” is the 60 seconds ending at the alert. Each byte estimate belongs to the sample at the end of its polling interval. Public-IP traffic is the default. The sustained outgoing traffic rule includes local sockets. A CPU or memory alert can coincide with traffic that had a completely different cause.
 - **Visible** counts addresses on overlapping socket sessions. **Active** counts addresses with a nonzero byte change. **New** counts addresses absent from this app’s earlier retained socket history. Each comparison needs at least 90% detail in that minute and the preceding minute. The percentages reflect sampled time. Very short connections and gaps can change these counts. The original rule reading can differ from reconstructed visibility, particularly for alerts recorded before 2.2.
 - **Destinations** groups addresses by network operator. Filter to **At flag** for IPs that appeared in the last sample of this minute. Expand a network for ports, observed bytes and later activity at those same addresses. Select an IP for the app and time in **Investigate**. Follow-up can span up to 30 minutes. Recent alerts, gaps in sampling and heavy system load can shorten coverage. An absent later sample does not prove an exchange stopped. Refresh to include newly acquired samples. Each main list shows up to 150 records. A linked connection check can show up to 60 browser observations.
@@ -209,6 +213,16 @@ Select a site in **Sources**. The graph follows that site as you browse. The thr
 The graph shows up to five names per sample, including the leaders for both directions and for new connections. **Other** combines the remaining known names. **Unresolved** covers traffic attributable to the site when a shared socket makes the destination unclear. Traffic that can’t be assigned to the site stays out of its graph.
 
 The seven-minute view shows individual polls. Longer views group them into time intervals. Rates divide the bytes in each interval by the seconds actually sampled, including quiet polls. Stripes mark missing samples. **New connections** counts attributable socket sessions first observed in that sample. A session already open when its first site match arrives won’t count as new. Gaps in monitoring can make a continuing session appear new.
+
+### Compare earlier peaks
+
+In [builds from source](development.md#platform-support) after 2.14.0, pin a sample and choose **Investigate**. Without a pin, the button opens the latest sample, even when **Last active** shows an earlier transfer. The investigation holds the graph still while monitoring continues. Press **Escape** to return to Site traffic.
+
+Select a finding to highlight its source row. **Earlier peaks** lists comparable moments on the same graph. Select a time to open that sample and **Back** to return. A connection that several sites used during the original interval stays shared when you look at a single sample.
+
+If you selected a track, Sillage compares peaks on that track. For a pin on the graph or **Peak**, it compares download rates when the sample has downloads and upload rates otherwise. An earlier peak must exceed the two samples on each side. All five samples must precede the pin and have sufficient coverage. Sillage compares only peaks with the same leading destination or source on that track. Once three peaks qualify, the comparison includes their median upload rate.
+
+For a reported site, select **Tab evidence** or the completed response count to check [Precision](#measure-one-tab). The list covers monitored tabs on that top-level site within the browser filter. A response counts in full when it finishes, even if the download began earlier. A tab can use a different connection, and a frame can report a different site. Keep these totals separate from the graph. They cannot tell you which tab sent an upload.
 
 ### How to read the numbers
 
