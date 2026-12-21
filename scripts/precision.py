@@ -35,7 +35,7 @@ def generate(out):
     for marker, addition in (
         ("</head>", '<link rel="stylesheet" href="panel.css" />\n    <script src="panel.js" defer></script>\n  '),
         ('<button class="compact" type="button" id="showLink"',
-         '<button class="compact" id="showMeter" type="button" aria-pressed="false">This tab</button>\n      '),
+         '<button class="compact" id="showMeter" type="button">This tab</button>\n      '),
         ('<div class="siteHead">', '<div class="legend" id="siteScope">Site across tabs and profiles</div>\n        '),
         ('<main id="site" hidden>', (EXTRA / "panel.html").read_text() + '    '),
     ):

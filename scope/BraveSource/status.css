@@ -14,6 +14,9 @@
   --fg: #1c201e;
   --soft: #575d57;
   --rule: #c5c8bd;
+  --line: #d9dbd1;
+  --r: 6px;
+  --r-panel: 10px;
   --hot: #ff5b32;
   --accent: #ac3516;
   --live: #087253;
@@ -38,6 +41,7 @@
     --fg: #f6f5ed;
     --soft: #b7bcb4;
     --rule: #4d534d;
+    --line: #3d443e;
     --hover: #303531;
     --accent: #ff926d;
     --live: #83c8a3;
@@ -51,11 +55,14 @@ body {
   width: 390px;
   margin: 0 auto;
   --g: 21px;
+  --inset: 9px;
+  --inset-padding: calc(var(--g) - var(--inset));
 }
 body.page {
   width: min(1040px, 100%);
   padding: 2.5vh 4vw 4vh;
   --g: 0px;
+  --inset: 0px;
 }
 [hidden],
 .full,
@@ -107,6 +114,7 @@ button {
   background: none;
   color: inherit;
   border: 0;
+  border-radius: var(--r);
   padding: 0;
   cursor: pointer;
   display: inline-flex;
@@ -127,16 +135,17 @@ button:disabled {
   cursor: default;
 }
 button:focus-visible,
+input:focus-visible,
 summary:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: 1px;
 }
 header {
   height: 55px;
   justify-content: flex-start;
-  padding: 0 var(--g);
-  border-bottom: 1px solid var(--rule);
+  margin: 0 var(--g);
+  border-bottom: 1px solid var(--line);
 }
 .brand {
   width: 35px;
@@ -172,8 +181,22 @@ h1 {
 .ruleHead .legend {
   color: var(--soft);
 }
-#expand:hover,
-#copy:hover {
+header button,
+#copy,
+#returnSite,
+#explainSite {
+  padding-inline: 7px;
+}
+#explainSite {
+  margin-right: -7px;
+}
+header button:hover,
+#copy:enabled:hover,
+#returnSite:hover,
+#explainSite:hover,
+#updateSite:hover,
+#findSite:hover {
+  background: var(--hover);
   color: var(--accent);
 }
 #expand svg {
@@ -201,6 +224,7 @@ h2 {
   flex: none;
   width: 8px;
   height: 8px;
+  border-radius: 50%;
   background: var(--soft);
 }
 [data-tone='good'] #dot {
@@ -219,7 +243,6 @@ h2 {
   color: var(--bg);
   padding: 0 14px;
   flex: none;
-  border-radius: 2px;
   justify-content: center;
   min-width: 90px;
 }
@@ -229,7 +252,9 @@ h2 {
 .scope {
   background: var(--screen);
   color: var(--paper);
-  padding: 18px var(--g) 12px;
+  margin-inline: var(--inset);
+  padding: 18px var(--inset-padding) 12px;
+  border-radius: var(--r-panel);
 }
 .scopeHead {
   align-items: flex-start;
@@ -256,11 +281,14 @@ h2 {
 }
 .plotOptions div {
   display: inline-flex;
-  border: 1px solid #515750;
+  padding: 2px;
+  background: #303632;
+  border-radius: var(--r);
 }
 .plotOptions button {
   width: 35px;
-  min-height: 25px;
+  min-height: 27px;
+  border-radius: calc(var(--r) - 2px);
   justify-content: center;
 }
 .plotOptions svg {
@@ -277,6 +305,9 @@ h2 {
 }
 .scope :focus-visible {
   outline-color: var(--hot);
+}
+.plotOptions button:focus-visible {
+  outline-offset: 0;
 }
 .mono {
   display: block;
@@ -373,7 +404,7 @@ h2 {
 }
 details {
   margin: 0 var(--g);
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
   color: var(--soft);
 }
 summary {
@@ -386,6 +417,7 @@ summary {
   font-size: 13px;
   cursor: pointer;
   font-weight: 535;
+  border-radius: var(--r);
 }
 summary::-webkit-details-marker {
   display: none;
@@ -412,7 +444,7 @@ details p,
 .handoff {
   margin: 0 var(--g);
   min-height: 50px;
-  border-top: 1px solid var(--fg);
+  border-top: 1px solid var(--rule);
   gap: 16px;
 }
 .local {
@@ -488,14 +520,14 @@ details p,
   margin-bottom: 15px;
 }
 dl {
-  border-top: 1px solid var(--fg);
+  border-top: 1px solid var(--rule);
   padding: 6px 0;
 }
 dl div {
   min-height: 35px;
 }
 dl div + div {
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
 }
 dd {
   font: 13px var(--mono);
@@ -511,13 +543,13 @@ dd {
   color: var(--soft);
 }
 .page #copy {
-  border: 1px solid var(--rule);
-  border-radius: 2px;
+  background: var(--hover);
 }
 pre {
   padding: 18px;
   color: var(--paper);
   background: var(--screen);
+  border-radius: var(--r-panel);
   font: 12px/1.65 var(--mono);
   overflow: auto;
 }
@@ -558,7 +590,7 @@ pre {
 }
 /* Active hostname. The popup and agent diagnostics have separate data scopes. */
 body:not(.page) #expand {
-  margin-left: 16px;
+  margin-left: 5px;
 }
 #showLink {
   margin-left: auto;
@@ -570,6 +602,7 @@ body:not(.page) #expand {
 #showLink i {
   width: 7px;
   height: 7px;
+  border-radius: 50%;
   background: currentColor;
 }
 [data-tone='good'] #showLink i {
@@ -583,8 +616,10 @@ body:not(.page) #expand {
   color: var(--accent);
 }
 #site {
-  height: 528px;
-  --rule-light: color-mix(in srgb, var(--rule) 62%, transparent);
+  /* Keep five full rows in view. Opening the filter trades one row for the input. */
+  --row: 40px;
+  display: flow-root;
+  height: calc(324px + 5 * var(--row) + var(--scope-height, 0px));
 }
 #siteView {
   display: flex;
@@ -634,7 +669,9 @@ body:not(.page) #expand {
 .siteScreen {
   background: var(--screen);
   color: var(--paper);
-  padding: 13px var(--g) 9px;
+  margin-inline: var(--inset);
+  padding: 13px var(--inset-padding) 9px;
+  border-radius: var(--r-panel);
 }
 .siteScreen .legend {
   font: 10px/1.4 var(--mono);
@@ -704,10 +741,9 @@ body:not(.page) #expand {
   height: 42px;
   justify-content: flex-start;
   gap: 22px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--line);
 }
 .siteTabs button {
-  height: 100%;
   position: relative;
   font-size: 14px;
   letter-spacing: -0.02em;
@@ -722,8 +758,9 @@ body:not(.page) #expand {
 .siteTabs button[aria-pressed='true']::after {
   content: '';
   position: absolute;
-  bottom: -1px;
+  bottom: -5px;
   height: 2px;
+  border-radius: 1px;
   left: 0;
   right: 0;
   background: var(--hot);
@@ -748,7 +785,7 @@ body:not(.page) #expand {
   flex: 1;
 }
 #siteFilter {
-  height: 38px;
+  height: var(--row);
   margin: 0 var(--g);
   gap: 10px;
 }
@@ -759,10 +796,10 @@ body:not(.page) #expand {
   font:
     430 13px Instrument,
     sans-serif;
-  padding: 5px 7px;
+  padding: 6px 9px;
   color: var(--fg);
   background: transparent;
-  border-radius: 1px;
+  border-radius: var(--r);
 }
 .ledger {
   display: grid;
@@ -800,24 +837,16 @@ body:not(.page) #expand {
   overscroll-behavior: contain;
   scrollbar-width: thin;
   outline: none;
+  margin-inline: var(--inset);
 }
 #siteRows .ledger {
   width: 100%;
-  height: 40px;
+  padding-inline: var(--inset-padding);
+  height: var(--row);
   text-align: left;
-  position: relative;
   gap: 0;
   font-size: 13.5px;
   outline-offset: -2px;
-}
-#siteRows .ledger:before {
-  position: absolute;
-  top: 0;
-  left: var(--g);
-  right: var(--g);
-  height: 1px;
-  background: var(--rule-light);
-  content: '';
 }
 #siteRows .ledger:hover,
 #siteRows .ledger:focus-visible {
@@ -879,19 +908,23 @@ body:not(.page) #expand {
   transform: rotate(45deg);
   margin-right: 2px;
 }
+.ledger:is(:hover, :focus-visible) .weight::after {
+  border-color: var(--accent);
+}
 .weight i {
   position: absolute;
   bottom: -4px;
   height: 2px;
   right: 16px;
   background: var(--rule);
+  border-radius: 1px;
 }
 .flag + .hits + .weight i,
-.ledger:hover .weight i {
+.ledger:is(:hover, :focus-visible) .weight i {
   background: var(--hot);
 }
 #siteFoot {
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
   margin: 0 var(--g);
   height: 40px;
   color: var(--soft);
@@ -907,7 +940,9 @@ body:not(.page) #expand {
   width: 12px;
 }
 #siteState {
-  padding: 30px var(--g);
+  padding: 24px 16px;
+  margin: var(--inset);
+  border-radius: var(--r-panel);
   background: var(--screen);
   color: var(--paper);
   min-height: 185px;
@@ -933,14 +968,13 @@ body:has(#siteState:not([hidden])) #site {
   color: var(--screen);
   padding: 0 13px;
   margin-top: 18px;
-  border-radius: 2px;
+  outline-color: var(--hot);
 }
 #siteState #retrySite:hover {
   background: #f2d9cb;
 }
 .siteEmpty {
-  margin: 14px var(--g) 0;
-  border-top: 1px solid var(--rule-light);
+  margin: 0 var(--inset-padding);
   padding-top: 18px;
   font-size: 13px;
   color: var(--soft);
@@ -959,18 +993,18 @@ body:has(#siteState:not([hidden])) #site {
   flex-direction: column;
 }
 .detailNav {
-  padding: 0 var(--g);
+  margin: 0 var(--g);
   height: 37px;
-  background: var(--screen);
-  color: var(--paper);
+  border-bottom: 1px solid var(--line);
   flex: none;
 }
 .detailNav .legend {
-  color: #bec7bf;
+  color: var(--soft);
   font-size: 10px;
 }
-#site .detailNav button:hover {
-  color: #ff916c;
+#returnSite {
+  margin-left: -7px;
+  color: var(--accent);
 }
 #detailBody {
   padding: 16px var(--g) 22px;
@@ -1003,9 +1037,7 @@ body:has(#siteState:not([hidden])) #site {
   font-size: 10px;
 }
 #detailBody .evidence {
-  border-top: 1px solid var(--rule);
   margin: 13px 0;
-  padding: 0 0 0 0;
 }
 #detailBody .evidence h3 {
   font-size: 17px;
@@ -1019,7 +1051,7 @@ body:has(#siteState:not([hidden])) #site {
   margin: 6px 0 9px;
 }
 #detailBody .detailStat {
-  border-bottom: 1px solid var(--rule-light);
+  border-bottom: 1px solid var(--line);
   padding: 6px 0;
   font-size: 13px;
   gap: 12px;
@@ -1032,9 +1064,9 @@ body:has(#siteState:not([hidden])) #site {
 }
 #detailBody .pair {
   display: flex;
-  margin: 14px 0 9px;
-  border-block: 1px solid var(--rule);
-  padding: 11px 0;
+  margin: 12px 0;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
 }
 #detailBody .pair div {
   display: flex;

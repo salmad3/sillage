@@ -17,7 +17,6 @@
     toggle.disabled = true;
     el('meterBytes').removeAttribute('title');
     el('meterSite').removeAttribute('title');
-    button.removeAttribute('data-live');
     panel.removeAttribute('data-live');
     el('meterReadout').hidden = el('meterError').hidden = el('meterIntro').hidden = true;
     for (const id of ['Site', 'Time', 'Bytes', 'Count', 'IDs', 'List', 'Error', 'Coverage'])
@@ -28,7 +27,8 @@
   function close() {
     reset();
     panel.hidden = true;
-    button.setAttribute('aria-pressed', 'false');
+    button.textContent = 'This tab';
+    button.removeAttribute('title');
   }
 
   function label(key, token) {
@@ -54,7 +54,6 @@
     el('meterSite').textContent = el('meterSite').title = result.site;
     running = result.active;
     ticket = result.ticket || '';
-    button.toggleAttribute('data-live', running);
     panel.toggleAttribute('data-live', running);
     toggle.textContent = running ? 'Stop measuring' : 'Start measuring';
     toggle.disabled = false;
@@ -114,7 +113,8 @@
     el('diagnostics').hidden = true;
     el('showLink').querySelector('span').textContent = 'Link';
     el('showLink').title = 'Local link and delivery counters';
-    button.setAttribute('aria-pressed', 'true');
+    button.textContent = 'Site';
+    button.title = 'Return to the site inspector';
     panel.hidden = false;
     update('measureStatus');
   };

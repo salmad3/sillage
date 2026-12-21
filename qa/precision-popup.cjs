@@ -94,8 +94,14 @@ async function main() {
       };
       await p.locator('#siteRows .ledger').first().waitFor();
       await p.evaluate(() => document.fonts.ready);
+      const fifthRow = p.locator('#siteRows .ledger').nth(4);
+      assert.ok(await fifthRow.evaluate((e) =>
+        e.getBoundingClientRect().bottom <= e.parentElement.getBoundingClientRect().bottom + 1,
+      ), 'Precision clipped the fifth destination');
       await shot('site');
-      await p.locator('#showMeter').click();
+      const thisTab = p.getByRole('button', { name: 'This tab', exact: true });
+      const backToSite = p.getByRole('button', { name: 'Site', exact: true });
+      await thisTab.click();
       await p.locator('#meterIntro').waitFor();
       await shot('start');
       await p.getByRole('button', { name: 'Start measuring' }).click();
@@ -110,15 +116,20 @@ async function main() {
       assert.match(await destinations.nth(4).getAttribute('title'), / · 1 response · .+ bytes$/);
       assert.match(await p.locator('#meterIDs').innerText(), /Profile AEE712CA\s*Tab AB61278C/);
       await shot('running');
+      await backToSite.click();
+      await p.locator('#siteRows .ledger').first().waitFor();
+      assert.ok(await p.locator('#meter').isHidden());
+      await thisTab.click();
+      await p.getByRole('button', { name: 'Stop measuring' }).waitFor();
       await p.locator('#showLink').click();
       assert.ok(await p.locator('#meter').isHidden());
       assert.ok(await p.locator('#diagnostics').isVisible());
       assert.doesNotMatch(await p.locator('body').innerText(), /AB61278C|AEE712CA|media.example/);
-      await p.locator('#showMeter').click();
+      await thisTab.click();
       await p.getByRole('button', { name: 'Stop measuring' }).click();
       await p.locator('#meterIntro').waitFor();
       assert.equal(await p.locator('#meterIDs').textContent(), '');
-      await p.locator('#showMeter').click();
+      await backToSite.click();
       await p.locator('#siteRows .ledger').first().waitFor();
       assert.deepEqual(errors, []);
       await p.close();
