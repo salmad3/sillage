@@ -145,6 +145,8 @@ class PackagingTests(unittest.TestCase):
         with ZipFile(windows._archive(self.root, "packet.zip", files)) as archive:
             expected = {prefix + name for name in self.inventory}
             expected.update(("Set up Packet Lab.cmd", "Packet Lab/wireshark.py", prefix + "files.json", "LICENSE"))
+            expected.update("Packet Lab/Notices/" + path.name
+                            for path in (windows.WINDOWS / "notices").glob("*.txt"))
             self.assertEqual(set(archive.namelist()), expected)
             self.assertEqual(json.loads(archive.read(prefix + "files.json")), self.inventory)
             for name, digest in self.inventory.items():

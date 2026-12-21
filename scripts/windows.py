@@ -19,6 +19,10 @@ import precision
 from platforms.windows import browser
 
 WINDOWS = ROOT / "packages/windows"
+NOTICES = (
+    "civetweb.txt", "doctest.txt", "libpcap-1.10.6.txt", "libuuid-1.0.3.txt",
+    "nlohmann-json.txt", "pcre-8.45.txt", "utf8proc.txt",
+)
 VERSION = "1.0.4402.50"
 CHECKSUM = "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b"
 PYTHON = "3.14.11"
@@ -95,6 +99,8 @@ def packet_lab(directory, stage):
         "Set up Packet Lab.cmd": WINDOWS / "Set up Packet Lab.cmd",
         "Packet Lab/wireshark.py": Path(__file__).with_name("wireshark.py"),
     }
+    for name in NOTICES:
+        files["Packet Lab/Notices/" + name] = WINDOWS / "notices" / name
     required = {
         "zeek.exe", "COPYING", "COPYING-3rdparty", "scripts/base/init-default.zeek",
         "scripts/base/misc/installation.zeek", "scripts/base/bif/__load__.zeek",
