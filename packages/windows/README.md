@@ -1,13 +1,39 @@
-# Sillage for Windows development
+# Sillage TCP monitor
 
-This archive contains the shared analysis engine, the packed dashboard and the Windows TCP adapter. It has no desktop launcher, background service or browser registration.
+Run the monitor on Windows x64 or ARM64 with Python 3.12 or later. The window uses the Tcl/Tk component of Python. The terminal view needs only the standard library.
 
-Extract the archive into an empty directory. In PowerShell, run the checks from that directory with a native x64 or ARM64 build of Python 3.12 or later.
+Extract `sillage-windows.zip` to a folder you trust. In that folder, open PowerShell and run
 
 ```powershell
-python -X utf8 -IB tests/test_windows_tcp.py
+python -X utf8 -IB sillage.py
 ```
 
-The checks open a temporary database, load the bundled routing index and verify the dashboard. They open IPv4 and IPv6 connections on loopback and use IP Helper to confirm that the test process owns both ends. They save no socket data. The adapter reports endpoints, connection state and process IDs. Traffic rates require a separate source of byte counts.
+If you see **Admin required**, Windows has withheld the byte counters. Close the monitor and reopen PowerShell as administrator if you want to enable them. Verify the source before running it with elevated rights. Sillage never elevates itself.
 
-The project license is in `LICENSE`. The dashboard embeds the Instrument Sans and Lucide notices. The local routing index uses [IPtoASN](https://iptoasn.com/) data under [PDDL 1.0](https://opendatacommons.org/licenses/pddl/1-0/).
+## Follow a transfer
+
+Select an app to see its TCP connections, the process that owns each one and its upload and download rates. Switch to **Processes** to follow a single process. Use **Ctrl+F** to search by executable name or PID.
+
+The app view groups processes that run from the same executable path. Two executables with the same filename in different folders stay separate. The monitor keeps the executable name and a temporary identifier in memory. It omits full paths from the display and output.
+
+The first reading establishes a baseline. A dash means there is no measurement. **0 B/s** means two valid readings showed no change. **Measured / established** shows how many established connections contributed to the rates. When coverage is partial, the totals include only those connections. Listeners have no transfer rates.
+
+**Pause** stops polling. **Resume** starts a new baseline. Closing the window ends the session. Sillage keeps no history file and starts no service. Windows can keep data counters enabled until the connection closes, so a second reader can continue using them.
+
+## Take a bounded sample
+
+To read ten samples of one process at one-second intervals, substitute its PID below. Repeat `--pid` for additional processes. A PID filter follows the number, so check the creation time if the operating system reuses that number.
+
+```powershell
+python -X utf8 -IB sillage.py --json --pid 4560 --interval 1 --samples 10
+```
+
+Each line has schema `sillage.tcp/v1`. The `applications` array contains app totals and PIDs. The `processes` array lists individual processes and their connections. Match an app’s `id` to a process’s `image_id` within one run. An unknown owner has no verified identifier.
+
+The `rx` and `tx` values are TCP data bytes received and sent during the interval. Divide each by `elapsed` in seconds for the displayed rates. Missing values are `null`. Process and socket `created` values are decimal strings of Windows FILETIME ticks. Output includes process names and IP addresses. Treat any redirected output as private.
+
+## What the numbers cover
+
+Windows TCP data counters exclude TCP headers and include retransmitted data. They can include encrypted protocol overhead. Connections that open and close between polls and transfers before the first reading or after the last one can go unmeasured. UDP, including HTTP/3 over QUIC, is outside this view.
+
+Traffic belongs to the process that owns the socket. A proxy or browser helper may own it on behalf of another application or tab. Both ends of a local transfer appear under their respective owners. Adding those rows together counts the same transfer twice.

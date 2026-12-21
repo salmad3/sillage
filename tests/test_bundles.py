@@ -25,6 +25,20 @@ class BundleTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 bundle.stage_macos(target)
 
+    def test_live_package_runs_without_the_workbench_or_private_history(self):
+        with tempfile.TemporaryDirectory() as root:
+            first = bundle.windows(Path(root) / "one")
+            second = bundle.windows(Path(root) / "two")
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            with ZipFile(first) as archive:
+                self.assertEqual(set(archive.namelist()), {
+                    "LICENSE", "README.md", "sillage.py", "platforms/__init__.py",
+                    "platforms/windows/__init__.py", "platforms/windows/tcp.py",
+                    "platforms/windows/process.py", "platforms/windows/estats.py",
+                    "platforms/windows/monitor.py", "platforms/windows/view.py",
+                })
+                self.assertEqual(archive.read("sillage.py"), (bundle.SCOPE / "windows_live.py").read_bytes())
+
     def test_windows_archive_is_repeatable_and_excludes_native_desktop_files(self):
         with tempfile.TemporaryDirectory() as root:
             first = bundle.windows_dev(Path(root) / "one")

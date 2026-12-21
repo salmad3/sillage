@@ -1,4 +1,4 @@
-"""Stage the desktop resources or build a standalone Windows development archive."""
+"""Stage desktop resources or build a reproducible Windows package."""
 
 import argparse
 from pathlib import Path
@@ -24,8 +24,10 @@ MACOS = (
     "collector.py", "identity.py", "trace.py", "Network-demo.pcapng",
     "brave_host", "browsers.py", "popup_site.py",
 ) + tuple("BraveSource/" + name for name in SITE_INSPECTOR)
-WINDOWS_DEV = (
-    "platforms/replay.py", "platforms/windows/__init__.py", "platforms/windows/tcp.py",
+WINDOWS_LIVE = (
+    "platforms/__init__.py", "platforms/windows/__init__.py", "platforms/windows/tcp.py",
+    "platforms/windows/process.py", "platforms/windows/estats.py",
+    "platforms/windows/monitor.py", "platforms/windows/view.py",
 )
 
 
@@ -46,17 +48,28 @@ def stage_macos(destination):
     (destination / "brave_host").chmod(0o755)
 
 
+def windows(directory):
+    """The live viewer has no history, packet tools or browser helper."""
+    files = {name: SCOPE / name for name in WINDOWS_LIVE}
+    files["sillage.py"] = SCOPE / "windows_live.py"
+    files["README.md"] = ROOT / "packages/windows/README.md"
+    return _archive(directory, "sillage-windows.zip", files)
+
+
 def windows_dev(directory):
-    """Both Windows architectures run the same Python sources."""
-    directory.mkdir(parents=True, exist_ok=True)
-    destination = directory / "sillage-windows-dev.zip"
     files = {
-        "LICENSE": ROOT / "LICENSE",
-        "README.md": ROOT / "packages/windows/README.md",
+        "README.md": ROOT / "packages/windows/development.md",
         "tests/test_windows_tcp.py": ROOT / "tests/test_windows_tcp.py",
     }
-    for name in SHARED + WINDOWS_DEV:
+    for name in SHARED + ("platforms/replay.py", "platforms/windows/__init__.py", "platforms/windows/tcp.py"):
         files["scope/" + name] = SCOPE / name
+    return _archive(directory, "sillage-windows-dev.zip", files)
+
+
+def _archive(directory, filename, files):
+    directory.mkdir(parents=True, exist_ok=True)
+    destination = directory / filename
+    files["LICENSE"] = ROOT / "LICENSE"
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         staged = Path(tmp) / destination.name
         with ZipFile(staged, "w") as archive:
@@ -72,10 +85,12 @@ def windows_dev(directory):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("macos-resources", "windows-dev"))
+    parser.add_argument("target", choices=("macos-resources", "windows", "windows-dev"))
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
     if args.target == "macos-resources":
         stage_macos(args.destination)
+    elif args.target == "windows":
+        print(windows(args.destination))
     else:
         print(windows_dev(args.destination))
