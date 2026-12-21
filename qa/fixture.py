@@ -107,12 +107,12 @@ def traffic(rnd, tick, i, pid, dr, dt):
     return round(3072*dr), round(3072*dt)
 
 
-def create():
+def create(host=None):
     rnd = random.Random(222)
     totals = {i: [0, 0] for i in range(len(SOCKETS))}
     links = {name: [0, 0] for name in ('en0','lo0','utun3')}
     with tempfile.TemporaryDirectory(dir=QA) as root:
-        server = engine.Engine(root)
+        server = engine.Engine(root, host=host)
         try:
             trace = server.handle(dict(action="demoTrace"))
             prefs = server.handle(dict(action='preferences', pins=['Safari','Dropbox','Slack'],

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_engine import CLOCK, engine, flow, process, sample
+from test_engine import CLOCK, engine, flow, process, sample, replay_engine
 import browserlink
 import traffic
 
@@ -30,12 +30,12 @@ class SiteTrafficTests(unittest.TestCase):
         ):
             override.start()
             self.addCleanup(override.stop)
-        self.e = engine.Engine(folder.name)
+        self.e = replay_engine(folder.name)
         self.addCleanup(self.e.stop)
         self.db = self.e.db
         # Enable reads in this temporary engine without configuring a helper.
         self.e.browser.enabled = True
-        self.assertIsNone(self.e.browser.sock)
+        self.assertFalse(self.e.browser.listening)
 
     def delta(self, at, session, rx, tx, *, ip=IP, port=443, app=APP, scope="Internet"):
         t = CLOCK + at
@@ -463,7 +463,7 @@ class SiteTrafficTests(unittest.TestCase):
             self.assertNotIn("expired.example", json.dumps(r))
         self.metric(r["summary"]["reasons"]["conflict"], 1, 40, 2)
         self.metric(r["summary"]["reasons"]["reused"], 1, 80, 5)
-        browserlink.Link.prune(self.db, CLOCK - 3)
+        browserlink.History.prune(self.db, CLOCK - 3)
         self.assertEqual(self.report(group="destination", start=CLOCK - 3, end=CLOCK), r)
         self.metric(self.report()["summary"]["assigned"], 1, 120, 7)
 
@@ -477,7 +477,7 @@ class SiteTrafficTests(unittest.TestCase):
         for cutoff in (CLOCK - 4, CLOCK - 3):
             query = dict(start=cutoff, end=CLOCK)
             before = self.report(**query)
-            browserlink.Link.prune(self.db, cutoff)
+            browserlink.History.prune(self.db, cutoff)
             after = self.report(**query)
             self.assertEqual(after, before)
             self.assertNotIn("expired.example", json.dumps(after))
@@ -492,12 +492,12 @@ class SiteTrafficTests(unittest.TestCase):
         self.event(0, "", kind="unknown", age=2)
         self.event(0, age=1)
         before = self.report(start=CLOCK - 1, end=CLOCK)
-        browserlink.Link.prune(self.db, CLOCK - 1)
+        browserlink.History.prune(self.db, CLOCK - 1)
         self.assertEqual(self.report(start=CLOCK - 1, end=CLOCK), before)
         self.assertEqual(set(before["summary"]["reasons"]), {"unknown"})
         self.metric(before["summary"]["reasons"]["unknown"], 1, 50, 2)
         self.assertEqual(before["summary"]["matches"], 1)
-        browserlink.Link.prune(self.db, CLOCK)
+        browserlink.History.prune(self.db, CLOCK)
         self.assertEqual(self.db.execute("SELECT count(*) FROM browser_clips").fetchone()[0], 0)
 
     def test_missing_detail_unmatched_endpoint_and_other_apps(self):

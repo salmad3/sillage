@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import browserlink
 import engine
+from platforms import replay
 import tabtraffic
 
 APP = "Loam Browser"
@@ -125,9 +126,9 @@ def reports(now):
     # The caller blocks networking and subprocesses before importing this module.
     with TemporaryDirectory() as folder, patch.object(engine, "now", lambda: now), \
          patch.object(browserlink, "APPS", (APP,)):
-        e = engine.Engine(folder)
+        e = engine.Engine(folder, host=replay)
         try:
-            assert e.collector is None and e.browser.sock is None
+            assert e.collector is None and not e.browser.listening
             e.browser.enabled = True
             status = dict(enabled=True, listening=True, last=now, error="")
             with e.db:

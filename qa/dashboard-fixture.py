@@ -24,7 +24,7 @@ def offline(event, args):
 sys.addaudithook(offline)
 import fixture
 import routing
-import trace
+from platforms import replay
 import traffic_examples
 
 
@@ -49,11 +49,10 @@ def read_synthetic():
     with tempfile.TemporaryDirectory() as directory:
         fixture.QA = Path(directory)
         with patch.object(fixture.time, "time", return_value=NOW), \
-             patch.object(trace, "analyze", packet_count), \
-             patch.object(Path, "is_file", return_value=False), \
+             patch.object(replay, "analyze", packet_count), \
              patch.object(routing, "lookup", return_value=None), \
              redirect_stdout(StringIO()):
-            fixture.create()
+            fixture.create(host=replay)
         data = json.loads((fixture.QA / "fixture.json").read_text())
     return {key: data[key] for key in (
         "snapshot", "rules", "triage", "cases", "reviewEvidence", "publicEvidence", "investigate"

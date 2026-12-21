@@ -15,6 +15,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_engine import CLOCK, engine, flow, process, sample
 import browserlink
+from platforms import replay
 import tabtraffic
 import transport
 
@@ -37,9 +38,11 @@ def wire(rows, app=CHROME):
     return json.dumps(dict(app=app, rows=rows), separators=(",", ":")).encode("ascii")
 
 
-class MeasurementTests(unittest.TestCase):
+class MeasurementFixture:
+    host = None
+
     def setUp(self):
-        folder = tempfile.TemporaryDirectory(prefix="tabs-", dir="/tmp")
+        folder = tempfile.TemporaryDirectory(prefix="tabs-", dir="/tmp" if self.host is None else None)
         self.addCleanup(folder.cleanup)
         self.now = CLOCK
         for override in (
@@ -49,7 +52,7 @@ class MeasurementTests(unittest.TestCase):
         ):
             override.start()
             self.addCleanup(override.stop)
-        self.e = engine.Engine(Path(folder.name) / "data")
+        self.e = engine.Engine(Path(folder.name) / "data", host=self.host)
         self.addCleanup(lambda: self.e.stop())
         self.link = self.e.browser
         self.link.enabled = True
@@ -64,41 +67,8 @@ class MeasurementTests(unittest.TestCase):
         with self.e.db:
             tabtraffic.observe(self.e, self.now, [dict(row, app=app) for row in rows])
 
-    def test_strict_wire_schema_and_opaque_tokens(self):
-        for protocol in ("h2", "h3", "http/1.1", "other"):
-            self.assertTrue(tabtraffic.valid(response(protocol=protocol, rx=1 << 40), CLOCK))
-        for bad in (
-            dict(t=CLOCK + 1), dict(t=CLOCK - 9), dict(t=False),
-            dict(rx=True), dict(rx=0), dict(rx=-1), dict(rx=1.1), dict(rx=2 ** 40 + 1),
-            dict(protocol=[]), dict(protocol="unknown"), dict(site="127.0.0.1"),
-            dict(host="8.8.8.8"), dict(host="2606:4700:4700::1111"), dict(site="local.lan"),
-            dict(host="localhost"), dict(host="app.local"), dict(host="assets.example/private"),
-            dict(host="1.0xab"), dict(site="https://studio.example"), dict(host=None),
-            dict(profile="Personal"), dict(profile="A" * 24), dict(tab=42), dict(tab=None),
-            dict(request="a" * 25), dict(request=""), dict(tabId=77), dict(url="https://s.example"),
-            dict(app=CHROME), dict(headers=[]), dict(title="Page title"), dict(tx=200),
-        ):
-            with self.subTest(bad=bad):
-                row = response(**bad)
-                self.assertFalse(tabtraffic.valid(row, CLOCK))
-                self.assertEqual(browserlink.decode_packet(wire([row]), CLOCK, 0, self.link.requests),
-                                 ([], []))
-        stale = response(t=CLOCK - 2)
-        self.assertFalse(tabtraffic.valid(stale, CLOCK, CLOCK - 1))
-        self.assertFalse(self.link.requests)
 
-    def test_unknown_origin_or_ambiguous_packet_never_becomes_a_measurement(self):
-        packet = wire([response()])
-        for raw in (
-            wire([response()], app="Unknown"), wire([response()], app=""),
-            json.dumps([response()]).encode(), packet.replace(b'"rx":100', b'"rx":0,"rx":100'),
-            packet.replace(b'"app":', b'"app":"Chromium","app":'), packet + b" " * 2048,
-        ):
-            browserlink.decode_packet(raw, CLOCK, 0, self.link.requests)
-        self.assertFalse(self.link.requests)
-        tabtraffic.observe(self.e, CLOCK, [response(), dict(response(), app="Something")])
-        self.assertEqual(self.report()["summary"]["rx"], 0)
-
+class ReceiverTests(MeasurementFixture, unittest.TestCase):
     def test_private_receiver_works_without_socket_samples(self):
         self.e.handle(dict(action="braveLink", enabled=True))
         self.now += 2
@@ -152,6 +122,45 @@ class MeasurementTests(unittest.TestCase):
         self.assertEqual(self.e.rows("SELECT t FROM tab_request_gaps ORDER BY t"),
                          [dict(t=CLOCK + 2), dict(t=CLOCK + 12)])
 
+
+class MeasurementTests(MeasurementFixture, unittest.TestCase):
+    host = replay
+
+    def test_strict_wire_schema_and_opaque_tokens(self):
+        for protocol in ("h2", "h3", "http/1.1", "other"):
+            self.assertTrue(tabtraffic.valid(response(protocol=protocol, rx=1 << 40), CLOCK))
+        for bad in (
+            dict(t=CLOCK + 1), dict(t=CLOCK - 9), dict(t=False),
+            dict(rx=True), dict(rx=0), dict(rx=-1), dict(rx=1.1), dict(rx=2 ** 40 + 1),
+            dict(protocol=[]), dict(protocol="unknown"), dict(site="127.0.0.1"),
+            dict(host="8.8.8.8"), dict(host="2606:4700:4700::1111"), dict(site="local.lan"),
+            dict(host="localhost"), dict(host="app.local"), dict(host="assets.example/private"),
+            dict(host="1.0xab"), dict(site="https://studio.example"), dict(host=None),
+            dict(profile="Personal"), dict(profile="A" * 24), dict(tab=42), dict(tab=None),
+            dict(request="a" * 25), dict(request=""), dict(tabId=77), dict(url="https://s.example"),
+            dict(app=CHROME), dict(headers=[]), dict(title="Page title"), dict(tx=200),
+        ):
+            with self.subTest(bad=bad):
+                row = response(**bad)
+                self.assertFalse(tabtraffic.valid(row, CLOCK))
+                self.assertEqual(browserlink.decode_packet(wire([row]), CLOCK, 0, self.link.requests),
+                                 ([], []))
+        stale = response(t=CLOCK - 2)
+        self.assertFalse(tabtraffic.valid(stale, CLOCK, CLOCK - 1))
+        self.assertFalse(self.link.requests)
+
+    def test_unknown_origin_or_ambiguous_packet_never_becomes_a_measurement(self):
+        packet = wire([response()])
+        for raw in (
+            wire([response()], app="Unknown"), wire([response()], app=""),
+            json.dumps([response()]).encode(), packet.replace(b'"rx":100', b'"rx":0,"rx":100'),
+            packet.replace(b'"app":', b'"app":"Chromium","app":'), packet + b" " * 2048,
+        ):
+            browserlink.decode_packet(raw, CLOCK, 0, self.link.requests)
+        self.assertFalse(self.link.requests)
+        tabtraffic.observe(self.e, CLOCK, [response(), dict(response(), app="Something")])
+        self.assertEqual(self.report()["summary"]["rx"], 0)
+
     def test_pending_loss_survives_failed_save_disable_and_clear(self):
         self.link.request_gaps.add(CLOCK)
         self.e.db.execute("""CREATE TRIGGER fail_gap BEFORE INSERT ON tab_request_gaps BEGIN
@@ -195,7 +204,6 @@ class MeasurementTests(unittest.TestCase):
         self.assertFalse(self.report(span=1)["limited"])
 
     def test_shared_socket_and_same_second_identical_requests_stay_separate(self):
-        self.e.handle(dict(action="braveLink", enabled=True))
         self.e.ingest(sample(self.now, processes=[process(CHROME)], flows=[flow(CHROME)]))
         self.now += 3
         first = response(t=self.now)

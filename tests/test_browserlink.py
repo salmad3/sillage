@@ -147,7 +147,6 @@ class BrowserLinkTests(unittest.TestCase):
         for swap in (
             patch.dict(os.environ, HOME=str(self.home)),
             patch.object(Path, "home", return_value=self.home),
-            patch.object(engine, "BASE", self.base),
             patch.object(engine, "now", lambda: self.now),
             patch.object(link, "time", SimpleNamespace(time=lambda: max(self.now, self.received))),
         ):

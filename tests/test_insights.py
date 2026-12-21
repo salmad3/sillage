@@ -3,13 +3,12 @@
 import json
 import sys
 import tempfile
-import types
 import unittest
 from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_engine import CLOCK, engine, flow, process, sample
+from test_engine import CLOCK, engine, flow, process, sample, replay_engine
 import insights
 
 
@@ -21,7 +20,7 @@ class InsightsTest(unittest.TestCase):
         self.clock = patch.object(engine, "now", lambda: self.t)
         self.clock.start()
         self.addCleanup(self.clock.stop)
-        self.e = engine.Engine(self.tmp.name)
+        self.e = replay_engine(self.tmp.name)
         self.addCleanup(lambda: self.e.stop())
 
     def push(self, delta, **kwargs):
@@ -429,7 +428,7 @@ class InsightsTest(unittest.TestCase):
         self.assertIn("5%", signals[0]["body"])
         self.assertIn("3 seconds", signals[0]["body"])
         self.e.stop()
-        self.e = engine.Engine(self.tmp.name)
+        self.e = replay_engine(self.tmp.name)
         self.assertEqual(self.ask("rules")["rules"]["cpu"]["seconds"], 3)
         with self.assertRaises(ValueError):
             self.ask("rules", rules={"cpu": {"enabled": 0}})
@@ -460,7 +459,7 @@ class InsightsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.ask("preferences", **value)
         self.e.stop()
-        self.e = engine.Engine(self.tmp.name)
+        self.e = replay_engine(self.tmp.name)
         self.assertEqual(self.ask("snapshot")["preferences"], expected)
         self.assertEqual(self.ask("preferences", pins=[])["saved"], [view])
         self.ask("clear")
@@ -472,16 +471,13 @@ class InsightsTest(unittest.TestCase):
     def test_identity_requires_current_pair_and_unchanged_session(self):
         self.push(0)
         payload = dict(pid=17, started=CLOCK - 10)
-        mock = types.SimpleNamespace(
-            inspect_process=lambda pid, start: dict(pid=pid, verified=True)
-        )
-        with patch.dict(sys.modules, identity=mock):
+        with patch.object(self.e.host, "inspect_process", return_value=dict(pid=17, verified=True)) as inspect:
             self.assertEqual(
                 self.ask("identity", **payload), dict(pid=17, verified=True)
             )
             with self.assertRaises(ValueError):
                 self.ask("identity", pid=17, started=CLOCK)
-            mock.inspect_process = lambda pid, start: self.ask("pause")
+            inspect.side_effect = lambda pid, start: self.ask("pause")
             with self.assertRaises(ValueError):
                 self.ask("identity", **payload)
             with self.assertRaises(ValueError):

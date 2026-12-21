@@ -14,7 +14,8 @@ resources=("$work/LICENSE" "$assets/index.html" "$assets/engine.py" "$assets/col
            "$assets/insights.py" "$assets/triage.py" "$assets/identity.py"
            "$assets/routing.py" "$assets/routes.bin" "$assets/evidence.py" "$assets/casefile.py"
            "$assets/browsers.py" "$assets/popup_site.py" "$assets/traffic.py" "$assets/tabtraffic.py" "$assets/transport.py" "$assets/browserlink.py" "$assets/brave_host" "$assets/trace.py" "$assets/Network-demo.pcapng")
-for f in "$source_dir/Sillage.swift" "${resources[@]}"; do
+runtime=("$assets/platforms/__init__.py" "$assets/platforms/macos.py")
+for f in "$source_dir/Sillage.swift" "${resources[@]}" "${runtime[@]}"; do
     [ -s "$f" ] || { printf 'Missing %s\n' "$f" >&2; exit 1; }
 done
 mkdir -p "$1" "$work/native-test/modules" "$work/native-test/tmp"
@@ -32,11 +33,19 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/Sillage.app"
 mkdir -p "$app/Contents/"{Resources,MacOS}
 cp -X "${resources[@]}" "$app/Contents/Resources/"
-mkdir -p "$app/Contents/Resources/BraveSource"
+mkdir -p "$app/Contents/Resources/platforms" "$app/Contents/Resources/BraveSource"
+cp -X "${runtime[@]}" "$app/Contents/Resources/platforms/"
 for file in manifest.json worker.js status.html status.js status.css icon16.png icon32.png icon64.png icon128.png regular.ttf sans.ttf OFL.txt; do
     cp -X "$assets/BraveSource/$file" "$app/Contents/Resources/BraveSource/"
 done
 chmod 755 "$app/Contents/Resources/brave_host"
+# Import only from the staged app. Leave the sampler and history unopened.
+HOME="$stage" /usr/bin/python3 -IB - "$app/Contents/Resources/engine.py" <<'PY'
+import runpy
+import sys
+
+runpy.run_path(sys.argv[1])["platforms"].native()
+PY
 icon=""
 if [ -s "$work/Sillage.icns" ]; then
     cp -X "$work/Sillage.icns" "$app/Contents/Resources/"

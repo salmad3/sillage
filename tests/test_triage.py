@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_engine import CLOCK, engine, flow, sample
+from test_engine import CLOCK, engine, flow, sample, replay_engine
 
 
 class TriageTest(unittest.TestCase):
@@ -20,7 +20,7 @@ class TriageTest(unittest.TestCase):
         clock = patch.object(engine, "now", lambda: self.now)
         clock.start()
         self.addCleanup(clock.stop)
-        self.e = engine.Engine(folder.name)
+        self.e = replay_engine(folder.name)
         self.addCleanup(self.e.stop)
 
     def act(self, action="triage", **q):

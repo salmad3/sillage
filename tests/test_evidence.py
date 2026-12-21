@@ -10,7 +10,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT), str(ROOT / "scope")]
 import evidence
-from test_engine import CLOCK, engine, flow, process, sample
+from test_engine import CLOCK, engine, flow, process, sample, replay_engine
 
 
 def socket(ip="8.8.8.8", rx=1, tx=1, **options):
@@ -25,7 +25,7 @@ class EvidenceTest(unittest.TestCase):
         clock = patch.object(engine, "now", lambda: self.now)
         clock.start()
         self.addCleanup(clock.stop)
-        self.e = engine.Engine(folder.name)
+        self.e = replay_engine(folder.name)
         self.addCleanup(self.e.stop)
 
     def push(self, offset, *flows, **kwargs):

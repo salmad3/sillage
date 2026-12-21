@@ -9,7 +9,7 @@ from unittest.mock import patch
 BASE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(BASE / "tests"), str(BASE), str(BASE / "scope")]
 import casefile
-from test_engine import CLOCK, engine
+from test_engine import CLOCK, engine, replay_engine
 
 
 class Assessment(unittest.TestCase):
@@ -77,7 +77,7 @@ class Assessment(unittest.TestCase):
             tempfile.TemporaryDirectory() as folder,
             patch.object(engine, "now", return_value=CLOCK),
         ):
-            e = engine.Engine(folder)
+            e = replay_engine(folder)
             try:
                 with e.db:
                     e.alert(

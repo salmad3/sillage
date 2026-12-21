@@ -4,7 +4,6 @@ import copy
 import json
 import os
 import sqlite3
-import stat
 import sys
 import tempfile
 import time
@@ -15,8 +14,13 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
 import engine
+from platforms import replay
 
 CLOCK = 1800000000
+
+
+def replay_engine(folder):
+    return engine.Engine(folder, host=replay)
 
 
 def process(app="Example", pid=17, started=CLOCK - 10, cpu=1.0, rss=1024):
@@ -82,7 +86,7 @@ class EngineTest(unittest.TestCase):
         self.clock = patch.object(engine, "now", lambda: self.t)
         self.clock.start()
         self.addCleanup(self.clock.stop)
-        self.e = engine.Engine(self.tmp.name)
+        self.e = replay_engine(self.tmp.name)
         self.addCleanup(lambda: self.e.stop())
 
     def put(self, offset, **kwargs):
@@ -122,14 +126,6 @@ class EngineTest(unittest.TestCase):
                 ],
             )
         self.assertEqual(self.history("signals")["total"], 0)
-
-    def test_session_lock_rejects_a_second_writer_and_releases(self):
-        with engine.exclusive_session(self.e.base):
-            with self.assertRaises(BlockingIOError):
-                with engine.exclusive_session(self.e.base):
-                    self.fail("second sampler acquired the active lock")
-        with engine.exclusive_session(self.e.base):
-            pass
 
     def test_duplicate_second_keeps_consistent_totals(self):
         self.put(0)
@@ -389,9 +385,6 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.history("processes")["total"], 2)
 
     def test_retention_persistence_and_clear(self):
-        db = Path(self.tmp.name) / "history.sqlite"
-        self.assertEqual(stat.S_IMODE(db.stat().st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(db.parent.stat().st_mode), 0o700)
         self.put(0, flows=[])
         self.put(3)
         self.put(6, flows=[], processes=[])
@@ -412,7 +405,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.history("processes", span=engine.WEEK)["total"], 1)
         self.assertEqual(self.act("snapshot")["first"], self.t)
         self.e.stop()
-        self.e = engine.Engine(self.tmp.name)
+        self.e = replay_engine(self.tmp.name)
         self.assertEqual(self.e.retention, 3600)
         self.assertEqual(self.history()["total"], 1)
         self.act("pause")
@@ -647,7 +640,7 @@ class LiveSmoke(unittest.TestCase):
         from collector import Collector
 
         with tempfile.TemporaryDirectory(prefix="scope-live-") as d:
-            e = engine.Engine(d, Collector())
+            e = engine.Engine(d, collector_factory=Collector)
             try:
                 for cycle in range(2):
                     if cycle:

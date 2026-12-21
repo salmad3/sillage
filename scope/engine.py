@@ -1,10 +1,8 @@
 """Sillage local engine. Private dashboard pipe and optional local browser receiver."""
 
 import collections
-import fcntl
 import ipaddress
 import json
-import os
 import sqlite3
 import sys
 import threading
@@ -22,9 +20,8 @@ import tabtraffic
 import transport
 import traffic
 import casefile
+import platforms
 
-os.umask(0o077)
-BASE = Path.home() / "Library" / "Application Support" / "MacScope"
 PERIOD = 3
 WEEK = 604800
 
@@ -35,25 +32,6 @@ def now():
 
 def bound(x, low, high):
     return max(low, min(int(x), high))
-
-
-class SessionInUse(BlockingIOError):
-    pass
-
-
-@contextmanager
-def exclusive_session(folder):
-    """One live sampler at a time. Never rely on a PID or a stale lock file."""
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise SessionInUse() from error
-        yield
-    finally:
-        os.close(descriptor)
 
 
 @lru_cache(maxsize=12000)
@@ -174,15 +152,13 @@ CREATE TABLE IF NOT EXISTS prefs(key TEXT PRIMARY KEY,val INTEGER);
 
 
 class Engine:
-    def __init__(self, folder, collector=None):
+    def __init__(self, folder, *, host=None, collector_factory=None):
+        self.host = platforms.native() if host is None else host
+        self._collector_factory = collector_factory
+        self.collector = collector_factory() if collector_factory is not None else None
         self.base = Path(folder)
-        self.base.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(self.base, 0o700)
         self.lock = threading.RLock()
-        self.db = sqlite3.connect(
-            self.base / "history.sqlite", check_same_thread=False, timeout=3
-        )
-        os.chmod(self.base / "history.sqlite", 0o600)
+        self.history_path, self.db = self.host.open_history(self.base)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(
             "PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE; PRAGMA temp_store=MEMORY; PRAGMA synchronous=NORMAL;"
@@ -199,8 +175,6 @@ class Engine:
             self, "preferences", insights.EMPTY_PREFS, insights.validate_prefs
         )
         self.identity_slots = threading.BoundedSemaphore(2)
-        self.collector = collector
-        self._collector_factory = type(collector) if collector is not None else None
         self.live = True
         self.active = threading.Event()
         self.done = threading.Event()
@@ -209,7 +183,7 @@ class Engine:
         self.start = now()
         self.error = ""
         self.reset()
-        self.browser = browserlink.Link(self.base)
+        self.browser = self.host.browser(self.base)
         self.browser.enabled = self.val("SELECT val FROM prefs WHERE key='brave'") == 1
         self.clean(self.start)
         self.browser.start()
@@ -928,9 +902,7 @@ class Engine:
                         "Select a running process from the latest live sample."
                     )
                 epoch = self.epoch
-            from identity import inspect_process
-
-            result = inspect_process(pid, started)
+            result = self.host.inspect_process(pid, started)
             with self.lock:
                 if epoch != self.epoch or not present():
                     raise ValueError(
@@ -954,9 +926,7 @@ class Engine:
         if action == "identity":
             return self.inspect(q)
         if action in ("pickTrace", "demoTrace"):
-            from trace import analyze
-
-            return analyze(
+            return self.host.analyze(
                 q["path"]
                 if action == "pickTrace"
                 else str(Path(__file__).resolve().with_name("Network-demo.pcapng"))
@@ -1078,7 +1048,7 @@ class Engine:
             span = bound(q.get("span", 300), 60, self.retention)
             if self.live and self.current and t - self.current["ts"] > 12:
                 self.error = "Sampling delayed. Showing the last successful reading."
-            dbsize = (self.base / "history.sqlite").stat().st_size
+            dbsize = self.history_path.stat().st_size
             return dict(
                 live=self.live,
                 error=self.error,
@@ -1106,12 +1076,7 @@ class Engine:
                 first=self.val(
                     "SELECT MIN(t) FROM readings WHERE t BETWEEN ? AND ?", (t - self.retention, t)
                 ),
-                tools={
-                    "wireshark": Path(
-                        "/Applications/Wireshark.app/Contents/MacOS/tshark"
-                    ).is_file(),
-                    "zeek": (Path.home() / ".local/opt/zeek-9.0.2/bin/zeek").is_file(),
-                },
+                tools=self.host.tools(),
             )
 
     def stop(self):
@@ -1126,10 +1091,8 @@ class Engine:
                 self.db.close()
 
 
-def main():
-    from collector import Collector
-
-    engine = Engine(BASE, Collector())
+def main(host, folder):
+    engine = Engine(folder, host=host, collector_factory=host.collector)
     thread = threading.Thread(target=engine.loop, daemon=True)
     thread.start()
     out = threading.Lock()
@@ -1162,10 +1125,12 @@ def main():
 
 
 if __name__ == "__main__":
+    host = platforms.native()
+    folder = host.prepare()
     try:
-        with exclusive_session(BASE):
-            main()
-    except SessionInUse:
+        with host.exclusive_session(folder):
+            main(host, folder)
+    except host.SessionInUse:
         print(json.dumps(dict(
             id=0, ok=False, code="already_running",
             error="Sillage is already monitoring this history folder. Close the other copy before starting a new session.",
