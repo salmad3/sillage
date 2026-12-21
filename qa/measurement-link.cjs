@@ -16,6 +16,7 @@ function fixture() {
   let next = 0,
     now = 100000,
     current = selected,
+    startWait,
     listener;
   const timers = new Map(),
     ports = [],
@@ -49,6 +50,9 @@ function fixture() {
       status: async (tab) => ({ site: tab.host, active: measurements.has(tab.id) }),
       start: async (tab) => {
         measurements.add(tab.id);
+        const wait = startWait;
+        startWait = undefined;
+        if (wait) await wait;
         return { active: true };
       },
       stop: async (tab) => {
@@ -103,6 +107,9 @@ function fixture() {
     measurements,
     select: (t) => {
       current = t;
+    },
+    waitForStart(wait) {
+      startWait = wait;
     },
   };
 }
@@ -167,11 +174,64 @@ async function exercise() {
   f.fire(4000);
   assert.equal(quiet.closed, true);
   assert.equal(f.measurements.size, 0);
-  console.log(
-    'Precision consent, stale selections, one-use Start, ordered batches, heartbeat and fail-closed teardown passed.',
-  );
 }
-exercise().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+async function exerciseRaces() {
+  const f = fixture();
+  async function starting() {
+    const { ticket } = await f.call(status);
+    const result = f.call(start(ticket));
+    await settled();
+    const port = f.ports.at(-1);
+    port.onMessage.emit(true);
+    return { port, result };
+  }
+
+  // The link can fail while the browser is resolving the second selection.
+  const rechecking = await starting();
+  let getTab;
+  f.select(
+    new Promise((resolve) => {
+      getTab = resolve;
+    }),
+  );
+  rechecking.port.onMessage.emit({ measured: 0 });
+  await settled();
+  rechecking.port.onDisconnect.emit();
+  getTab(selected);
+  assert.match((await rechecking.result).error, /resume monitoring/);
+  assert.equal(f.measurements.size, 0);
+  f.select(selected);
+
+  // A stale Start can return after a newer link has started the same tab.
+  let finishOldStart;
+  f.waitForStart(
+    new Promise((resolve) => {
+      finishOldStart = resolve;
+    }),
+  );
+  const old = await starting();
+  old.port.onMessage.emit({ measured: 0 });
+  await settled();
+  assert.equal(f.measurements.size, 1);
+  old.port.onDisconnect.emit();
+  assert.equal(f.measurements.size, 0);
+  const next = await starting();
+  assert.notEqual(next.port, old.port);
+  next.port.onMessage.emit({ measured: 0 });
+  assert.equal((await next.result).active, true);
+  finishOldStart();
+  assert.match((await old.result).error, /resume monitoring/);
+  assert.ok(f.measurements.has(selected.id));
+}
+
+exercise()
+  .then(exerciseRaces)
+  .then(() => {
+    console.log(
+      'Precision consent, native-link races, ordered batches, heartbeat and fail-closed teardown passed.',
+    );
+  })
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });

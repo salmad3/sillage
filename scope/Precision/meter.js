@@ -76,7 +76,10 @@ const tabMeter = (() => {
       })
       .catch(() => {})
       .finally(async () => {
-        if (s.badge) await chrome.action.setBadgeText({ tabId: s.id, text: '' }).catch(() => {});
+        if (s.badgeSet) {
+          await s.badgeSet.catch(() => {});
+          await chrome.action.setBadgeText({ tabId: s.id, text: '' }).catch(() => {});
+        }
         if (sessions.get(s.id) === s) sessions.delete(s.id);
       });
     return s.closing;
@@ -187,9 +190,9 @@ const tabMeter = (() => {
         maxPostDataSize: 0,
       });
       if (!(await selected(s)) || !live(s)) throw new Error();
-      s.badge = true;
-      await chrome.action.setBadgeText({ tabId: s.id, text: 'REC' });
-      if (!live(s)) throw new Error();
+      s.badgeSet = chrome.action.setBadgeText({ tabId: s.id, text: 'REC' });
+      await s.badgeSet;
+      if (!(await selected(s)) || !live(s)) throw new Error();
       s.ready = true;
       return result(s.site, s);
     } catch {

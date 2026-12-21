@@ -125,12 +125,11 @@ async function meterAction(action, documentId, ticket) {
   try {
     if (!(await link.opened) || meterPort !== link) return { error: meterOffline };
     if (!sameSelection(current, await activeSite(documentId))) return { error: meterChanged };
+    // A failed link already stops every session it could have started.
+    // Never start after that cleanup or stop a later session by tab ID.
+    if (meterPort !== link) return { error: meterOffline };
     const result = await tabMeter.start(current);
-    if (meterPort !== link) {
-      await tabMeter.stop(current);
-      return { error: meterOffline };
-    }
-    return result;
+    return meterPort === link ? result : { error: meterOffline };
   } finally {
     link.starting--;
   }

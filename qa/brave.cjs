@@ -761,6 +761,32 @@ async function testSiteLookup() {
   disconnect.port.ack(true);
   disconnect.port.disconnect();
   assert.deepEqual(disconnect.q.value, emptySite('unavailable'));
+  // A slow native handshake must not transmit a site after the tab changes.
+  const changedBeforeHandshake = await beginLookup();
+  const posted = batches.length;
+  lookupTabs = () => [{ ...publicTab, id: 45 }];
+  changedBeforeHandshake.port.ack(true);
+  await turn();
+  assert.equal(batches.length, posted);
+  assert.deepEqual(changedBeforeHandshake.q.value, emptySite('changed'));
+  lookupTabs = () => [publicTab];
+
+  // The original deadline also bounds a stalled recheck after the handshake.
+  const changedAfterTimeout = await beginLookup();
+  let checked;
+  lookupTabs = () =>
+    new Promise((resolve) => {
+      checked = resolve;
+    });
+  changedAfterTimeout.port.ack(true);
+  await turn();
+  fire(5000);
+  checked([publicTab]);
+  await turn();
+  assert.equal(batches.length, posted);
+  assert.deepEqual(changedAfterTimeout.q.value, emptySite('unavailable'));
+  lookupTabs = () => [publicTab];
+
   const badHandshake = await beginLookup();
   badHandshake.port.ack({ site });
   assert.deepEqual(badHandshake.q.value, emptySite('unavailable'));
@@ -819,6 +845,7 @@ async function testSiteLookup() {
   });
   const single = ports.at(-1);
   single.ack(true);
+  await turn();
   lookupContexts = () => [{ ...fallback, contextId: 'replacement' }];
   single.ack({ site });
   await turn();
@@ -964,6 +991,7 @@ async function testObservations() {
   response({ url: 'https://queued.example' });
   const waiting = await beginLookup();
   waiting.port.ack(true);
+  await turn();
   relay.disconnect();
   const replacement = ports.at(-1);
   assert.notEqual(replacement, waiting.port);

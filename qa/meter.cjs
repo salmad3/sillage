@@ -87,6 +87,7 @@ function fixture(storage = {}) {
     },
     action: {
       async setBadgeText(details) {
+        if (details.text === 'REC' && controls.badgeWait) await controls.badgeWait;
         badges.push(copy(details));
       },
     },
@@ -368,6 +369,26 @@ async function lifecycle() {
     assert.equal((await started).active, false);
     assert.deepEqual(f.detached, [7]);
     assert.deepEqual(f.commands, []);
+  }
+
+  for (const canceled of [true, false]) {
+    const f = fixture();
+    let showBadge;
+    f.controls.badgeWait = new Promise((resolve) => {
+      showBadge = resolve;
+    });
+    const starting = f.api.start(tab);
+    await settle();
+    assert.equal(f.commands.length, 1);
+    if (canceled) f.api.stopAll();
+    else f.controls.tab = { active: false };
+    await settle();
+    assert.deepEqual(f.badges, []);
+    showBadge();
+    assert.equal((await starting).active, false);
+    assert.deepEqual(f.detached, [7]);
+    assert.deepEqual(f.badges.map((badge) => badge.text), ['REC', '']);
+    assert.equal(f.api.busy(), false);
   }
 }
 

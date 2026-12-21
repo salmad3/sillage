@@ -418,7 +418,7 @@ function withObservations(site, tab, relay) {
 function readPopupSite(documentId, answer) {
   const relay = channel;
   let port,
-    sent = false,
+    phase = 'opening',
     done = false;
   const finish = (code, host = '', site = null) => {
     if (done) return;
@@ -433,6 +433,16 @@ function readPopupSite(documentId, answer) {
     .then((first) => {
       if (done) return;
       if (!first) return finish('restricted');
+      const selectionUnchanged = async () => {
+        const latest = await activeSite(documentId);
+        return (
+          latest &&
+          latest.contextId === first.contextId &&
+          latest.id === first.id &&
+          latest.windowId === first.windowId &&
+          latest.host === first.host
+        );
+      };
       const session = (port = chrome.runtime.connectNative(HOST));
       session.onDisconnect.addListener(() => {
         void chrome.runtime.lastError;
@@ -440,16 +450,20 @@ function readPopupSite(documentId, answer) {
       });
       session.onMessage.addListener((data) => {
         if (done || port !== session) return;
-        if (!sent) {
+        if (phase === 'opening') {
           if (data !== true) return unavailable();
-          sent = true;
-          try {
-            session.postMessage({ action: 'site', host: first.host });
-          } catch {
-            unavailable();
-          }
+          phase = 'checking';
+          selectionUnchanged()
+            .then((same) => {
+              if (done) return;
+              if (!same) return finish('changed');
+              phase = 'sent';
+              session.postMessage({ action: 'site', host: first.host });
+            })
+            .catch(unavailable);
           return;
         }
+        if (phase !== 'sent') return unavailable();
         port = null;
         closePort(session);
         // Only ASCII fields survive validation, so the serialized character
@@ -460,16 +474,10 @@ function readPopupSite(documentId, answer) {
           JSON.stringify(data).length > 128 * 1024
         )
           return unavailable();
-        activeSite(documentId)
-          .then((last) => {
-            if (
-              !last ||
-              last.contextId !== first.contextId ||
-              last.id !== first.id ||
-              last.windowId !== first.windowId ||
-              last.host !== first.host
-            )
-              return finish('changed');
+        selectionUnchanged()
+          .then((same) => {
+            if (done) return;
+            if (!same) return finish('changed');
             finish('ready', first.host, withObservations(data.site, first, relay));
           })
           .catch(unavailable);
