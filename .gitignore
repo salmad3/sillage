@@ -10,6 +10,12 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 
+# Windows build intermediates
+packages/windows/bin/
+packages/windows/obj/
+qa/h3/bin/
+qa/h3/obj/
+
 # Generated test results and dependency caches
 __pycache__/
 *.py[cod]

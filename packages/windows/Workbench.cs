@@ -1,0 +1,422 @@
+// A single offline WebView. No loopback server, shell commands or path access
+// from the document. The child engine holds the history lock until EOF.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
+using Map = System.Collections.Generic.Dictionary<string, object>;
+
+sealed class Workbench : Form
+{
+    const string Origin = "https://sillage.invalid/";
+    const string PrefKey = @"Software\Sillage\Workbench";
+    const int MiB = 1024 * 1024;
+    static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
+    static readonly HashSet<string> Actions = new HashSet<string> {
+        "snapshot", "pause", "resume", "clear", "retention", "history", "identity",
+        "preferences", "rules", "triage", "review", "ackGroup", "investigate", "eventDetail",
+        "siteTraffic", "tabTraffic", "transportReport", "transportOptions", "braveLink"
+    };
+    readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, AllowExternalDrop = false };
+    readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 16 * MiB, RecursionLimit = 16 };
+    readonly Timer tick = new Timer();
+    readonly Timer deadline = new Timer { Interval = 75000 };
+    readonly NotifyIcon tray = new NotifyIcon { Text = "Sillage", Icon = SystemIcons.Application };
+    string folder;
+    readonly bool verify;
+    readonly Map settings = new Map();
+    Process engine;
+    StreamWriter requests;
+    StreamReader replies;
+    bool exiting, dialog, navigated, connected, failed;
+    int ticket;
+    int result = 1;
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        Application.EnableVisualStyles();
+        bool verify = args.Length == 1 && args[0] == "--verify";
+        if (args.Length > 0 && !verify) return 1;
+        // Always use this app's private WebView profile and installed runtime.
+        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables()) {
+            var key = (string)entry.Key;
+            if (key.StartsWith("WEBVIEW2_", StringComparison.OrdinalIgnoreCase))
+                Environment.SetEnvironmentVariable(key, null);
+        }
+        using (var window = new Workbench(verify)) {
+            Application.Run(window);
+            // Let EOF close the native receiver, flush SQLite and release ETW.
+            // The verification process also removes its temporary WebView data.
+            using (var child = window.engine) {
+                if (child != null && (!child.WaitForExit(25000) || child.ExitCode != 0)) return 1;
+            }
+            return window.result;
+        }
+    }
+
+    Workbench(bool verify)
+    {
+        this.verify = verify;
+        Text = "Sillage";
+        StartPosition = FormStartPosition.CenterScreen;
+        MinimumSize = new Size(960, 620);
+        var area = Screen.PrimaryScreen.WorkingArea;
+        Size = new Size(Math.Min(area.Width, 1460), Math.Min(area.Height, 940));
+        Controls.Add(view);
+        tray.Click += (_, __) => { Show(); WindowState = FormWindowState.Normal; Activate(); };
+        tick.Tick += (_, __) => {
+            tick.Stop();
+            view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { siteTrafficTick = ticket }));
+        };
+        deadline.Tick += (_, __) => Fail("The local dashboard did not become ready in time.");
+        FormClosing += (_, __) => {
+            exiting = true;
+            tick.Dispose();
+            deadline.Dispose();
+            tray.Dispose();
+            view.Dispose();
+            try { requests?.Close(); } catch (IOException) { }
+        };
+        Shown += Start;
+    }
+
+    void Fail(string reason)
+    {
+        if (exiting || failed) return;
+        failed = true;
+        deadline.Stop();
+        if (connected) {
+            try { requests.WriteLine("{\"action\":\"quit\"}"); }
+            catch (IOException) { /* The engine has already stopped. */ }
+        }
+        result = 1;
+        if (verify) Console.Error.WriteLine(reason);
+        else MessageBox.Show(this, reason, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        Close();
+    }
+
+    async void Start(object sender, EventArgs args)
+    {
+        try {
+            deadline.Start();
+            string root = AppDomain.CurrentDomain.BaseDirectory;
+            var command = new ProcessStartInfo {
+                FileName = Path.Combine(root, "runtime", "python.exe"),
+                Arguments = "-X utf8 -IB scope/windows_workbench.py " + (verify ? "--verify" : "--desktop"),
+                WorkingDirectory = root,
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardInput = true, RedirectStandardOutput = true, StandardOutputEncoding = Utf8
+            };
+            engine = Process.Start(command);
+            requests = new StreamWriter(engine.StandardInput.BaseStream, Utf8) { AutoFlush = true };
+            replies = engine.StandardOutput;
+            string ready = await replies.ReadLineAsync();
+            if (exiting) return;
+            if (ready == null) {
+                Fail(engine.WaitForExit(1500) && engine.ExitCode == 73
+                    ? "This account already has a Sillage workbench open."
+                    : "Could not open Sillage's private folder. Check the installation and local permissions.");
+                return;
+            }
+            folder = (string)json.Deserialize<Map>(ready)["folder"];
+            if (!verify) using (var key = Registry.CurrentUser.CreateSubKey(PrefKey)) {
+                settings["menuBar"] = tray.Visible = Equals(key.GetValue("menuBar"), 1);
+                settings["appearance"] = key.GetValue("appearance", "system");
+                var saved = key.GetValue("layout") as string;
+                if (saved != null && saved.Length <= 1024) {
+                    try { settings["layout"] = LayoutValue((Map)json.DeserializeObject(saved)); }
+                    catch (ArgumentException) { key.DeleteValue("layout", false); }
+                }
+            }
+            var page = File.ReadAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "scope", "index.html"));
+            // Permit only the single inline script packed with the dashboard.
+            var html = Utf8.GetString(page);
+            int first = html.IndexOf("<script>", StringComparison.Ordinal) + 8;
+            int last = html.IndexOf("</script>", StringComparison.Ordinal);
+            if (first < 8 || last <= first) throw new InvalidDataException();
+            string hash;
+            using (var sha = SHA256.Create())
+                hash = Convert.ToBase64String(sha.ComputeHash(Utf8.GetBytes(html.Substring(first, last - first))));
+            var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(folder, "WebView"));
+            var options = environment.CreateCoreWebView2ControllerOptions();
+            options.IsInPrivateModeEnabled = true;
+            await view.EnsureCoreWebView2Async(environment, options);
+            if (exiting) return;
+            var core = view.CoreWebView2;
+            var config = core.Settings;
+            config.AreHostObjectsAllowed = false;
+            config.AreDevToolsEnabled = false;
+            config.AreDefaultContextMenusEnabled = false;
+            config.AreBrowserAcceleratorKeysEnabled = false;
+            config.IsStatusBarEnabled = false;
+            config.IsPasswordAutosaveEnabled = false;
+            config.IsGeneralAutofillEnabled = false;
+            core.NewWindowRequested += (_, e) => e.Handled = true;
+            core.DownloadStarting += (_, e) => e.Cancel = true;
+            core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
+            core.FrameNavigationStarting += (_, e) => e.Cancel = true;
+            core.NavigationStarting += (_, e) => {
+                e.Cancel = navigated || e.Uri != Origin;
+                if (!e.Cancel) navigated = true;
+            };
+            core.ProcessFailed += (_, e) => {
+                if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited ||
+                    e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+                    Fail("The workbench closed unexpectedly. Reopen Sillage to resume monitoring.");
+            };
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, e) => {
+                bool index = e.Request.Uri == Origin && e.Request.Method == "GET" &&
+                             e.ResourceContext == CoreWebView2WebResourceContext.Document;
+                string headers = "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n" +
+                    "Content-Security-Policy: default-src 'none'; script-src 'sha256-" + hash + "'; " +
+                    "style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'";
+                e.Response = index
+                    ? environment.CreateWebResourceResponse(new MemoryStream(page, false), 200, "OK", headers)
+                    : environment.CreateWebResourceResponse(null, 403, "Blocked", "");
+            };
+            core.WebMessageReceived += Receive;
+            core.NavigationCompleted += async (_, e) => {
+                if (!e.IsSuccess) Fail("The local dashboard did not load.");
+                else if (verify) await core.ExecuteScriptAsync(Verification);
+            };
+            result = verify ? 1 : 0;
+            core.Navigate(Origin);
+            await Deliver();
+        } catch (Exception error) {
+            Fail("Could not open the dashboard. Check Microsoft Edge WebView2 Runtime and the Sillage files. " +
+                 error.GetType().Name + " " + error.HResult);
+        }
+    }
+
+    async Task Deliver()
+    {
+        string message;
+        while (!exiting && (message = await replies.ReadLineAsync()) != null) {
+            if (exiting) return;
+            // Responses can be large. Pass the engine's JSON through unchanged
+            // and attach only the native settings. Never evaluate message text.
+            view.CoreWebView2.PostWebMessageAsJson("{\"packet\":" + message +
+                ",\"settings\":" + json.Serialize(settings) + "}");
+        }
+        if (!exiting) Fail("The local engine stopped responding. Reopen Sillage to resume.");
+    }
+
+    void Reply(int id, object data, string error = null)
+    {
+        view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { id, ok = error == null, data, error }));
+    }
+
+    void Receive(object sender, CoreWebView2WebMessageReceivedEventArgs message)
+    {
+        if (failed || exiting || message.Source != Origin || view.CoreWebView2.Source != Origin) return;
+        int id = 0;
+        try {
+            string raw = message.WebMessageAsJson;
+            if (raw.Length > 16 * MiB) return;
+            var q = (Map)json.DeserializeObject(raw);
+            if (!(q["id"] is int number) || number < 1 || !(q["action"] is string action)) return;
+            id = number;
+            if (q.Keys.Any(k => k.IndexOf("path", StringComparison.OrdinalIgnoreCase) >= 0))
+                throw new ArgumentException();
+            switch (action) {
+                case "verified":
+                    if (verify) {
+                        if (Equals(q["passed"], true)) { result = 0; Close(); }
+                        else Fail("Dashboard check failed at step " + (int)q["step"]);
+                    }
+                    return;
+                case "siteTrafficTick":
+                    tick.Stop();
+                    ticket = id;
+                    tick.Interval = Math.Min(60000, Math.Max(1000, (int)q["delay"]));
+                    tick.Start();
+                    return;
+                case "icons": Reply(id, Icons(((System.Collections.IEnumerable)q["pids"]).Cast<object>())); return;
+                case "copy":
+                    Clipboard.SetText(Report(q, MiB));
+                    Reply(id, true);
+                    return;
+                case "saveReport": Reply(id, Export(q)); return;
+                case "layout": Setting(id, action, LayoutValue((Map)q["layout"])); return;
+                case "appearance":
+                    if (!new[] { "light", "dark", "system" }.Contains(q["mode"])) throw new ArgumentException();
+                    Setting(id, action, q["mode"]);
+                    return;
+                case "menuBar":
+                    Setting(id, action, (bool)q["enabled"]);
+                    tray.Visible = (bool)q["enabled"];
+                    return;
+                case "trayText":
+                    if (tray.Visible && q["text"] is string text && text.Length <= 63) tray.Text = text;
+                    return;
+                case "showBrave":
+                    string directory = Path.Combine(folder, "BraveSource");
+                    bool ready = File.Exists(Path.Combine(directory, "manifest.json"));
+                    if (ready && !verify) Process.Start(new ProcessStartInfo {
+                        FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+                        Arguments = "\"" + directory + "\"", UseShellExecute = false
+                    });
+                    Reply(id, ready);
+                    return;
+                case "braveLink":
+                    if (!ConfirmLink((bool)q["enabled"])) { Reply(id, false); return; }
+                    break;
+            }
+            if (!Actions.Contains(action) || raw.Length > MiB) throw new ArgumentException();
+            if (!connected) {
+                if (action != "snapshot") throw new ArgumentException();
+                requests.WriteLine("start");
+                connected = true;
+                if (!verify) deadline.Stop();
+            }
+            requests.WriteLine(json.Serialize(q));
+        } catch (Exception error) {
+            if (error is IOException && !dialog && !exiting && !requests.BaseStream.CanWrite)
+                Fail("The local engine is unavailable.");
+            else if (id > 0) Reply(id, null, "Windows could not complete that action.");
+        }
+    }
+
+    static string Report(Map q, int max)
+    {
+        string text = (string)q["text"];
+        if (String.IsNullOrEmpty(text) || text.Contains('\0') || Utf8.GetByteCount(text) > max)
+            throw new ArgumentException();
+        return text;
+    }
+
+    bool Export(Map q)
+    {
+        var text = Report(q, 8 * MiB);
+        string ext = q.TryGetValue("format", out var kind) ? (string)kind : (text.Contains('\t') ? "tsv" : "csv");
+        if (dialog || (ext != "csv" && ext != "tsv")) throw new ArgumentException();
+        using (var picker = new SaveFileDialog { Filter = ext.ToUpperInvariant() + "|*." + ext,
+                 FileName = "Sillage." + ext, RestoreDirectory = true, OverwritePrompt = true }) {
+            dialog = true;
+            try {
+                if (picker.ShowDialog(this) != DialogResult.OK) return false;
+                if (!String.Equals(Path.GetExtension(picker.FileName), "." + ext, StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException();
+                File.WriteAllText(picker.FileName, text, Utf8);
+                return true;
+            } finally { dialog = false; }
+        }
+    }
+
+    bool ConfirmLink(bool enable)
+    {
+        if (dialog || verify) return false;
+        dialog = true;
+        try {
+            string explanation = enable
+                ? "Register Site Inspector for this account? You choose where to load the extension and grant site access. " +
+                  "While monitoring, Sillage can save hostnames, initiators, extension IDs, addresses, ports, times and " +
+                  "connection warnings up to your history limit. Optional Precision adds response sizes and random profile " +
+                  "and tab labels. Private windows are excluded from the extension. Socket monitoring covers the whole browser."
+                : "Remove the local registrations and erase browser matches, measurements, checks and their alerts? " +
+                  "Remove the extension separately in each browser.";
+            return MessageBox.Show(this, explanation, "Site Inspector", MessageBoxButtons.OKCancel,
+                MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) == DialogResult.OK;
+        } finally { dialog = false; }
+    }
+
+    void Setting(int id, string key, object value)
+    {
+        if (!verify) using (var prefs = Registry.CurrentUser.CreateSubKey(PrefKey)) {
+            if (value is bool flag) prefs.SetValue(key, flag ? 1 : 0);
+            else prefs.SetValue(key, value as string ?? json.Serialize(value));
+        }
+        settings[key] = value;
+        Reply(id, value);
+    }
+
+    static Map LayoutValue(Map data)
+    {
+        if (data != null && data.Count == 6 && data.TryGetValue("tracks", out var list) &&
+            list is System.Collections.IList items && items.Count >= 1 && items.Count <= 4 &&
+            items.Cast<object>().Distinct().Count() == items.Count &&
+            items.Cast<object>().All(t => new[] { "down", "up", "cpu", "peers" }.Contains(t)) &&
+            data.TryGetValue("split", out var s) && s is int split && split >= 23 && split <= 52 &&
+            data.TryGetValue("height", out var h) && h is int height && height >= 120 && height <= 620 &&
+            data.TryGetValue("pane", out var pane) && new[] { "selection", "alerts", "system", "hidden" }.Contains(pane) &&
+            data.TryGetValue("project", out var project) && new[] { "mesh", "flat" }.Contains(project) &&
+            data.TryGetValue("dense", out var dense) && dense is bool) return data;
+        throw new ArgumentException();
+    }
+
+    static Map Icons(IEnumerable<object> pids)
+    {
+        var icons = new Map();
+        foreach (var pid in pids.OfType<int>().Where(p => p > 0).Distinct().Take(40)) {
+            try {
+                using (var process = Process.GetProcessById(pid)) {
+                    var path = process.MainModule.FileName;
+                    if (path.StartsWith(@"\\") || new DriveInfo(path).DriveType != DriveType.Fixed) continue;
+                    using (var icon = Icon.ExtractAssociatedIcon(path))
+                    using (var bitmap = icon.ToBitmap())
+                    using (var stream = new MemoryStream()) {
+                        bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+                        icons[pid.ToString()] = "data:image/png;base64," + Convert.ToBase64String(stream.ToArray());
+                    }
+                }
+            } catch (Exception) { /* Protected or exited process. The text label remains. */ }
+        }
+        return icons;
+    }
+
+    // Invoked only by the disposable --verify session. Report a step number
+    // rather than returning the contents of the runner's live dashboard.
+    const string Verification = @"(async () => {
+      let step = 0;
+      const until = async test => {
+        step++;
+        for (let i = 0; i < 160; i++) {
+          if (test()) return;
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        throw Error();
+      };
+      let passed = false;
+      try {
+        await until(() => S?.sample?.processes.length && S.sample.sources.udpRates);
+        for (const name of ['apps', 'flows', 'links', 'history', 'settings']) {
+          go(name);
+          await until(() => view === name && el('scroll').innerText.length > 20);
+          if (name === 'history') await until(() => !!historyData);
+        }
+        await until(() => windowsHost && el('braveSetup') && !S.brave.enabled);
+        step++;
+        const stored = await request('layout', {layout: defaultLayout});
+        if (stored.split !== defaultLayout.split) throw Error();
+        const forbidden = await request('snapshot', {path: 'blocked'}).then(() => false, () => true);
+        if (!forbidden) throw Error();
+        step++;
+        await request('appearance', {mode: 'dark'});
+        step++;
+        await request('history', {view:'connections'});
+        el('siteTraffic').click();
+        await until(() => !!el('stModes'));
+        el('stModes').querySelector('[data-val=measured]').click();
+        await until(() => !!document.querySelector('.msOverview'));
+        step++;
+        await request('tabTraffic');
+        const paused = await request('pause');
+        const cleared = await request('clear');
+        const resumed = await request('resume');
+        passed = !paused.live && !cleared.live && resumed.live;
+      } finally { chrome.webview.postMessage({id: 1, action:'verified', passed, step}); }
+    })()";
+}
