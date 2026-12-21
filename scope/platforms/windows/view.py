@@ -24,6 +24,12 @@ def _endpoint(address, port):
     return f"[{address}]:{port}" if ":" in address else f"{address}:{port}"
 
 
+def _path_readings(row):
+    rtt, retrans = row.get("rtt"), row.get("retrans")
+    return (f"{rtt:,} ms" if rtt is not None else "—",
+            f"{retrans:,} B" if retrans is not None else "—")
+
+
 def _traffic(row):
     # Idle but measured rows come before rows with no counters.
     return 1 if row["rx"] is None else -(row["rx"] + row["tx"])
@@ -172,7 +178,7 @@ class _Window:
         self.frame = {"applications": [], "processes": [], "elapsed": None}
         self.owners, self.chosen, self.tick = {}, {}, 0
         root.title("Sillage · TCP monitor")
-        root.geometry("1050x690")
+        root.geometry(f"{min(1160, root.winfo_screenwidth() - 48)}x690")
         root.minsize(700, 420)
         style = ttk.Style(root)
         style.theme_use("clam")
@@ -230,10 +236,11 @@ class _Window:
         self.sockets = _table(bottom, [
             ("PID", 78, "e"), ("Remote endpoint", 162, "w"), ("Local endpoint", 162, "w"),
             ("State", 112, "w"), ("Download", 105, "e"), ("Upload", 105, "e"),
-            ("Measurement", 132, "w"),
+            ("RTT", 80, "e"), ("Retransmitted", 134, "e"), ("Measurement", 132, "w"),
         ])
         self.table.bind("<<TreeviewSelect>>", self._connections)
-        note = "TCP only. UDP and QUIC are excluded. Rates cover measured connections. A dash means unavailable."
+        note = ("TCP only. Rates cover measured connections. A dash means unavailable.\n"
+                "RTT is the smoothed round-trip time. Retransmitted bytes cover the last interval.")
         ttk.Label(main, style="Hint.TLabel", text=note, wraplength=640).pack(anchor="w", pady=(8, 0))
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.timer = root.after(0, self._update)
@@ -306,7 +313,8 @@ class _Window:
                 if not created or key in rows or c["status"] == "ambiguous":
                     key = f"{selected[0]}-row-{self.tick}-{index}"
                 rows[key] = (c["pid"], remote, local, c["state"].replace("_", " ").capitalize(),
-                             _rate(c["rx"], elapsed), _rate(c["tx"], elapsed), c["status"].capitalize())
+                             _rate(c["rx"], elapsed), _rate(c["tx"], elapsed),
+                             *_path_readings(c), c["status"].capitalize())
         self.detail.configure(text=title)
         _refresh(self.sockets, rows)
 

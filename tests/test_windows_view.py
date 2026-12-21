@@ -13,9 +13,10 @@ from platforms.windows import view
 def process(pid, created, amount):
     connections = [
         dict(pid=pid, family=4, local="127.0.0.1", lport=45000 + pid, remote="127.0.0.1", rport=443,
-             state="ESTABLISHED", created=301, rx=amount, tx=0, status="measured"),
+             state="ESTABLISHED", created=301, rx=amount, tx=0, status="measured", rtt=0, retrans=0),
         dict(pid=pid, family=6, local="::1", lport=45001 + pid, remote="::1", rport=443,
-             state="ESTABLISHED", created=302, rx=None, tx=None, status="admin required"),
+             state="ESTABLISHED", created=302, rx=None, tx=None, status="admin required",
+             rtt=None, retrans=None),
     ]
     return dict(pid=pid, created=created, name="test.exe", rx=amount, tx=0, measured=1,
                 established=2, connections=connections)
@@ -29,6 +30,11 @@ def application(identity, *processes):
 
 
 class ViewerTests(unittest.TestCase):
+    def test_path_readings_distinguish_measured_zero_and_independent_gaps(self):
+        self.assertEqual(view._path_readings(dict(rtt=0, retrans=0)), ("0 ms", "0 B"))
+        self.assertEqual(view._path_readings(dict(rtt=None, retrans=3072)), ("—", "3,072 B"))
+        self.assertEqual(view._path_readings(dict(rtt=21, retrans=None)), ("21 ms", "—"))
+
     def test_rates_distinguish_missing_idle_and_small_transfers(self):
         self.assertEqual(view._rate(None, 2), "—")
         self.assertEqual(view._rate(34, None), "—")
@@ -126,7 +132,11 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("PID 20", window.detail.cget("text"))
         good, missing = sockets.get_children()
         self.assertEqual(sockets.set(good, "Download"), "200 B/s")
+        self.assertEqual(sockets.set(good, "RTT"), "0 ms")
+        self.assertEqual(sockets.set(good, "Retransmitted"), "0 B")
         self.assertEqual(sockets.set(missing, "Download"), "—")
+        self.assertEqual(sockets.set(missing, "RTT"), "—")
+        self.assertEqual(sockets.set(missing, "Retransmitted"), "—")
         self.assertEqual(sockets.set(missing, "Measurement"), "Admin required")
 
         window.modes["processes"].invoke()
@@ -150,11 +160,16 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(table.selection(), (three,))
         good, missing = sockets.get_children()
         sockets.selection_set(good)
-        window.frame["processes"][2] = process(30, 31, 5000)
+        updated = process(30, 31, 5000)
+        updated["tx"] = 9000
+        updated["connections"][0].update(rtt=23, tx=updated["tx"], retrans=1320)
+        window.frame["processes"][2] = updated
         window._owners()
         self.assertEqual(table.get_children()[0], three)
         self.assertEqual(table.selection(), (three,))
         self.assertEqual(sockets.selection(), (good,))
+        self.assertEqual(sockets.set(good, "RTT"), "23 ms")
+        self.assertEqual(sockets.set(good, "Retransmitted"), "1,320 B")
         window.frame["processes"][2]["connections"][0]["created"] += 1
         window._connections()
         self.assertFalse(sockets.selection())
