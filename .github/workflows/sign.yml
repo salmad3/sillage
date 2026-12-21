@@ -1,0 +1,226 @@
+name: Sign desktop builds
+run-name: Desktop signing · ${{ inputs.target }} · ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Check the packages without credentials or sign the selected builds
+        type: choice
+        required: true
+        default: check
+        options: [check, macos, windows, both]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signing-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'salmad3/sillage' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+    with:
+      fresh_zeek: ${{ inputs.target == 'windows' || inputs.target == 'both' }}
+
+  check_windows:
+    name: Rehearse Windows signing on both packages
+    if: inputs.target != 'macos'
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: sillage-workbench-windows-*
+          path: ${{ runner.temp }}/packages
+      - shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($arch in 'x64', 'ARM64') {
+            $zip = "$env:RUNNER_TEMP/packages/sillage-workbench-windows-$arch/sillage-workbench-windows.zip"
+            python -X utf8 -IB scripts/sign_windows.py check $zip --arch $arch
+          }
+
+  macos:
+    name: Sign and notarize the universal app
+    if: inputs.target == 'macos' || inputs.target == 'both'
+    needs: build
+    environment: macos-signing
+    runs-on: macos-15
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sillage-macos-universal
+          path: ${{ runner.temp }}/packages
+      - name: Sign, submit to Apple and check the stapled copy with Gatekeeper
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_API_KEY_ID: ${{ vars.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ vars.APPLE_API_ISSUER_ID }}
+          APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+        run: |
+          mkdir "$RUNNER_TEMP/signed"
+          /usr/bin/python3 -IB scripts/sign_macos.py \
+            "$RUNNER_TEMP/packages/sillage-macos-universal.zip" \
+            "$RUNNER_TEMP/signed/Sillage-$(cat VERSION)-macos-universal.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-macos
+          path: ${{ runner.temp }}/signed/*.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  windows:
+    name: Sign and verify x64 and ARM64
+    if: inputs.target == 'windows' || inputs.target == 'both'
+    needs: check_windows
+    environment: windows-signing
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_CORE_OUTPUT: none
+      WINDOWS_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: sillage-workbench-windows-*
+          path: ${{ runner.temp }}/packages
+      - name: Stage only the launchers and the Sillage build of Zeek
+        shell: pwsh
+        env:
+          ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:ENDPOINT -cnotmatch '^https://[a-z0-9]+\.codesigning\.azure\.net$') {
+            throw 'Set AZURE_SIGNING_ENDPOINT to the regional Azure URL without a trailing slash'
+          }
+          foreach ($value in $env:ACCOUNT, $env:PROFILE, $env:WINDOWS_PUBLISHER) {
+            if ([string]::IsNullOrWhiteSpace($value)) { throw 'Configure the signing account, profile and publisher' }
+          }
+          foreach ($arch in 'x64', 'ARM64') {
+            $zip = "$env:RUNNER_TEMP/packages/sillage-workbench-windows-$arch/sillage-workbench-windows.zip"
+            python -X utf8 -IB scripts/sign_windows.py prepare $zip "$env:RUNNER_TEMP/sign-$arch" --arch $arch
+          }
+      - name: Authenticate to Azure with GitHub OIDC
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign six executables with the Public Trust profile
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
+          files: |-
+            ${{ runner.temp }}\sign-x64\Sillage.exe
+            ${{ runner.temp }}\sign-x64\SiteInspector.exe
+            ${{ runner.temp }}\sign-x64\zeek.exe
+            ${{ runner.temp }}\sign-ARM64\Sillage.exe
+            ${{ runner.temp }}\sign-ARM64\SiteInspector.exe
+            ${{ runner.temp }}\sign-ARM64\zeek.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: 'true'
+          exclude-azure-cli-credential: 'false'
+          cache-dependencies: 'false'
+      - name: Refresh the Zeek inventory and verify the packaged signatures
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          foreach ($arch in 'x64', 'ARM64') {
+            $zip = "$env:RUNNER_TEMP/packages/sillage-workbench-windows-$arch/sillage-workbench-windows.zip"
+            $output = "$env:RUNNER_TEMP/signed/Sillage-$version-windows-$($arch.ToLowerInvariant()).zip"
+            python -X utf8 -IB scripts/sign_windows.py finish $zip "$env:RUNNER_TEMP/sign-$arch" --arch $arch --output $output
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-windows
+          path: ${{ runner.temp }}/signed/*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  assemble:
+    name: Verify release checksums
+    needs: [build, check_windows, macos, windows]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (inputs.target == 'check' && needs.check_windows.result == 'success' ||
+       inputs.target == 'macos' && needs.macos.result == 'success' ||
+       inputs.target == 'windows' && needs.windows.result == 'success' ||
+       inputs.target == 'both' && needs.macos.result == 'success' && needs.windows.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: inputs.target == 'check'
+        with:
+          pattern: sillage-*
+          path: ${{ runner.temp }}/packages
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: inputs.target != 'check'
+        with:
+          pattern: signed-*
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+      - name: Check the selected downloads and compute SHA-256
+        id: verify
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          version=$(cat VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          cd "$RUNNER_TEMP"
+          if [[ "$TARGET" == check ]]; then
+            mkdir release
+            mv packages/sillage-macos-universal/sillage-macos-universal.zip "release/Sillage-$version-macos-universal.zip"
+            for arch in x64 ARM64; do
+              mv "packages/sillage-workbench-windows-$arch/sillage-workbench-windows.zip" \
+                "release/Sillage-$version-windows-${arch,,}.zip"
+            done
+            echo 'Unsigned rehearsal only. No signing credentials used.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          cd release
+          files=()
+          if [[ "$TARGET" != windows ]]; then files+=("Sillage-$version-macos-universal.zip"); fi
+          if [[ "$TARGET" != macos ]]; then files+=("Sillage-$version-windows-"{x64,arm64}.zip); fi
+          diff <(printf '%s\0' "${files[@]}" | sort -z) <(find . -mindepth 1 -printf '%P\0' | sort -z)
+          sha256sum "${files[@]}" > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.target != 'check'
+        with:
+          name: Sillage-signed-${{ steps.verify.outputs.version }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

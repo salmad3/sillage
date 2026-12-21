@@ -2,6 +2,10 @@ name: Windows Zeek runtime
 
 on:
   workflow_call:
+    inputs:
+      fresh_zeek:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -17,6 +21,7 @@ jobs:
           persist-credentials: false
       - name: Restore the offline runtime
         id: runtime
+        if: ${{ !inputs.fresh_zeek }}
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           key: zeek-windows-2025-x64-${{ hashFiles('scripts/zeek.ps1') }}
@@ -28,7 +33,7 @@ jobs:
           arch: x64
           sdk: "10.0.26100.0"
       - name: Restore compiled dependencies
-        if: steps.runtime.outputs.cache-hit != 'true'
+        if: ${{ !inputs.fresh_zeek && steps.runtime.outputs.cache-hit != 'true' }}
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           key: vcpkg-zeek-9.0.2-windows-2025-x64
