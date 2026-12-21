@@ -1,6 +1,6 @@
 // Read-only estimates from retained browser matches and socket samples.
-// Preserve a selected interval across sorts, pages and drilldowns. An explicit
-// refresh advances rolling presets. Each response belongs to one dialog/tab.
+// Follow rolling periods between interactions. Sorts and drilldowns use the
+// samples on screen so a click always refers to the row the user saw.
 const stModes = { source: 'Sources', destination: 'Destinations' };
 const stKinds = {
   site: 'Reported site',
@@ -31,9 +31,11 @@ function stInit(c) {
     range:
       range && Number.isInteger(range.start) && Number.isInteger(range.end)
         ? { start: range.start, end: range.end }
-        : { span: S.retention },
+        : { span: Math.min(420, S.retention) },
     query: { group: 'source', sort: 'traffic', desc: true, search: '', offset: 0 },
     data: null,
+    paused: false,
+    retry: false,
     draft: null,
     back: null,
     error: '',
@@ -45,47 +47,118 @@ function stCurrent(c, id) {
   return transportState === c && c.tab === 'traffic' && id === c.serial;
 }
 function stChangeBrowser(st) {
-  st.data = st.back = null;
+  st.data = st.back = st.inspected = null;
   st.query.offset = 0;
   delete st.query.select;
   delete st.query.detailOffset;
 }
+
+function stStatus(st) {
+  const d = st.data,
+    status = el('trState'),
+    toggle = el('stLive');
+  toggle.hidden = !st.range.span || !!st.draft || !d;
+  if (!d) {
+    status.textContent = status.title = '';
+    return;
+  }
+  const label = st.paused ? 'Resume live updates' : 'Pause live updates';
+  if (toggle.title !== label) {
+    toggle.innerHTML = icon(st.paused ? 'play' : 'pause');
+    toggle.title = label;
+    toggle.setAttribute('aria-label', label);
+  }
+  const receiver = trStateText(d, true);
+  const mode = toggle.hidden ? 'Fixed' : st.paused ? 'Paused' : st.retry ? 'Retrying' : 'Live';
+  const available = d.live && d.link?.enabled && d.link.listening && !d.link.error;
+  status.textContent = mode === 'Live' && !available ? receiver : mode + ' · ' + ts(d.end);
+  status.title = receiver + ' · Showing through ' + stLocal(d.end);
+}
+
+// WebKit suspends page timers behind other windows. Ask the Mac for a single
+// wake-up after the last read settles. Expensive queries hold the sampler's
+// lock, so leave more time between them. A new ticket retires any old wake-up.
+function stSchedule(c, delay) {
+  const st = c.traffic;
+  if (!st.data || !st.range.span || st.paused || st.draft) return;
+  c.liveTicket = ++ticket;
+  window.webkit.messageHandlers.bridge.postMessage({
+    action: 'siteTrafficTick',
+    id: c.liveTicket,
+    delay: Math.ceil(delay),
+  });
+}
+
+function stInteracting() {
+  return (
+    document.hasFocus() &&
+    (['stStart', 'stEnd'].includes(document.activeElement?.id) ||
+      !!transportDialog.querySelector('button:active'))
+  );
+}
+
+window.__siteTrafficTick = (id) => {
+  const c = transportState;
+  if (c?.tab !== 'traffic' || !c.liveTicket || id !== c.liveTicket) return;
+  c.liveTicket = 0;
+  if (stInteracting()) return stSchedule(c, 500);
+  siteTrafficFetch(c, 'live');
+};
+
 async function siteTrafficFetch(c, move = 'refresh') {
   if (transportState !== c || c.tab !== 'traffic') return;
   clearTimeout(c.timer);
+  c.timer = 0;
+  c.liveTicket = 0;
   const st = (c.traffic ||= stInit(c));
   const prev = st.data;
+  const live = move === 'live';
+  const started = performance.now();
   const id = ++c.serial;
   const body = el('trBody');
-  el('trRefresh').disabled = true;
-  body.setAttribute('aria-busy', 'true');
-  // For rolling views, sort and select against exactly the same samples.
-  const range = move !== 'refresh' && prev ? { start: prev.start, end: prev.end } : st.range;
+  if (!live) {
+    el('trRefresh').disabled = true;
+    body.setAttribute('aria-busy', 'true');
+  }
+  const advance = live || move === 'refresh' || move === 'range';
+  const range = !advance && prev ? { start: prev.start, end: prev.end } : st.range;
+  const query = { ...range, ...st.query, browser: c.browser };
+  // A default first row follows live samples, but only a deliberate selection
+  // takes precedence over the leader when the user chooses a new sort.
+  if (advance && st.inspected) query.select ??= st.inspected.key;
   try {
-    const d = await request('siteTraffic', { ...range, ...st.query, browser: c.browser });
+    const d = await request('siteTraffic', query);
     if (!stCurrent(c, id)) return;
+    if (live && (st.paused || st.draft || stInteracting())) {
+      return stSchedule(c, 500);
+    }
     if (!d?.summary || !Array.isArray(d.rows) || !Array.isArray(d.details))
       throw Error('Site traffic is unavailable. Please try again.');
     trBrowsers(c, d.browsers, d.browser);
-    if (!d.rows.length && d.offset) {
-      st.query.offset = 0;
-      delete st.query.select;
-      delete st.query.detailOffset;
-      return siteTrafficFetch(c, move);
-    }
     st.data = d;
     st.query.offset = d.offset;
+    st.query.detailOffset = d.detailOffset;
+    if (d.selected) st.inspected = { name: d.selected.name, key: d.selected.key };
+    else if (st.inspected?.key !== query.select) st.inspected = null;
+    st.retry = false;
     st.error = '';
-    el('trState').textContent = el('trState').title = trStateText(d, true);
   } catch (e) {
     if (!stCurrent(c, id)) return;
+    if (live) {
+      st.retry = true;
+      stStatus(st);
+      return stSchedule(c, 10000);
+    }
     st.error = e.message;
     st.data = null;
   }
-  if (!stCurrent(c, id)) return;
-  body.removeAttribute('aria-busy');
-  el('trRefresh').disabled = false;
+  if (!live) {
+    body.removeAttribute('aria-busy');
+    el('trRefresh').disabled = false;
+  }
+  stStatus(st);
   stDraw(st, move);
+  stSchedule(c, Math.max(3000, (performance.now() - started) * 10));
 }
 
 function stToolbar(st) {
@@ -216,7 +289,7 @@ function stHead(st) {
 function stRow(r, i, st, max) {
   const selected = r.key === st.data.selected?.key;
   const label = stKinds[r.kind] || 'Host';
-  return `<button class="stGrid stRow" id="stRow-${i}" data-act="transportSiteRow" data-val="${i}" tabindex="${selected || (!st.data.selected && !i) ? 0 : -1}" aria-pressed="${selected}">
+  return `<button class="stGrid stRow" id="stRow-${i}" data-act="transportSiteRow" data-key="${esc(r.key)}" data-val="${i}" tabindex="${selected || (!st.data.selected && !i) ? 0 : -1}" aria-pressed="${selected}">
     <span title="${esc(label + ' · ' + r.name)}">${esc(r.name)}</span>
     <span class="stVolume" title="${N(r.traffic)} bytes · scaled to this page">${stAmount(r.traffic)}<i style="width:${(100 * r.traffic) / max}%"></i></span>
     <span>${N(r.connections)}</span><span title="${N(r.tx)} bytes">${stAmount(r.tx)}</span><span title="${N(r.rx)} bytes">${stAmount(r.rx)}</span>
@@ -236,6 +309,9 @@ function stBlank(st) {
 function stDetail(st) {
   const d = st.data,
     r = d.selected;
+  if (!r && st.inspected)
+    return `<div class="stItem"><small>Selected</small><h2>${esc(st.inspected.name)}</h2>
+      <p>No matches in this period. Choose a longer period to see earlier activity.</p></div>`;
   if (!r)
     return '<div class="stItem"><h2>How estimates work</h2><p>Only matching samples with one reported group contribute to its traffic. Shared or unclear activity stays separate.</p></div>';
   const label = stKinds[r.kind] || 'Host';
@@ -244,20 +320,55 @@ function stDetail(st) {
   const details = d.details
     .map((a, i) => {
       const canPivot = a.kind === 'site' || a.kind === 'destination' || a.kind === 'extension';
-      return `<button data-act="transportSitePeer" data-val="${i}" class="stPeer" ${canPivot ? '' : 'disabled'} title="${esc(a.name + ' · ' + N(a.matches) + ' matches · ' + byte(a.tx) + ' sent · ' + byte(a.rx) + ' received')}"><span>${esc(a.name)}</span><span>${stAmount(a.traffic)}</span>${canPivot ? icon('chevron-right') : '<i></i>'}</button>`;
+      return `<button data-act="transportSitePeer" data-key="${esc(a.key)}" data-val="${i}" class="stPeer" ${canPivot ? '' : 'disabled'} title="${esc(a.name + ' · ' + N(a.matches) + ' matches · ' + byte(a.tx) + ' sent · ' + byte(a.rx) + ' received')}"><span>${esc(a.name)}</span><span>${stAmount(a.traffic)}</span>${canPivot ? icon('chevron-right') : '<i></i>'}</button>`;
     })
     .join('');
   return `<div class="stItem"><small>${esc(label)}</small><h2>${esc(r.name)}</h2>
     <div class="stInterval">${ts(r.first, true)} – ${ts(r.last, new Date(r.first * 1000).toDateString() !== new Date(r.last * 1000).toDateString())}</div>
     <div class="stPair"><div><small>Sent</small><strong>${stAmount(r.tx)}</strong></div>
       <div><small>Received</small><strong>${stAmount(r.rx)}</strong></div></div>
-    <p>${N(r.connections)} attributed connections · ${N(r.sharedConnections)} shared or unclear</p>
+    <p>${N(r.connections)} attributed connection${r.connections === 1 ? '' : 's'} · ${N(r.sharedConnections)} shared or unclear</p>
     ${active ? stAction('Checks', 'Find checks in retained history') : r.kind === 'extension' ? '<p>Look up this ID on the browser’s Extensions page.</p>' : '<p>The browser supplied no initiating host.</p>'}
     </div>
     <div class="stPeers"><div class="stCaption"><h3>${side}</h3><small>Est. traffic</small></div>
     ${details || '<small>No peer detail available.</small>'}
     ${d.detailOffset || d.detailHasMore ? stPager(st, true) : ''}
     <small>Peer estimates require both ends to be unambiguous. Their sum may be lower.</small></div>`;
+}
+
+// Keep the toolbar, scroll containers and unchanged regions mounted. If the
+// selected row was visible, anchor it at its old height as the ranking moves.
+function stUpdate(st, parts) {
+  const list = el('stList'),
+    detail = el('stDetail'),
+    focus = document.activeElement;
+  const selected = () => list.querySelector('.stRow[aria-pressed="true"]');
+  const before = selected()?.getBoundingClientRect();
+  const bounds = list.getBoundingClientRect();
+  if (before) {
+    const visible =
+      before.bottom > list.querySelector('.stHead').getBoundingClientRect().bottom &&
+      before.top < bounds.bottom;
+    st.anchor = visible ? before.top - bounds.top : null;
+  }
+  const top = list.scrollTop,
+    peers = detail.scrollTop;
+  for (const [id, html] of Object.entries(parts)) if (st.parts[id] !== html) el(id).innerHTML = html;
+  el('stStart').value = stLocal(st.data.start);
+  el('stEnd').value = stLocal(st.data.end);
+  list.scrollTop = top;
+  detail.scrollTop = peers;
+  const after = selected();
+  if (st.anchor != null && after)
+    list.scrollTop += after.getBoundingClientRect().top - list.getBoundingClientRect().top - st.anchor;
+  if (focus && !focus.isConnected && focus.dataset.act) {
+    const { act, key, val } = focus.dataset;
+    const attr = key ? 'key' : 'val';
+    const target = transportDialog.querySelector(
+      `button[data-act="${act}"][data-${attr}="${CSS.escape(key || val || '')}"]`,
+    );
+    (target || after || el('stSearch')).focus({ preventScroll: true });
+  }
 }
 
 function stDraw(st, move) {
@@ -273,33 +384,52 @@ function stDraw(st, move) {
   }
   const s = d.summary,
     max = Math.max(1, ...d.rows.map((r) => r.traffic));
+  const parts = {
+    stSummary: stOverview(st),
+    stRows: d.rows.length ? d.rows.map((r, i) => stRow(r, i, st, max)).join('') : stBlank(st),
+    stFoot: `${st.back ? stAction('Back', '← Back') : ''}
+      <span>${N(s.sites)} sites · ${N(s.destinations)} destinations · ${N(s.extensions)} extensions · ${N(s.matches)} matches</span>
+      ${stPager(st)}`,
+    stDetail: stDetail(st),
+  };
+  if (move === 'live' || (move === 'refresh' && el('stRows') && !st.draft)) {
+    stUpdate(st, parts);
+    st.parts = parts;
+    return;
+  }
+  st.anchor = null;
+  st.parts = parts;
   body.innerHTML = `<div class="stView">
-    <div>${stToolbar(st)}${stOverview(st)}</div>
+    <div>${stToolbar(st)}<div id="stSummary">${parts.stSummary}</div></div>
     <div class="stSplit"><section class="stMain">
       <div id="stList" role="group" aria-label="Estimated traffic by ${d.group === 'source' ? 'source' : 'destination'}">
-      ${stHead(st)}${d.rows.length ? d.rows.map((r, i) => stRow(r, i, st, max)).join('') : stBlank(st)}</div>
-      <div class="stFoot">${st.back ? stAction('Back', '← Back') : ''}
-      <span>${N(s.sites)} sites · ${N(s.destinations)} destinations · ${N(s.extensions)} extensions · ${N(s.matches)} matches</span>
-      ${stPager(st)}</div></section>
-      <section id="stDetail" aria-label="Selected group">${stDetail(st)}</section></div>
+      ${stHead(st)}<div id="stRows">${parts.stRows}</div></div>
+      <div class="stFoot" id="stFoot">${parts.stFoot}</div></section>
+      <section id="stDetail" aria-label="Selected group">${parts.stDetail}</section></div>
     <small class="stAbout">Connections count active socket sessions. Matches count observed responses. No content is stored. Peers count distinct ${d.group === 'source' ? 'destinations' : 'sources'}. Times are local.</small></div>`;
   el('stList').scrollTop = top;
-  if (move === 'select') {
-    const target = el('stList').querySelector('[aria-pressed="true"]');
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: 'nearest' });
-  } else if (id && el(id)) {
+  const target = el('stList').querySelector('.stRow[aria-pressed="true"]');
+  if (move === 'select') target?.focus({ preventScroll: true });
+  else if (id && el(id)) {
     el(id).focus({ preventScroll: true });
     if (caret) el(id).setSelectionRange(...caret);
   }
+  if (target && move !== 'peerPage') target.scrollIntoView({ block: 'nearest' });
 }
 
 function stQuery(c, patch, move = 'query') {
   const st = c.traffic;
   st.query = { ...st.query, offset: 0, ...patch };
-  if (!Object.hasOwn(patch, 'select')) delete st.query.select;
+  if (!patch.select) delete st.query.select;
   if (!Object.hasOwn(patch, 'detailOffset')) delete st.query.detailOffset;
   return siteTrafficFetch(c, move);
+}
+
+function stPeriod(c, range) {
+  const st = c.traffic;
+  st.range = range;
+  st.draft = st.back = null;
+  return stQuery(c, { select: st.query.select }, 'range');
 }
 
 function stApply(c) {
@@ -311,10 +441,7 @@ function stApply(c) {
     el('stError').hidden = false;
     return;
   }
-  const st = c.traffic;
-  st.range = { start, end };
-  st.draft = st.back = null;
-  return stQuery(c, {}, 'refresh');
+  return stPeriod(c, { start, end });
 }
 
 function siteTrafficAction(c, a, v) {
@@ -328,6 +455,13 @@ function siteTrafficAction(c, a, v) {
   if (!d) return;
   const q = st.query;
   switch (a) {
+    case 'transportSiteLive':
+      if (!st.range.span || st.draft) return;
+      st.paused = !st.paused;
+      c.liveTicket = 0;
+      stStatus(st);
+      if (!st.paused && !c.timer && !el('trRefresh').disabled) return siteTrafficFetch(c);
+      return;
     case 'transportSiteMetric': {
       if (!stParts.some(([key]) => key === v)) return;
       st.measure = st.measure === v ? '' : v;
@@ -343,7 +477,7 @@ function siteTrafficAction(c, a, v) {
       st.back = null;
       return stQuery(c, { group: v, search: '' });
     case 'transportSiteSort':
-      return stQuery(c, { sort: v, desc: q.sort === v ? !q.desc : v !== 'name' });
+      return stQuery(c, { select: q.select, sort: v, desc: q.sort === v ? !q.desc : v !== 'name' });
     case 'transportSiteApply':
       return stApply(c);
     case 'transportSiteClear':
@@ -388,6 +522,14 @@ function siteTrafficAction(c, a, v) {
   }
 }
 
+function stDraft(c) {
+  c.liveTicket = 0;
+  c.traffic.draft = { Start: el('stStart').value, End: el('stEnd').value };
+  el('stSpan').value = '0';
+  el('stError').hidden = false;
+  stStatus(c.traffic);
+}
+
 transportDialog.addEventListener('input', (e) => {
   const c = transportState;
   if (c?.tab !== 'traffic' || !c.traffic?.data) return;
@@ -396,24 +538,21 @@ transportDialog.addEventListener('input', (e) => {
     st.query.search = e.target.value;
     ++c.serial;
     clearTimeout(c.timer);
+    c.liveTicket = 0;
     c.timer = setTimeout(() => stQuery(c, {}), 200);
   } else if (['stStart', 'stEnd'].includes(e.target.id)) {
-    st.draft = { Start: el('stStart').value, End: el('stEnd').value };
-    el('stSpan').value = '0';
-    el('stError').hidden = false;
+    stDraft(c);
   }
 });
 transportDialog.addEventListener('change', (e) => {
   const c = transportState;
   if (e.target.id !== 'stSpan' || c?.tab !== 'traffic') return;
-  const st = c.traffic;
   if (+e.target.value === 0) {
+    stDraft(c);
     el('stStart').select();
     return;
   }
-  st.range = { span: +e.target.value };
-  st.draft = st.back = null;
-  stQuery(c, {}, 'refresh');
+  stPeriod(c, { span: +e.target.value });
 });
 transportDialog.addEventListener('keydown', (e) => {
   const c = transportState;

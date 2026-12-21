@@ -336,6 +336,62 @@ class SiteTrafficTests(unittest.TestCase):
         self.assertFalse(last["detailHasMore"])
         self.assertEqual(last["details"][-1]["name"], "origin000.example")
 
+    def test_live_selection_follows_rank_across_pages_in_both_directions(self):
+        self.delta(-3, "anchor", 1, 0)
+        self.event(-3)
+        for i in range(traffic.PAGE + 1):
+            port = 5000 + i
+            self.delta(0, str(i), 10, 0, port=port)
+            self.event(0, f"site{i}.example", f"cdn{i}.example", port=port)
+        self.delta(3, "anchor", 20, 0)
+        self.event(3)
+        for group, peer in (("source", HOST), ("destination", SITE)):
+            with self.subTest(group=group):
+                self.now = CLOCK - 3
+                key = self.report(group=group)["selected"]["key"]
+                self.now += 3
+                lower = self.report(group=group, select=key)
+                self.assertEqual(lower["offset"], traffic.PAGE)
+                self.assertEqual(lower["selected"], lower["rows"][1])
+                self.assertEqual(lower["selected"]["key"], key)
+                self.assertEqual(lower["details"][0]["name"], peer)
+                self.now += 3
+                higher = self.report(group=group, select=key, offset=lower["offset"])
+                self.assertEqual(higher["offset"], 0)
+                self.assertEqual(higher["selected"], higher["rows"][0])
+                self.assertEqual(higher["selected"]["key"], key)
+                self.metric(higher["details"][0], 1, 21, 0)
+
+    def test_missing_selection_never_inspects_a_different_site(self):
+        self.delta(-3, "old", 5, 0)
+        self.event(-3)
+        self.delta(0, "new", 10, 0, app=CHROME)
+        self.event(0, "news.example", app=CHROME)
+        for query in ({"span": 2}, {"search": "news"}, {"browser": CHROME}):
+            with self.subTest(query=query):
+                r = self.report(select="site:" + SITE, detailOffset=60, **query)
+                self.assertEqual(r["rows"][0]["name"], "news.example")
+                self.assertIsNone(r["selected"])
+                self.assertEqual(r["details"], [])
+                self.assertEqual(r["detailOffset"], 0)
+                self.assertNotIn(SITE, json.dumps(r))
+
+    def test_shrinking_interval_clamps_site_and_peer_pages(self):
+        for i in range(2 * traffic.PAGE + 1):
+            at = -3 if i < traffic.PAGE else 0
+            self.delta(at, str(i), 1, 0, port=5000 + i)
+            self.event(at, f"site{i}.example", port=5000 + i)
+        last = 2 * traffic.PAGE
+        for elapsed, expected in ((0, last), (1, traffic.PAGE), (4, 0)):
+            self.now = CLOCK + elapsed
+            sites = self.report(span=3, offset=last)
+            peers = self.report(span=3, group="destination", select="destination:" + HOST,
+                                detailOffset=last)
+            self.assertEqual(sites["offset"], expected)
+            self.assertEqual(peers["detailOffset"], expected)
+            self.assertEqual(len(sites["rows"]), 1 if expected else 0)
+            self.assertEqual(sites["rows"], peers["details"])
+
     def test_each_ranking_selects_its_actual_leader(self):
         # One receiving site, another sending site, two small sockets,
         # and a low-volume source with repeated responses and distinct hosts.

@@ -1,5 +1,5 @@
-// The activity sheet is a snapshot. Only explicit saves change the optional
-// observer. Never infer a tab, a successful redirect or a server IP from an error.
+// Browser activity. Only Site traffic follows a rolling interval.
+// Never infer a tab, a successful redirect or a server IP from an error.
 const transportDialog = document.createElement('dialog');
 transportDialog.id = 'transportDialog';
 transportDialog.setAttribute('aria-labelledby', 'trTitle');
@@ -133,6 +133,7 @@ function openTransport(tab = 'events', range = null, browser = '') {
      <div class="trCommands">
        <select id="trApp" aria-label="Filter by browser" disabled><option value="${esc(browser)}">${esc(browser || 'All browsers')}</option></select>
        ${btn('transportSetup', 'Extension settings', 'settings-2', '', '', 'title="Extension settings" aria-label="Extension settings"')}
+       ${btn('transportSiteLive', '', '', '', '', 'id="stLive" hidden')}
        ${btn('transportReload', '', 'refresh-cw', '', '', 'id="trRefresh" title="Refresh activity" aria-label="Refresh activity"')}
        ${btn('transportClose', '', 'x', '', '', 'title="Close" aria-label="Close Browser activity"')}
      </div>
@@ -200,6 +201,8 @@ function trFindChecks(c, host, browser) {
 async function trFetch(c) {
   if (c !== transportState || c.saving) return;
   clearTimeout(c.timer);
+  c.liveTicket = 0;
+  el('stLive').hidden = true;
   trHeader(c);
   if (c.tab === 'traffic') return siteTrafficFetch(c);
   if (c.tab === 'tabs') return tmFetch(c);

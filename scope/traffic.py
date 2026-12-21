@@ -177,6 +177,28 @@ def _keys(table, sort, desc, term=""):
     return sorted(ids, key=value, reverse=desc)
 
 
+def _page_offset(ids, offset):
+    # A rolling interval can lose its last page between polls.
+    if offset < len(ids):
+        return offset
+    return max(0, len(ids) - 1) // PAGE * PAGE
+
+
+def _selection(ids, offset, key):
+    """Resolve a stable key in the filtered ranking before slicing its page."""
+    offset = _page_offset(ids, offset)
+    if key is None:
+        return offset, 0 if ids else None
+    try:
+        rank = ids.index(tuple(key.split(":", 1)))
+    except ValueError:
+        # The inspected group may have aged out. Leave its detail pane empty.
+        return offset, None
+    if not offset <= rank < offset + PAGE:
+        offset = rank // PAGE * PAGE
+    return offset, rank - offset
+
+
 def report(engine, now, q):
     start, end = _range(engine, now, q)
     browser = q.get("browser", "")
@@ -196,16 +218,15 @@ def report(engine, now, q):
     owners, others = (origins, hosts) if dimension == 1 else (hosts, origins)
     table, assigned, shared = _rollup(buckets, owners, dimension)
     ids = _keys(table, sort, desc, search.strip().lower())
+    offset, ix = _selection(ids, offset, selection)
     page = ids[offset:offset + PAGE]
     rows = [table[k].record(k) for k in page]
-    ix = next((i for i, r in enumerate(rows) if r["key"] == selection), 0)
-    selected = rows[ix] if rows else None
+    selected = rows[ix] if ix is not None else None
     detail, links = {}, []
     if selected:
-        if selection != selected["key"]:
-            sub = 0
         detail, _, _ = _rollup(buckets, others, 3 - dimension, page[ix], owners)
         links = _keys(detail, "traffic", True)
+    sub = _page_offset(links, sub) if selection is not None else 0
     kinds = {e[1] for events, samples in buckets.values() if samples for e in events}
     destinations = {e[2] for events, samples in buckets.values() if samples for e in events}
     summary = dict(

@@ -11,7 +11,7 @@ let html = load('scope/index.html');
 const packed = process.argv.includes('--packed');
 if (!packed) {
   const left = html.indexOf('// One shared investigation');
-  const right = html.indexOf('// The activity sheet is a snapshot.', left);
+  const right = html.indexOf('// Browser activity. Only Site traffic', left);
   assert(left > 0 && right > left, 'Unable to locate the packed investigation code');
   html = html.slice(0, left) + load('web/cases.js') + '\n' + html.slice(right);
 }

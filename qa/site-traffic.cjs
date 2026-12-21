@@ -8,7 +8,7 @@ const fixture = require('./fixture.json');
 const load = (name) => fs.readFileSync(path.resolve(__dirname, '..', name), 'utf8');
 let html = load('scope/index.html');
 if (process.argv.includes('--source')) {
-  const start = html.indexOf('// The activity sheet is a snapshot.');
+  const start = html.indexOf('// Browser activity. Only Site traffic');
   const end = html.indexOf('installHotkeys();', start);
   assert(start > 0 && end > start);
   html =
@@ -47,8 +47,9 @@ const exe = path.join(
       errors.push('Unexpected external request');
       return r.abort();
     });
+    await p.clock.install();
     await p.evaluate((f) => {
-      const now = Date.parse('2026-12-20T19:21:20-05:00') / 1000;
+      let now = Date.parse('2026-12-20T19:21:20-05:00') / 1000;
       const link = { enabled: true, listening: true, last: now - 1 };
       const browsers = ['Brave Browser', 'Google Chrome', 'Chromium', 'Microsoft Edge', 'Vivaldi'];
       window.observed = [];
@@ -94,6 +95,10 @@ const exe = path.join(
           ][i] || 'source-' + i + '.example',
         ),
       );
+      window.changeSite = (i, patch) => {
+        now += 3;
+        Object.assign(sources[i], patch, { last: now });
+      };
       const destinations = Array.from({ length: 64 }, (_, i) =>
         data(
           i,
@@ -103,19 +108,23 @@ const exe = path.join(
         ),
       );
       const count = (traffic) => ({ connections: 30, traffic, rx: traffic - 100, tx: 100 });
+      const pageStart = (items, offset) =>
+        offset < items.length ? offset : Math.floor(Math.max(0, items.length - 1) / 60) * 60;
       const report = (q) => {
         window.observed.push(q);
         const groups = q.group === 'source' ? sources : destinations;
-        const all = q.browser ? groups.slice(q.browser === 'Google Chrome' ? 1 : 2) : groups;
+        const scoped = q.browser ? groups.slice(q.browser === 'Google Chrome' ? 1 : 2) : groups;
+        const all = scoped.filter((r) => !r.expired);
         const rows = all
           .filter((r) => r.name.includes(q.search || ''))
           .sort(
             (a, b) =>
               (q.desc ? -1 : 1) * (q.sort === 'name' ? a.name.localeCompare(b.name) : a[q.sort] - b[q.sort]),
           );
-        const page = rows.slice(q.offset, q.offset + 60);
-        const selected = page.find((r) => r.key === q.select) || page[0] || null;
-        const detailOffset = q.detailOffset || 0;
+        let offset = pageStart(rows, q.offset);
+        const rank = q.select ? rows.findIndex((r) => r.key === q.select) : offset;
+        if (rank >= 0 && (rank < offset || rank >= offset + 60)) offset = Math.floor(rank / 60) * 60;
+        const selected = rows[rank] || null;
         const peers = selected
           ? (q.group === 'source' ? destinations : sources).slice(0, selected.peers).map((r, i) => {
               const traffic = Math.floor(selected.traffic * (0.46 / (i + 1) ** 2));
@@ -123,6 +132,7 @@ const exe = path.join(
               return { ...r, traffic, tx, rx: traffic - tx, matches: 1 };
             })
           : [];
+        const detailOffset = q.select ? pageStart(peers, q.detailOffset || 0) : 0;
         const total = all.reduce((v, row) => v + row.traffic, 0);
         return {
           browsers,
@@ -135,9 +145,9 @@ const exe = path.join(
           asOf: now,
           total: all.length,
           filtered: rows.length,
-          offset: q.offset,
-          hasMore: rows.length > q.offset + 60,
-          rows: page,
+          offset,
+          hasMore: rows.length > offset + 60,
+          rows: rows.slice(offset, offset + 60),
           selected,
           details: peers.slice(detailOffset, detailOffset + 60),
           detailOffset,
@@ -266,6 +276,11 @@ const exe = path.join(
         messageHandlers: {
           bridge: {
             postMessage(q) {
+              if (q.action === 'siteTrafficTick') {
+                clearTimeout(window.tickTimer);
+                window.tickTimer = setTimeout(() => window.__siteTrafficTick(q.id), q.delay);
+                return;
+              }
               if (q.action === 'eventDetail') window.incident = q;
               const data =
                 q.action === 'tabTraffic'
@@ -279,8 +294,17 @@ const exe = path.join(
                         : q.action === 'rules'
                           ? f.rules
                           : f.snapshot;
+              const reply = () => window.receive({ id: q.id, ok: true, data: structuredClone(data) });
+              if (q.action === 'siteTraffic' && window.failSite) {
+                window.receive({ id: q.id, ok: false, error: 'Temporary read failure' });
+                return;
+              }
+              if (q.action === 'siteTraffic' && window.holdSite) {
+                window.releaseSite = reply;
+                return;
+              }
               setTimeout(
-                () => window.receive({ id: q.id, ok: true, data: structuredClone(data) }),
+                reply,
                 q.search === 'stale' || q.browser === 'Microsoft Edge' || (q.tab && window.slowTab) ? 250 : 6,
               );
             },
@@ -296,6 +320,11 @@ const exe = path.join(
         .first()
         .click();
     const latest = () => p.evaluate(() => window.observed.at(-1));
+    const noPoll = async () => {
+      const before = await p.evaluate(() => window.observed.length);
+      await p.clock.runFor(6500);
+      assert.equal(await p.evaluate(() => window.observed.length), before);
+    };
     const ready = async () => {
       await p.waitForSelector('#trBody:not([aria-busy]) #stDetail');
       assert.deepEqual(
@@ -389,6 +418,7 @@ const exe = path.join(
     await ready();
     assert.equal((await latest()).span, 420);
     await p.fill('#stStart', '2026-02-29 19:10:31');
+    await noPoll();
     const n = await p.evaluate(() => window.observed.length);
     await click('SiteApply');
     assert.equal(await p.evaluate(() => window.observed.length), n);
@@ -400,6 +430,8 @@ const exe = path.join(
     assert.equal(q.start, Date.parse('2026-12-20T19:10:31-05:00') / 1000);
     assert.equal(q.end - q.start, 441);
     assert.equal(q.span, undefined);
+    assert(await p.isHidden('#stLive'));
+    await noPoll();
     // Browser changes keep the date interval, retiring previous row and peer selections.
     await click('SitePage', 'next');
     await ready();
@@ -460,6 +492,7 @@ const exe = path.join(
     await p.evaluate(() => openTransport('traffic'));
     await ready();
     await click('Tab', 'tabs');
+    await noPoll();
     const measuredReady = async () => {
       await p.waitForSelector('#tmDetail:not([aria-busy]) .tmDest');
       assert.deepEqual(
@@ -533,9 +566,94 @@ const exe = path.join(
     await click('Tab', 'sources');
     await p.waitForSelector('.trSources');
     assert.equal(await p.locator('#tmDetail').count(), 0);
+
+    // New traffic moves the inspected site from page two to the top of page one.
+    await p.evaluate(() => openTransport('traffic', null, 'Google Chrome'));
+    await ready();
+    assert.equal((await latest()).span, 420);
+    assert.equal(await p.getAttribute('#stLive', 'aria-label'), 'Pause live updates');
+    await click('SitePage', 'next');
+    await ready();
+    await p.locator('.stRow', { hasText: 'source-63.example' }).click();
+    await ready();
+    const key = 'site:source-63.example';
+    assert.equal((await latest()).select, key);
+    const end = await p.inputValue('#stEnd');
+    await p.evaluate(() => {
+      document.getElementById('stDetail').scrollTop = 120;
+      window.changeSite(63, { rx: 4194304, connections: 42 });
+    });
+    await p.clock.runFor(3300);
+    await ready();
+    const live = await latest();
+    assert.equal(live.browser, 'Google Chrome');
+    assert.equal(live.select, key);
+    assert.equal(live.span, 420);
+    assert.notEqual(await p.inputValue('#stEnd'), end);
+    assert.match(await p.innerText('#stRow-0:focus[aria-pressed=true]'), /source-63\.example/);
+    assert.match(await p.innerText('#stDetail'), /source-63\.example.*4\.00 MiB.*42 attributed/s);
+    assert.equal(await p.locator('#stDetail').evaluate((n) => n.scrollTop), 120);
+
+    // A gap in activity leaves the same site pinned without showing stale numbers.
+    await p.focus('#stSearch');
+    await p.evaluate(() => window.changeSite(63, { expired: true }));
+    await p.clock.runFor(3300);
+    assert.equal((await latest()).offset, 0);
+    assert.equal(await p.locator('.stRow[aria-pressed=true], #stDetail .stPair').count(), 0);
+    assert.match(await p.innerText('#stDetail'), /source-63\.example/);
+    assert.equal(await p.locator('#stSearch:focus').count(), 1);
+    await p.selectOption('#stSpan', '900');
+    await ready();
+    assert.equal((await latest()).select, key);
+    assert.match(await p.innerText('#stDetail'), /source-63\.example/);
+
+    // A slow read cannot start a second poll or replace a paused inspection.
+    await p.evaluate(() => {
+      window.holdSite = true;
+      window.changeSite(63, { expired: false, connections: 43 });
+    });
+    await p.clock.runFor(3300);
+    await noPoll();
+    await p.click('#stLive');
+    assert.equal(await p.getAttribute('#stLive', 'aria-label'), 'Resume live updates');
+    await p.evaluate(() => {
+      window.holdSite = false;
+      window.releaseSite();
+    });
+    await noPoll();
+    assert.equal(await p.locator('#stDetail .stPair').count(), 0);
+    await p.click('#stLive');
+    await ready();
+    assert.equal((await latest()).select, key);
+    assert.match(await p.innerText('#stDetail'), /source-63\.example.*43 attributed/s);
+
+    // A failed tick keeps the last good reading, then catches up on its own.
+    await p.evaluate(() => {
+      window.failSite = true;
+      window.changeSite(63, { connections: 44 });
+    });
+    await p.clock.runFor(3300);
+    assert.match(await p.textContent('#trState'), /Retrying/);
+    assert.match(await p.innerText('#stDetail'), /43 attributed/);
+    await p.evaluate(() => (window.failSite = false));
+    await p.clock.runFor(10300);
+    assert.match(await p.textContent('#trState'), /Live/);
+    assert.match(await p.innerText('#stDetail'), /source-63\.example.*44 attributed/s);
+
+    // A browser covering the Mac window can hide the document from WebKit.
+    await p.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.changeSite(63, { connections: 45 });
+    });
+    await p.clock.runFor(3300);
+    assert.match(await p.innerText('#stDetail'), /source-63\.example.*45 attributed/s);
+    await p.evaluate(() => delete document.hidden);
+    await p.keyboard.press('Escape');
+    await noPoll();
     assert.deepEqual(errors, []);
     console.log(
-      'Site traffic passed. Verified browser selection, alert identity, tab and profile isolation, sorting, filters, keyboard, pivots, pagination, exact local dates, stale results and narrow layouts.',
+      'Site traffic passed. Verified live updates, pinned selection, pause and resume, browser selection, alert identity, tab and profile isolation, sorting, filters, keyboard, pivots, pagination, exact local dates, stale results and narrow layouts.',
     );
   } finally {
     await browser.close();

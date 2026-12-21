@@ -141,6 +141,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private let statusPreference = "MacScope.ShowRates"
     private var statusItem: NSStatusItem?
     private var statusTimer: Timer?
+    private var trafficTimer: Timer?
+    private var deferredTrafficTick: NSNumber?
     private var pauseMenu: NSMenuItem?
     private var statusPause: NSMenuItem?
     private var live = true
@@ -333,6 +335,38 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
     }
 
+    // A covered WKWebView can be hidden to WebKit even as the user browses
+    // in the window above it. Deliver one wake-up, without a repeating timer
+    // or another engine request. Hold a minimized window's tick until restore.
+    private func scheduleTrafficTick(_ id: NSNumber, delay: Int) {
+        trafficTimer?.invalidate()
+        deferredTrafficTick = nil
+        let seconds = Double(min(60000, max(500, delay))) / 1000
+        let timer = Timer(timeInterval: seconds, target: self, selector: #selector(trafficDue(_:)),
+                          userInfo: id, repeats: false)
+        timer.tolerance = 0.15
+        trafficTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    @objc private func trafficDue(_ timer: Timer) {
+        guard timer === trafficTimer else { return }
+        trafficTimer = nil
+        deferredTrafficTick = timer.userInfo as? NSNumber
+        deliverTrafficTick()
+    }
+
+    private func deliverTrafficTick() {
+        guard let id = deferredTrafficTick, !closing, !failed, !window.isMiniaturized else { return }
+        deferredTrafficTick = nil
+        web.callAsyncJavaScript("window.__siteTrafficTick?.(id); return true;", arguments: ["id": id],
+                                in: nil, in: .page, completionHandler: nil)
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        deliverTrafficTick()
+    }
+
     private static func fresh(_ stamp: Date) -> Bool {
         (-1.0...12.0).contains(Date().timeIntervalSince(stamp))
     }
@@ -458,6 +492,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
               let action = packet["action"] as? String else { return }
         guard !packet.keys.contains(where: { $0.lowercased().contains("path") }) else {
             sendToPage(["id": id, "ok": false, "error": "Select files through a native file dialog."])
+            return
+        }
+        if action == "siteTrafficTick", let delay = packet["delay"] as? Int {
+            scheduleTrafficTick(id, delay: delay)
             return
         }
         if action == "layout" {
@@ -693,6 +731,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     func applicationWillTerminate(_ notification: Notification) {
         closing = true
         appearanceObservation = nil
+        trafficTimer?.invalidate()
         setRatesVisible(false)
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "bridge")
         stopEngine()

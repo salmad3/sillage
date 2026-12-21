@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
 
-[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.10.0 and Site Inspector 1.5.0.
+[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.11.0 and Site Inspector 1.5.0.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -165,10 +165,12 @@ The usual retention setting applies, with a separate limit of 100,000 completed 
 
 Press **⌘7 → Browser activity → Site traffic**. This view combines matches from Site Inspector with the Mac’s public socket samples. Use the browser menu to focus on one app or see them together. If Chrome and Brave contact the same server at once, Sillage checks each browser’s sockets separately before adding their estimates.
 
-1. Pick **Sources** to rank reported initiators or **Destinations** to rank the hosts they contacted. Click **Traffic**, **Connections**, **Sent**, **Received**, **Matches** or **Peers** to sort. Click the same heading again to reverse the order.
-2. Select a row to see the other end of its requests. Select a name in the right pane to switch perspectives. Use **Back** to return. Search filters the current list while keeping the overall traffic totals and ambiguity checks intact.
-3. Choose a recent period or set both dates in local time to the second, then click **Apply**. Both endpoints are included. Use **Refresh** to advance a rolling period. The displayed interval stays fixed while you sort and explore it. Only retained evidence is available.
-4. Use **Find connection checks** to look for browser-reported errors or protocol changes involving the name across retained history. Check the timestamps, since that search can include events outside the ranking interval.
+Site traffic opens on the last seven minutes. The time under **Browser activity** advances about every three seconds, even when your browser covers the window. Minimizing Sillage holds the view until you restore it. Longer periods can take more time to update. As older samples leave the window, totals can fall.
+
+1. Choose **Sources** to see who initiated requests or **Destinations** to see which hosts answered. Click a column heading to sort. Click again to reverse the order.
+2. Select a site to follow it, even if it moves to another page. If the site goes quiet and its last match drops out of the window, its name stays in the inspector. The figures return with the next match. You can also widen the period to see earlier activity.
+3. Select a name in the right pane to follow the other end of a request. Use **Back** to return. Search filters the list without changing the totals above it. **Find checks in retained history** looks for errors and protocol changes across the entire history.
+4. Use **Pause live updates** beside Refresh to hold the view while monitoring continues. **Resume live updates** catches up. For a fixed interval, choose **Custom**, enter both local times to the second and click **Apply**. Both endpoints are included. Choose a rolling period to follow traffic again.
 
 ### How to read the numbers
 
@@ -184,7 +186,7 @@ These measurements can miss short-lived traffic or combine activity from several
 
 ## Review connection checks
 
-Open **Review → Browser activity** or **Settings → Browser activity** while monitoring runs. Use Refresh to update the snapshot. Only Site Inspector contributes observations to this view.
+Open **Review → Browser activity** or **Settings → Browser activity** while monitoring runs. Use **Refresh** to update **Connection checks** and **Request sources**. Both use observations from Site Inspector.
 
 **Request sources** shows up to the latest 100 matching response observations in the chosen range. Filter by site, extension ID, navigation or unknown origin. Select one to see its initiator, destination, public IP, port and time. Several records can describe one page. Saved records do not identify a tab. Browsers restrict visibility of other extensions. The main Review queue can also include native apps without a browser source.
 
