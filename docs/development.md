@@ -81,6 +81,8 @@ Tests select [replay](../scope/platforms/replay.py) explicitly. Synthetic observ
 
 The [packager](../scripts/bundle.py) lists shared files once and adds only the files for the requested target. The desktop app includes the standard [Site Inspector files](../scope/components.py). The standalone monitor contains the live TCP modules and viewer. The development archive includes the shared engine and replay. The Mac build produces Precision separately. The Windows workbench ZIP keeps Precision beside the standard extension. Only the selected build runs in a browser profile.
 
+For a public release, follow [Signing the desktop builds](signing.md). The signing workflow runs the desktop tests before it requests approval for either platform.
+
 ## Build and test
 
 Use one Conventional Commit subject per commit and leave the body empty. Put any rationale and test results in the pull request.
