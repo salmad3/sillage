@@ -4,8 +4,9 @@
 
 | Target | What you can run | Requirements |
 | --- | --- | --- |
-| [Desktop app](#desktop-build) | Live monitoring, local history and optional [browser](guide.md#set-up-site-inspector) and [packet tools](#packet-lab) | macOS 13 or later with Xcode Command Line Tools |
-| [Windows development archive](#windows) | Offline analysis and TCP ownership checks | Windows x64 or ARM64 with native Python 3.12 or later |
+| [Desktop workbench](#desktop-build) | Live monitoring, local history and optional [browser](guide.md#set-up-site-inspector) and [packet tools](#packet-lab) | macOS 13 or later with Xcode Command Line Tools |
+| [TCP monitor](#windows) | Live app and process rates, connection ownership and JSON output | Windows x64 or ARM64 with Python 3.12 or later. The window also uses Tcl/Tk |
+| [Development archive](../packages/windows/development.md) | Offline analysis and TCP ownership checks | Windows x64 or ARM64 with Python 3.12 or later |
 
 ### Desktop build
 
@@ -22,18 +23,32 @@ The engine uses the Python standard library. The app looks for `/opt/homebrew/bi
 
 ### Windows
 
-The [Windows adapter](../scope/platforms/windows/tcp.py) reads the IPv4 and IPv6 TCP tables through [IP Helper](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable). Each row identifies the process that owns a socket at the time of the query. The tables supply no byte counts, so the adapter cannot measure a transfer. There is no Windows desktop app or native messaging host yet.
-
-From the repository root in PowerShell, run the shared tests and build the [development archive](../packages/windows/README.md).
+Run the [TCP monitor](../packages/windows/README.md) from the repository root in PowerShell. The first command opens the viewer. The second prints ten samples to the terminal.
 
 ```powershell
-python -X utf8 -IB scripts/qa.py portable
-python -X utf8 -IB scripts/bundle.py windows-dev release
-Expand-Archive release/sillage-windows-dev.zip release/windows-check
-python -X utf8 -IB release/windows-check/tests/test_windows_tcp.py
+python -X utf8 -IB scope/windows_live.py
+python -X utf8 -IB scope/windows_live.py --json --samples 10
 ```
 
-The [Windows jobs](../.github/workflows/ci.yml) extract the archive outside the checkout on x64 and ARM64. The checks open a temporary database, load the routing index and verify ownership of a listener and both ends of a loopback connection for each address family. CI also rebuilds the dashboard, tests the extension workers and renders Site traffic, Measured and both popups with synthetic data.
+The monitor uses [Windows IP Helper](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable) to identify TCP sockets and their owners. [Enabling TCP data counters](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-setpertcpconnectionestats) can require administrator rights. An inaccessible counter leaves a gap. The monitor never requests elevation or resets another reader’s counters.
+
+The [sampler](../scope/platforms/windows/monitor.py) checks each endpoint pair before and after reading the counters. Both snapshots must agree on the owner PID, process creation time and socket creation time. If two sockets have the same endpoint pair, neither gets the bytes. Each process total sums the measured connections before the viewer rounds the rate.
+
+The [process lookup](../scope/platforms/windows/process.py) uses the executable path to group processes. It returns a basename and a keyed identifier that changes each time the program starts. Two programs called `client.exe` in different directories remain separate. The full path stays out of the samples and JSON output.
+
+[DataBytesIn and DataBytesOut](https://learn.microsoft.com/en-us/windows/win32/api/tcpestats/ns-tcpestats-tcp_estats_data_rod_v0) count TCP data, including retransmissions. Polling can miss short connections. The monitor excludes UDP and QUIC. It keeps no history and has no browser integration.
+
+To build the live package and run the tests, use
+
+```powershell
+python -X utf8 -IB scripts/bundle.py windows release
+python -X utf8 -IB scripts/qa.py portable
+python -X utf8 -IB tests/test_windows_live.py
+```
+
+The [integration test](../tests/test_windows_live.py) requires Node.js, Tcl/Tk and permission to enable TCP counters. It holds three connections to one loopback port, two from a Python process and one from Node. The listener runs in a second Python process. The test compares exact upload and download counts for each connection, process and executable over two transfers and an idle interval. The test also renders those counts in a hidden window and switches between applications and individual processes. The [Windows jobs](../.github/workflows/ci.yml) repeat the test over IPv4 and IPv6 against the extracted package on x64 and ARM64.
+
+For offline engine work, build the [development archive](../packages/windows/development.md) with `python -X utf8 -IB scripts/bundle.py windows-dev release`. Both packages use the same architecture-independent Python sources for socket ownership.
 
 ## Runtime and packaging
 
@@ -41,7 +56,7 @@ The [engine](../scope/engine.py) owns the history schema, retention rules and tr
 
 Tests select [replay](../scope/platforms/replay.py) explicitly. Synthetic observations go through the same analysis, with a separate `replay.sqlite` and no browser listener. On an unsupported system the live entry point stops before opening a database.
 
-The [packager](../scripts/bundle.py) lists shared files once and adds only the files for the requested target. The desktop app includes the standard [Site Inspector files](../scope/components.py). The development ZIP includes replay and the Windows adapter. Both leave out Precision, which requires an explicit build.
+The [packager](../scripts/bundle.py) lists shared files once and adds only the files for the requested target. The desktop app includes the standard [Site Inspector files](../scope/components.py). The standalone monitor contains the live TCP modules and viewer. The development archive includes the shared engine and replay. Precision requires a separate build.
 
 ## Build and test
 
@@ -67,8 +82,9 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | Target | What it checks |
 | --- | --- |
 | `make test` | SHA-256 sums for both packet samples and the routing index, synthetic Python tests and the extension worker |
+| `make windows` | Builds `release/sillage-windows.zip` with the live TCP monitor |
 | `make windows-dev` | Builds `release/sillage-windows-dev.zip` from the same inputs as the PowerShell command |
-| `make test-portable` | Exercises the shared engine with synthetic observations and checks the Windows TCP table decoder |
+| `make test-portable` | Exercises the shared engine, process attribution, TCP counters and viewer. Windows also runs native checks |
 | `make check-pack` | Rebuilds the dashboard in a temporary directory and compares it byte for byte with the bundled page |
 | `make test-companion` | Renders the standard and Precision popups and the options page with synthetic responses in both themes |
 | `make test-traffic` | Exercises the bundled Site traffic and Measured views with a fresh offline fixture. Requires Chromium and the QA dependencies |

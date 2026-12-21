@@ -73,11 +73,11 @@ Here, Precision started two minutes into the seven-minute interval. The 47.7 MiB
 
 ## Run locally
 
-For live monitoring, [check the requirements and build the desktop app](docs/development.md#platform-support). The separate development archive lets you test the engine and socket ownership without installing Sillage.
+[Choose a build](docs/development.md#platform-support) for your system. The [standalone TCP monitor](packages/windows/README.md) shows live rates by app. Select an app to see which processes and connections account for its traffic. Closing the monitor ends the session without saving a history file.
 
-Opening Sillage starts a session. The app samples every three seconds and keeps up to seven days of metadata on your device. You can pause collection, [shorten retention or clear history](docs/guide.md#coverage-and-privacy).
+The full workbench samples every three seconds and keeps up to seven days of metadata on your device. You can pause collection, [shorten retention or clear history](docs/guide.md#coverage-and-privacy).
 
-Two features need separate setup.
+Two workbench features need separate setup.
 
 - [Site Inspector](docs/guide.md#set-up-site-inspector) runs in Chrome, Brave, Edge, Chromium and Vivaldi. Load it in each browser you use and choose which sites it can observe.
 - [Packet Lab](docs/guide.md#analyze-a-capture) uses Wireshark and Zeek to open saved captures. The live monitor records no packet contents.
