@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
 
-[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.9.0 and Site Inspector 1.5.0.
+[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.10.0 and Site Inspector 1.5.0.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -140,6 +140,26 @@ Open **Sillage · Site Inspector** in the browser’s Extensions menu. The popup
     <img width="390" src="../figures/seen-light.png" alt="Site Inspector shows a response between samples with no matched connection or byte estimate.">
   </picture>
 </p>
+
+## Measure one tab
+
+Two tabs can load the same site over one HTTP/2 connection. The Mac sees a single socket. **Site Inspector Precision** asks Chromium for each completed response in the tabs you choose. This works even when both tabs use the same server at the same time.
+
+Precision is a separate build for Chromium 125 or later with [debugger support](https://developer.chrome.com/docs/extensions/reference/api/debugger). Chrome requires the [debugger permission at installation](https://developer.chrome.com/docs/extensions/reference/api/permissions). That permission gives an extension broad access to a tab, including sensitive request details. The standard build leaves it out.
+
+1. Build with `make build precision`. Open Sillage 2.10 or later and choose **Settings → Request sources → Set up**. Resume monitoring. If you already use the standard extension, you can try Precision in a separate regular profile.
+2. Open that profile’s Extensions page. With **Developer mode** on, choose **Load unpacked** and select `release/Sillage Precision`. Keep the folder in place. Both builds use the same extension ID, so each profile can load only one. To switch builds within a profile, remove the existing extension first.
+3. On a public site, open the popup and choose **This tab → Start measuring**. Use the page or reload it to measure a fresh load. Closing the popup leaves the measurement running. The **REC** badge marks the tab. Repeat in a second tab to compare them.
+4. Open **Browser activity → Tabs** in Sillage. Match the profile and tab labels to the ones in the popup. Choose a period, filter by browser or profile and select a row to see destinations, response counts and received bytes by protocol. Refresh after a sample to pick up new responses.
+5. Choose **This tab → Stop measuring** or cancel the browser’s debugger session. Each measurement lasts up to five minutes. Changing hostnames, moving the tab to another window, closing it or pausing Sillage ends the session. Up to eight tabs can run at once in each profile.
+
+**What the reading means.** The popup counts encoded bytes Chromium reports for completed public responses in the main tab target. It skips cache hits, service worker responses, failed loads and earlier hops in a redirect. Separate frame targets, workers, streaming connections and requests already underway at Start can be missing. A session without a qualifying response has no saved row. The dashboard shows responses delivered to Sillage, so a gap in delivery can leave its count lower.
+
+**What stays shared.** Uploads, TLS handshakes, retransmissions and connection overhead have no per-tab allocation. The **Site traffic** estimate still covers the browser. Adding it to the **Tabs** reading would count some traffic twice. The two views can also cover different intervals.
+
+**What stays on this Mac.** The extension keeps a random profile label in local extension storage and makes a fresh tab label on every Start. Removing the extension resets that profile label. Sillage stores random identifiers for the profile, session and response along with the browser, time, site and destination hostnames, protocol and byte count. The labels can link sessions in a profile without recording its name, email address or browser tab number. The debugger can deliver URLs and headers while attached. Precision discards these details and never requests response bodies. Private windows are excluded.
+
+The usual retention setting applies, with a separate limit of 100,000 completed responses across profiles. Turning off Request sources or clearing history also erases these records. The profile label remains in the extension until removal.
 
 ## Rank sites and destinations
 

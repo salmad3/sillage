@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import insights
 import triage
 import browserlink
+import tabtraffic
 import transport
 import traffic
 import casefile
@@ -315,6 +316,7 @@ class Engine:
                         self.coverage_cache = ()
             insights.prune(self, cutoff)
             self.browser.prune(self.db, cutoff)
+            tabtraffic.prune(self.db, cutoff)
             transport.cleanup(self,cutoff)
         self.last_prune = t
 
@@ -632,6 +634,14 @@ class Engine:
             self.write_flows(write)
             insights.record(self, t, s["flows"], sessions, socket_rates, physical_rates)
             if self.browser.enabled:
+                # A completed request can be measured even if the Mac missed
+                # its socket. Never feed these counts into socket estimates.
+                if self.browser.requests:
+                    try:
+                        tabtraffic.observe(self, t, self.browser.drain_requests(t))
+                    except (ValueError, sqlite3.Error):
+                        self.browser.request_gap = t
+                        self.browser.error = "A tab measurement was skipped."
                 try:
                     self.browser.record(self.db, t, s["flows"], socket_rates, s["elapsed"])
                     if self.browser.signals:
@@ -929,6 +939,8 @@ class Engine:
                 self.clean(t)
             if action == "siteTraffic":
                 return traffic.report(self, t, q)
+            if action == "tabTraffic":
+                return tabtraffic.report(self, t, q)
             if action == "transportOptions":
                 return transport.configure(self,q)
             if action == "transportReport":
@@ -1003,6 +1015,7 @@ class Engine:
                         "detail_ticks",
                         "interface_gaps",
                         "browser_events",
+                        "tab_requests",
                     ):
                         self.db.execute("DELETE FROM " + table)
                     transport.erase(self)

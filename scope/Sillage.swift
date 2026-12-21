@@ -571,7 +571,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             let alert = NSAlert()
             alert.messageText = enabling ? "Set up Site Inspector?" : "Turn off request sources and erase saved matches?"
             alert.informativeText = enabling
-                ? "Sillage will register a local helper for supported browsers on this account. Choose where to load the extension and grant site access in each browser. While monitoring, Sillage saves matched request metadata and selected connection warnings for up to your history limit. These can include sensitive hostnames, initiators or extension IDs, IPs, ports, times and HTTPS errors. The companion excludes private windows. Ordinary socket monitoring still covers each browser as a whole. No paths, query strings, page content or cookies are saved."
+                ? "Sillage will register a local helper for supported browsers on this account. Choose where to load the extension and grant site access in each browser. While monitoring, Sillage saves matched request metadata and selected connection warnings for up to your history limit. These can include sensitive hostnames, initiators or extension IDs, IPs, ports, times and HTTPS errors. The optional Precision build can also save per-tab response sizes with anonymous profile and session labels. The companion excludes private windows. Ordinary socket monitoring still covers each browser as a whole. No paths, query strings, page content or cookies are saved."
                 : "This removes the local registrations and saved browser matches, connection checks and their alerts. Other alert history stays intact. Remove Site Inspector separately from each browser’s Extensions page."
             alert.addButton(withTitle: enabling ? "Prepare companion" : "Turn off and erase")
             alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
@@ -588,7 +588,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return
         }
         let allowed = ["demoTrace", "snapshot", "history", "clear", "retention", "pause", "resume", "review",
-                       "investigate", "rules", "preferences", "identity", "triage", "ackGroup", "eventDetail", "transportReport", "transportOptions", "siteTraffic"]
+                       "investigate", "rules", "preferences", "identity", "triage", "ackGroup", "eventDetail", "transportReport", "transportOptions", "siteTraffic", "tabTraffic"]
         guard allowed.contains(action) else {
             sendToPage(["id": id, "ok": false, "error": "Unsupported dashboard request."])
             return

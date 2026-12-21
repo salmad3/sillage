@@ -91,16 +91,33 @@ def valid(row):
     return kind in ("unknown", "navigation") and source == ""
 
 
-def packets(items, app):
+MEASURE_FIELDS = {"t", "profile", "tab", "request", "site", "host", "rx", "protocol"}
+
+
+def measurement(row):
+    return (
+        type(row) is dict and set(row) == MEASURE_FIELDS
+        and type(row["t"]) is int and time.time() - 10 <= row["t"] <= time.time() + 2
+        and all(type(row[k]) is str and re.fullmatch("[0-9a-f]{24}", row[k])
+                for k in ("profile", "tab", "request"))
+        and type(row["rx"]) is int and 0 < row["rx"] <= 2 ** 40
+        and row["protocol"] in ("h2", "h3", "http/1.1", "other")
+        and query_host(row["site"]) and query_host(row["host"])
+    )
+
+
+def packets(items, app, *, measuring=False):
     # Validate and re-encode. Never pass the raw JSON to Sillage.
     if not isinstance(items, list) or not 1 <= len(items) <= 64:
+        raise ValueError
+    if measuring and not all(map(measurement, items)):
         raise ValueError
     out = []
     prefix = b'{"app":' + json.dumps(app).encode("ascii") + b',"rows":['
     overhead = len(prefix) + 2
     size = overhead
     for row in items:
-        if not valid(row):
+        if not measuring and not valid(row):
             continue
         item = json.dumps(row, separators=(",", ":")).encode("ascii")
         if out and size + 1 + len(item) > MAX_DATAGRAM:
@@ -241,6 +258,25 @@ def respond_site(data, path, folder, endpoint, app):
         view = view[n:]
 
 
+def measure(relay, path, folder, endpoint, app):
+    # This port belongs to one explicit measurement relay. Empty batches
+    # check the receiver even on a quiet tab. A pause invalidates the link.
+    accepted = 0
+    while same_receiver(path, folder, endpoint):
+        reply = json.dumps({"measured": accepted}).encode("ascii")
+        os.write(1, SIZE.pack(len(reply)) + reply)
+        length, = SIZE.unpack(read_exact(SIZE.size, 7))
+        if not 0 < length <= MAX_MESSAGE:
+            return
+        rows = json.loads(read_exact(length, 3).decode("ascii"), object_pairs_hook=unique_object)
+        if type(rows) is not list or len(rows) > 64:
+            return
+        if rows:
+            for packet in packets(rows, app, measuring=True):
+                relay.send(packet)
+        accepted = len(rows)
+
+
 def run():
     if sys.argv[1:2] != [ORIGIN]:
         return
@@ -268,6 +304,13 @@ def run():
                 return
             contents = read_exact(length, 3)
             if contents.lstrip().startswith(b"{"):
+                if first and len(contents) <= 128:
+                    try:
+                        command = json.loads(contents.decode("ascii"), object_pairs_hook=unique_object)
+                    except (ValueError, RecursionError):
+                        command = None
+                    if command == {"action": "measure"}:
+                        return measure(relay, path, folder, endpoint, app)
                 respond_site(contents if first else None, path, folder, endpoint, app)
                 return
             first = False

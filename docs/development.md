@@ -21,11 +21,13 @@ make figures
 | --- | --- |
 | `make test` | SHA-256 sums for both packet samples and the routing index, synthetic Python tests and the extension worker |
 | `make check-pack` | Rebuilds the dashboard in a temporary directory and compares it byte for byte with the bundled page |
-| `make test-companion` | Renders the options page and popup with controlled responses in both themes |
+| `make test-companion` | Renders the standard and Precision popups and the options page with synthetic responses in both themes |
 | `make figures` | Checks the [displayed measurements](#screenshots) and renders both themes in `figures/` |
 | `make test-import` | Exercises the real parsers with the two bundled traces |
 | `make test-ui` | Generates a temporary data set for the dashboard and tests the workbench and companion. Requires the packet tools |
 | `make test-native` | Runs the real helper and extension in an isolated browser profile. Requires the cached Playwright Chromium 1243 build for Apple silicon and a volume that supports file cloning |
+| `make precision` | Builds an unpacked copy with debugger and local storage permissions in `release/Sillage Precision` |
+| `make test-precision` | Tests two tabs on one HTTP/2 connection and a second profile. Uses the same cached browser as `make test-native` and an ephemeral loopback server |
 
 The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS workflow](../.github/workflows/ci.yml) builds the app and checks the core tests and examples on pushes to `main` and pull requests. A manual workflow run adds the parser and dashboard tests. The native browser test runs locally.
 
@@ -54,6 +56,16 @@ The [ranking query](../scope/traffic.py) groups evidence by source or destinatio
 On macOS, [Brave](https://github.com/brave/brave-core/blob/master/app/brave_main_delegate.cc#L847-L888) shares [Chrome’s native host directory](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). Chromium and [Edge](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging) have their own locations. Setup also checks for existing data directories for Vivaldi, Arc, Dia and Chrome for Testing. Support for a derivative depends on the bundle and the browser’s native messaging policy. Use **Check link** to verify an installation.
 
 The manifest contains the public key that fixes the extension ID. Existing installations keep the same local data directory, native host name, application identifier and diagnostic schemas. The helper accepts a previous registration only if its bundle path and description match a known pair and the allowed origin is unchanged. After updating or moving the app, choose **Set up again** in Sillage and reload the unpacked companion in each browser. [Installation and permissions](guide.md#set-up-site-inspector) covers the complete procedure.
+
+## Per-tab measurements
+
+The [alternate build](../scripts/precision.py) keeps the standard extension and its manifest intact. The [popup](../scope/Precision/panel.js) obtains a short-lived confirmation for the active tab. The [relay](../scope/Precision/relay.js) checks the popup, window, hostname and selected tab again before starting. The native helper must acknowledge a dedicated port. An idle heartbeat checks that the same receiver still exists. A failed acknowledgement ends the measurements.
+
+The [meter](../scope/Precision/meter.js) keeps pending request IDs within one debugger target. It uses the final [Network.loadingFinished encodedDataLength](https://chromedevtools.github.io/devtools-protocol/tot/Network/#event-loadingFinished) once per completed response. Adding chunk lengths would duplicate bytes. Each start gets a fresh 96-bit session identifier. A separate random identifier in [local extension storage](https://developer.chrome.com/docs/extensions/reference/api/storage) survives worker restarts in that profile. Profile copies that duplicate extension storage can also duplicate this identifier.
+
+The [tab report](../scope/tabtraffic.py) groups by browser, profile and session before calculating totals. It stores one row per response, independent of the socket sampler. Lists show the largest 200 groups and the popup shows up to 64 destinations. The receiver queues up to 2,048 records and retains up to 100,000. A full queue or a history interval reaching the cap can make the saved view incomplete. See [measurement scope](guide.md#measure-one-tab).
+
+The [HTTP/2 test](../qa/precision.cjs) runs Chrome for Testing in disposable profiles. The sandbox permits only the local test server and Unix sockets. The test first verifies that the unmodified extension excludes loopback. It then maps the fixture’s loopback address to a synthetic public peer in the disposable worker. Two different streams must overlap on one server session. An independent protocol observer checks each completion against the saved tab count. The test also checks profile separation and detachment after the receiver disappears.
 
 ## Packet Lab
 

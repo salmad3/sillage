@@ -8,6 +8,7 @@ let transportState = null;
 const trTabs = {
   events: 'Connection checks',
   traffic: 'Site traffic',
+  tabs: 'Tabs',
   sources: 'Request sources',
   controls: 'Controls',
 };
@@ -107,6 +108,7 @@ function openTransport(tab = 'events', range = null, browser = '') {
     tab: Object.hasOwn(trTabs, tab) ? tab : 'events',
     initialRange: range,
     browser,
+    measurements: { span: 300, profile: '', report: null },
     report: null,
     serial: 0,
     page: 0,
@@ -170,11 +172,13 @@ function trBrowsers(c, apps, selected) {
 
 // Retire the previous rows before the next query. Neither the current page nor
 // a selected site or its back link belongs to the new browser.
-function trLoad(c, browser = c.browser) {
+function trLoad(c, browser = c.browser, profile = '') {
   if (browser !== c.browser) {
     c.browser = browser;
     c.page = 0;
     if (c.traffic) stChangeBrowser(c.traffic);
+    c.measurements.profile = profile;
+    c.measurements.report = null;
   }
   c.selected = 0;
   c.report = null;
@@ -198,6 +202,7 @@ async function trFetch(c) {
   clearTimeout(c.timer);
   trHeader(c);
   if (c.tab === 'traffic') return siteTrafficFetch(c);
+  if (c.tab === 'tabs') return tmFetch(c);
   const serial = ++c.serial;
   el('trRefresh').disabled = true;
   el('trBody').setAttribute('aria-busy', 'true');
@@ -302,11 +307,8 @@ function trFilters(c, sources) {
     .join('')}</div>`;
 }
 
-function trBrowser(c, sources) {
-  const r = c.report,
-    rows = trRows(c);
-  const link = r.link || r.browser || {};
-  const span = Object.entries({
+function trPeriods(span) {
+  return Object.entries({
     300: '5 minutes',
     900: '15 minutes',
     3600: '1 hour',
@@ -314,11 +316,17 @@ function trBrowser(c, sources) {
     604800: '7 days',
   })
     .filter(([k]) => +k <= S.retention)
-    .map(([k, label]) => `<option value="${k}" ${+k === c.span ? 'selected' : ''}>Last ${label}</option>`)
+    .map(([k, label]) => `<option value="${k}" ${+k === span ? 'selected' : ''}>Last ${label}</option>`)
     .join('');
+}
+
+function trBrowser(c, sources) {
+  const r = c.report,
+    rows = trRows(c);
+  const link = r.link || r.browser || {};
   const placeholder = sources ? 'Search host, source or IP' : 'Search host, source or error';
   const search = `<div class="trTools"><label>${icon('search')}<input id="trSearch" type="search" maxlength="253" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${placeholder}" aria-label="${placeholder}" value="${esc(sources ? c.sourceSearch : c.search)}"></label>
-   <select id="trSpan" aria-label="Time range">${span}</select></div>`;
+   <select id="trSpan" aria-label="Time range">${trPeriods(c.span)}</select></div>`;
   const activeFilter = sources ? c.sourceKind !== 'all' || c.sourceSearch : c.filter !== 'all' || c.search;
   const heading = sources
     ? ['Time', 'Reported source', 'Destination', 'Port']
@@ -583,7 +591,7 @@ async function transportAction(a, v, b) {
   }
   if (a === 'transportReload') return trFetch(c);
   if (a === 'transportTab' && Object.hasOwn(trTabs, v)) {
-    const changeTraffic = c.tab === 'traffic' || v === 'traffic';
+    const changeTraffic = ['traffic', 'tabs'].includes(c.tab) || ['traffic', 'tabs'].includes(v);
     c.tab = v;
     c.selected = 0;
     if (changeTraffic || !c.report) return trLoad(c);
@@ -591,6 +599,7 @@ async function transportAction(a, v, b) {
     return;
   }
   if (c.tab === 'traffic') return siteTrafficAction(c, a, v);
+  if (c.tab === 'tabs' && a === 'transportMeasure') return tmSelect(c, +v);
   if (!c.report || c.error) return;
   const rows = trRows(c),
     r = rows[c.selected];

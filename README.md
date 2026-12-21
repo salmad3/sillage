@@ -43,6 +43,8 @@ Open Site Inspector in your browser to see which hosts the current site contacts
 
 A browser can finish a request between two samples. Site Inspector marks the destination **Seen** and leaves the byte count blank. It also excludes traffic it can’t assign to a single destination. [How estimates work](docs/guide.md#how-to-read-the-numbers)
 
+Two tabs can share a connection. To tell their downloads apart, [measure the tabs individually](docs/guide.md#measure-one-tab) with the optional Precision build. Chromium reports how many encoded bytes each completed response received. The Mac still counts the connection once.
+
 ## Run locally
 
 Build on macOS 13 or later with the Xcode Command Line Tools. The repository includes the bundled dashboard. We test on Apple silicon.

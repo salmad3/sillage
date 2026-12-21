@@ -1,0 +1,241 @@
+"""Synthetic response accounting. No real browser, profile or collector is used."""
+
+from collections import deque
+import json
+from pathlib import Path
+import socket
+import sqlite3
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_engine import CLOCK, engine, flow, process, sample
+import browserlink
+import tabtraffic
+import transport
+
+
+CHROME = "Google Chrome"
+BRAVE = "Brave Browser"
+P1, P2 = "a" * 24, "b" * 24
+T1, T2 = "c" * 24, "d" * 24
+
+
+def response(n=1, **changes):
+    row = dict(
+        t=CLOCK, profile=P1, tab=T1, request=f"{n:024x}",
+        site="studio.example", host="assets.example", rx=100, protocol="h2",
+    )
+    return dict(row, **changes)
+
+
+def wire(rows, app=CHROME):
+    return json.dumps(dict(app=app, rows=rows), separators=(",", ":")).encode("ascii")
+
+
+class MeasurementTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="tabs-", dir="/tmp")
+        self.addCleanup(folder.cleanup)
+        self.now = CLOCK
+        for override in (
+            patch.object(Path, "home", return_value=Path(folder.name)),
+            patch.object(engine, "now", lambda: self.now),
+            patch.object(browserlink, "time", SimpleNamespace(time=lambda: self.now)),
+        ):
+            override.start()
+            self.addCleanup(override.stop)
+        self.e = engine.Engine(Path(folder.name) / "data")
+        self.addCleanup(self.e.stop)
+        self.link = self.e.browser
+        self.link.enabled = True
+
+    def report(self, **query):
+        return self.e.handle(dict(action="tabTraffic", **query))
+
+    def add(self, *rows, app=CHROME):
+        with self.e.db:
+            tabtraffic.observe(self.e, self.now, [dict(row, app=app) for row in rows])
+
+    def test_strict_wire_schema_and_opaque_tokens(self):
+        for protocol in ("h2", "h3", "http/1.1", "other"):
+            self.assertTrue(tabtraffic.valid(response(protocol=protocol, rx=1 << 40), CLOCK))
+        for bad in (
+            dict(t=CLOCK + 1), dict(t=CLOCK - 9), dict(t=False),
+            dict(rx=True), dict(rx=0), dict(rx=-1), dict(rx=1.1), dict(rx=2 ** 40 + 1),
+            dict(protocol=[]), dict(protocol="unknown"), dict(site="127.0.0.1"),
+            dict(host="8.8.8.8"), dict(host="2606:4700:4700::1111"), dict(site="local.lan"),
+            dict(host="localhost"), dict(host="app.local"), dict(host="assets.example/private"),
+            dict(host="1.0xab"), dict(site="https://studio.example"), dict(host=None),
+            dict(profile="Personal"), dict(profile="A" * 24), dict(tab=42), dict(tab=None),
+            dict(request="a" * 25), dict(request=""), dict(tabId=77), dict(url="https://s.example"),
+            dict(app=CHROME), dict(headers=[]), dict(title="Page title"), dict(tx=200),
+        ):
+            with self.subTest(bad=bad):
+                row = response(**bad)
+                self.assertFalse(tabtraffic.valid(row, CLOCK))
+                self.assertEqual(browserlink.decode_packet(wire([row]), CLOCK, 0, self.link.requests),
+                                 ([], []))
+        stale = response(t=CLOCK - 2)
+        self.assertFalse(tabtraffic.valid(stale, CLOCK, CLOCK - 1))
+        self.assertFalse(self.link.requests)
+
+    def test_unknown_origin_or_ambiguous_packet_never_becomes_a_measurement(self):
+        packet = wire([response()])
+        for raw in (
+            wire([response()], app="Unknown"), wire([response()], app=""),
+            json.dumps([response()]).encode(), packet.replace(b'"rx":100', b'"rx":0,"rx":100'),
+            packet.replace(b'"app":', b'"app":"Chromium","app":'), packet + b" " * 2048,
+        ):
+            browserlink.decode_packet(raw, CLOCK, 0, self.link.requests)
+        self.assertFalse(self.link.requests)
+        tabtraffic.observe(self.e, CLOCK, [response(), dict(response(), app="Something")])
+        self.assertEqual(self.report()["summary"]["rx"], 0)
+
+    def test_private_receiver_works_without_socket_samples(self):
+        self.e.handle(dict(action="braveLink", enabled=True))
+        self.now += 2
+        row = response(t=self.now)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+            sender.sendto(wire([row, row]), str(self.link.path))
+        deadline = time.monotonic() + 2
+        while self.link.last < self.now and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertEqual(self.link.last, self.now)
+        self.e.ingest(dict(sample(self.now, flows=[]), elapsed=0, sources={"network": False}))
+        self.assertEqual(self.report()["summary"], dict(rx=100, requests=1, tabs=1, profiles=1))
+        self.assertFalse(self.link.requests)
+        self.assertFalse(self.e.val("SELECT count(*) FROM browser_events"))
+        self.assertFalse(self.e.val("SELECT count(*) FROM transport_events"))
+        self.assertFalse(self.e.handle({"action": "siteTraffic"})["summary"]["public"]["rx"])
+
+    def test_receiver_overflow_marks_only_recent_measurements_as_incomplete(self):
+        self.link.requests = deque(maxlen=1)
+        self.e.handle(dict(action="braveLink", enabled=True))
+        self.now += 2
+        data = wire([response(t=self.now), response(2, t=self.now)])
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+            sender.sendto(data, str(self.link.path))
+        deadline = time.monotonic() + 2
+        while self.link.last < self.now and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.e.ingest(sample(self.now, flows=[]))
+        report = self.report()
+        self.assertEqual(report["summary"]["requests"], 1)
+        self.assertTrue(report["limited"])
+        self.assertFalse(report["truncated"])
+        self.now += 301
+        self.assertFalse(self.report()["limited"])
+
+    def test_shared_socket_and_same_second_identical_requests_stay_separate(self):
+        self.e.handle(dict(action="braveLink", enabled=True))
+        self.e.ingest(sample(self.now, processes=[process(CHROME)], flows=[flow(CHROME)]))
+        self.now += 3
+        first = response(t=self.now)
+        ordinary = dict(t=self.now, ip="8.8.8.8", port=443, host=first["host"],
+                        source=first["site"], kind="site")
+        rows, signals = browserlink.decode_packet(
+            wire([first, first, dict(first, request="f" * 24),
+                  dict(first, tab=T2, rx=600), ordinary]),
+            self.now, CLOCK, self.link.requests,
+        )
+        self.assertFalse(signals)
+        self.link.pending.extend(rows)
+        self.e.ingest(sample(self.now, processes=[process(CHROME)], flows=[flow(CHROME, delta=900)]))
+        report = self.report()
+        self.assertEqual(report["summary"], dict(rx=800, requests=3, tabs=2, profiles=1))
+        self.assertEqual([(r["tab"], r["rx"]) for r in report["rows"]], [(T2, 600), (T1, 200)])
+        self.assertNotIn(first["request"], json.dumps(report))
+        self.assertNotIn("tx", report["summary"])
+        socket_view = self.e.handle({"action": "siteTraffic"})["summary"]
+        self.assertEqual(socket_view["assigned"], dict(traffic=1200, connections=1, rx=300, tx=900))
+        self.assertEqual(socket_view["matches"], 1)
+
+    def test_profile_and_browser_collisions_do_not_change_tab_details(self):
+        self.add(response(), response(2, protocol="h3", rx=300), response(tab=T2, rx=200),
+                 response(profile=P2, host="other-profile.example", rx=1000))
+        self.add(response(host="other-browser.example", rx=2000), app=BRAVE)
+        self.assertEqual(self.report()["summary"], dict(rx=3600, requests=5, profiles=3, tabs=4))
+        self.assertEqual(self.report(browser=CHROME)["summary"]["rx"], 1600)
+        scope = self.report(browser=CHROME, profile=P1)
+        self.assertEqual(scope["summary"], dict(rx=600, requests=3, profiles=1, tabs=2))
+        self.assertFalse(scope["destinations"])
+        self.assertEqual([p["profile"] for p in scope["profiles"]], [P2, P1])
+        selected = self.report(browser=CHROME, profile=P1, tab=T1)
+        self.assertEqual(selected["summary"], dict(rx=400, requests=2, profiles=1, tabs=1))
+        self.assertEqual(selected["rows"], scope["rows"])
+        self.assertEqual(selected["profiles"], scope["profiles"])
+        self.assertEqual([(r["host"], r["protocol"], r["rx"]) for r in selected["destinations"]],
+                         [("assets.example", "h3", 300), ("assets.example", "h2", 100)])
+        self.assertNotIn("other-", json.dumps(selected))
+
+    def test_invalid_or_partial_scopes_are_rejected(self):
+        for query in (
+            dict(browser="Unrecognized"), dict(browser=None), dict(browser=[]),
+            dict(profile=P1), dict(tab=T1), dict(browser=CHROME, tab=T1),
+            dict(browser=CHROME, profile="short"), dict(browser=CHROME, profile=False),
+            dict(browser=CHROME, profile=P1, tab=[]), dict(browser=CHROME, profile=P1, tab="id"),
+            dict(span=0), dict(span=True), dict(span=604801), dict(end=True),
+            dict(end=CLOCK + 1), dict(end=CLOCK - 604801),
+        ):
+            with self.subTest(query=query), self.assertRaises(ValueError):
+                self.report(**query)
+
+    def test_pause_discards_pending_and_disable_and_clear_erase_measurements(self):
+        self.add(response())
+        self.link.requests.append(dict(response(2), app=CHROME))
+        self.e.handle(dict(action="pause"))
+        self.assertFalse(self.link.requests)
+        self.add(response(3))
+        self.assertEqual(self.report()["summary"]["requests"], 1)
+        self.e.handle(dict(action="braveLink", enabled=False))
+        self.assertFalse(self.e.val("SELECT count(*) FROM tab_requests"))
+        self.e.handle(dict(action="resume"))
+        self.add(response())
+        self.assertFalse(self.e.val("SELECT count(*) FROM tab_requests"))
+        self.link.enabled = True
+        self.add(response())
+        self.e.handle(dict(action="clear"))
+        self.assertFalse(self.e.val("SELECT count(*) FROM tab_requests"))
+
+    def test_frozen_view_and_retention_cannot_restore_expired_measurements(self):
+        self.add(response())
+        self.now += 100
+        self.add(response(2, t=self.now, site="new.example"))
+        self.assertEqual(self.report()["rows"][0]["site"], "new.example")
+        earlier = self.report(end=CLOCK)
+        self.assertEqual(earlier["summary"]["requests"], 1)
+        self.assertEqual(earlier["rows"][0]["site"], "studio.example")
+        self.now = CLOCK + 3601
+        self.e.handle(dict(action="retention", seconds=3600))
+        self.assertEqual(self.report(span=604800)["summary"]["requests"], 1)
+        self.assertEqual(self.report(end=CLOCK + 100)["start"], CLOCK + 1)
+        self.e.handle(dict(action="retention", seconds=604800))
+        self.assertEqual(self.e.val("SELECT count(*) FROM tab_requests"), 1)
+
+    def test_bounded_storage_and_full_summary_even_when_lists_are_truncated(self):
+        with patch.object(tabtraffic, "CAP", 3), patch.object(tabtraffic, "LIMIT", 1):
+            self.add(response(), response(2, rx=20), response(3, rx=30, tab=T2),
+                     response(4, rx=40, profile=P2))
+            self.assertEqual(self.e.val("SELECT count(*) FROM tab_requests"), 3)
+            report = self.report()
+            self.assertTrue(report["truncated"])
+            self.assertTrue(report["limited"])
+            self.assertEqual(report["summary"], dict(rx=90, requests=3, profiles=2, tabs=3))
+            self.assertEqual([p["rx"] for p in report["profiles"]], [50])
+            self.assertEqual([r["rx"] for r in report["rows"]], [40])
+
+    def test_existing_site_matches_never_become_tab_measurements(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript(browserlink.SCHEMA + transport.SCHEMA)
+        db.execute("INSERT INTO browser_events VALUES(?,?,?,?,?,?,?,?)",
+                   (CLOCK, CLOCK, "8.8.8.8", 443, "assets.example", "site", "studio.example", CHROME))
+        browserlink.initialize_schema(db)
+        browserlink.initialize_schema(db)
+        self.assertEqual(db.execute("SELECT count(*) FROM browser_events").fetchone()[0], 1)
+        self.assertEqual(db.execute("SELECT count(*) FROM tab_requests").fetchone()[0], 0)

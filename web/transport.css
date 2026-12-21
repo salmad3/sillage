@@ -1,4 +1,4 @@
-/* The header remains fixed when switching the four browser views. */
+/* The header remains fixed when switching browser views. */
 #transportDialog {
   --tr-face: var(--screen, #191c1b);
   --tr-readout: var(--readout, #f6f5ec);
@@ -207,6 +207,8 @@
 #trSpan,
 #stSearch,
 #stSpan,
+#tmSpan,
+#tmProfile,
 #stStart,
 #stEnd {
   border: 1px solid var(--stroke);

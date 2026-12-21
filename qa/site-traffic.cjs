@@ -17,8 +17,13 @@ if (process.argv.includes('--source')) {
     '\n' +
     load('web/traffic.js') +
     '\n' +
+    load('web/tabs.js') +
+    '\n' +
     html.slice(end);
-  html = html.replace('</style>', () => load('web/transport.css') + load('web/traffic.css') + '</style>');
+  html = html.replace(
+    '</style>',
+    () => load('web/transport.css') + load('web/traffic.css') + load('web/tabs.css') + '</style>',
+  );
 }
 const exe = path.join(
   process.env.HOME,
@@ -106,8 +111,7 @@ const exe = path.join(
           .filter((r) => r.name.includes(q.search || ''))
           .sort(
             (a, b) =>
-              (q.desc ? -1 : 1) *
-              (q.sort === 'name' ? a.name.localeCompare(b.name) : a[q.sort] - b[q.sort]),
+              (q.desc ? -1 : 1) * (q.sort === 'name' ? a.name.localeCompare(b.name) : a[q.sort] - b[q.sort]),
           );
         const page = rows.slice(q.offset, q.offset + 60);
         const selected = page.find((r) => r.key === q.select) || page[0] || null;
@@ -187,24 +191,97 @@ const exe = path.join(
           filteredTotal: rows.length,
         };
       };
+      // Deliberately reuse a tab token under two profiles and a profile
+      // token in two browsers. Only the full key identifies these totals.
+      const measured = [
+        ['Google Chrome', 'ca11ab1e', '0be1cafe', 'maps.example', 8048564, 39],
+        ['Google Chrome', 'fea57e15', '0be1cafe', 'maps.example', 3452789, 16],
+        ['Brave Browser', 'ca11ab1e', '0be1cafe', 'news.example', 765241, 23],
+        ['Google Chrome', 'ca11ab1e', 'a1337eed', 'mail.example', 98763, 6],
+        [
+          'Brave Browser',
+          'ca11ab1e',
+          'd7a6f12b',
+          'very-long-hostname-that-may-wrap-on-a-narrow-window.example',
+          3845,
+          2,
+        ],
+      ].map(([app, profile, tab, site, rx, requests]) => ({
+        app,
+        profile: profile.repeat(3),
+        tab: tab.repeat(3),
+        site,
+        rx,
+        requests,
+        first: now - 260,
+        last: now - requests,
+      }));
+      function measurements(q) {
+        window.lastTabQuery = q;
+        const scope = measured.filter((r) => !q.browser || r.app === q.browser);
+        const rows = scope.filter((r) => !q.profile || r.profile === q.profile);
+        const selected = rows.filter((r) => !q.tab || r.tab === q.tab);
+        const aggregate = (list) => ({
+          tabs: list.length,
+          rx: list.reduce((sum, r) => sum + r.rx, 0),
+          requests: list.reduce((sum, r) => sum + r.requests, 0),
+          profiles: new Set(list.map((r) => r.app + r.profile)).size,
+        });
+        const profiles = [];
+        for (const { app, profile } of scope)
+          if (!profiles.some((p) => p.app === app && p.profile === profile))
+            profiles.push({
+              app,
+              profile,
+              ...aggregate(scope.filter((r) => r.app === app && r.profile === profile)),
+            });
+        const r = selected[0];
+        const name = r?.profile.startsWith('fea57e15') ? 'charts.example' : 'tiles.example';
+        const destinations =
+          q.tab && r
+            ? [
+                { host: name, protocol: 'h2', rx: r.rx - 500, requests: r.requests - 1 },
+                { host: 'static.example', protocol: 'h3', rx: 500, requests: 1 },
+              ]
+            : [];
+        return {
+          browsers,
+          browser: q.browser,
+          span: q.span,
+          profile: q.profile,
+          tab: q.tab && window.wrongTab ? '1'.repeat(24) : q.tab,
+          end: now,
+          start: now - q.span,
+          live: true,
+          link,
+          summary: aggregate(selected),
+          rows: window.wrongApp ? measured : rows,
+          destinations,
+          profiles,
+          truncated: false,
+          limited: q.browser === 'Vivaldi' || q.span === 3600,
+        };
+      }
       window.webkit = {
         messageHandlers: {
           bridge: {
             postMessage(q) {
               if (q.action === 'eventDetail') window.incident = q;
               const data =
-                q.action === 'siteTraffic'
-                  ? report(q)
-                  : q.action === 'transportReport'
-                    ? checks(q)
-                    : q.action === 'icons'
-                      ? {}
-                      : q.action === 'rules'
-                        ? f.rules
-                        : f.snapshot;
+                q.action === 'tabTraffic'
+                  ? measurements(q)
+                  : q.action === 'siteTraffic'
+                    ? report(q)
+                    : q.action === 'transportReport'
+                      ? checks(q)
+                      : q.action === 'icons'
+                        ? {}
+                        : q.action === 'rules'
+                          ? f.rules
+                          : f.snapshot;
               setTimeout(
                 () => window.receive({ id: q.id, ok: true, data: structuredClone(data) }),
-                q.search === 'stale' || q.browser === 'Microsoft Edge' ? 250 : 6,
+                q.search === 'stale' || q.browser === 'Microsoft Edge' || (q.tab && window.slowTab) ? 250 : 6,
               );
             },
           },
@@ -382,9 +459,83 @@ const exe = path.join(
     await p.keyboard.press('Escape');
     await p.evaluate(() => openTransport('traffic'));
     await ready();
+    await click('Tab', 'tabs');
+    const measuredReady = async () => {
+      await p.waitForSelector('#tmDetail:not([aria-busy]) .tmDest');
+      assert.deepEqual(
+        await p.evaluate(() =>
+          [
+            ...document.querySelectorAll(
+              '#transportDialog,.trFrame,.trHead,.trCommands,.trTabs,#trBody,.tmTools,.tmSplit,#tmList,#tmDetail,.tmColumns',
+            ),
+          ]
+            .filter((el) => el.scrollWidth > el.clientWidth + 1)
+            .map((el) => el.id || el.className),
+        ),
+        [],
+      );
+    };
+    const tabQuery = () => p.evaluate(() => window.lastTabQuery);
+    await measuredReady();
+    assert.equal(await p.locator('#tmList button').count(), 5);
+    assert.equal(await p.locator('#tmProfile option').count(), 4);
+    assert.match(await p.innerText('#tmDetail'), /tiles\.example/);
+    assert.match(await p.innerText('#tmDetail'), /Profile CA11AB1E/);
+    assert.match(await p.innerText('#tmDetail'), /8,048,564/);
+    assert.equal((await tabQuery()).end, Date.parse('2026-12-20T19:21:20-05:00') / 1000);
+    assert.equal((await tabQuery()).span, 300);
+    for (const width of [1336, 1100, 1030, 880, 760]) {
+      await p.setViewportSize({ width, height: 620 });
+      await measuredReady();
+    }
+    await click('Measure', 1);
+    await measuredReady();
+    assert.match(await p.innerText('#tmDetail'), /charts\.example/);
+    assert.equal((await tabQuery()).profile, 'fea57e15'.repeat(3));
+    await p.keyboard.press('ArrowDown');
+    await measuredReady();
+    assert.equal((await tabQuery()).browser, 'Brave Browser');
+    assert.equal((await tabQuery()).profile, 'ca11ab1e'.repeat(3));
+    assert.match(await p.innerText('#tmDetail'), /news\.example/);
+    await p.selectOption('#tmProfile', '0');
+    await measuredReady();
+    assert.equal(await p.inputValue('#trApp'), 'Google Chrome');
+    assert.equal(await p.locator('#tmList button').count(), 2);
+    await p.selectOption('#tmSpan', '3600');
+    await measuredReady();
+    assert.equal((await tabQuery()).span, 3600);
+    assert.match(await p.innerText('.stAbout'), /Some responses may be missing/);
+    await p.evaluate(() => (window.wrongTab = true));
+    await click('Measure', 1);
+    await p.waitForSelector('#tmDetail [role=alert]');
+    assert.equal(await p.locator('.tmDest').count(), 0);
+    await p.evaluate(() => (window.wrongTab = false));
+    await click('Reload');
+    await measuredReady();
+    await p.evaluate(() => (window.slowTab = true));
+    await click('Measure', 0);
+    await p.evaluate(() => (window.slowTab = false));
+    await p.selectOption('#trApp', 'Brave Browser');
+    await measuredReady();
+    await p.waitForTimeout(300);
+    assert.equal(await p.inputValue('#tmProfile'), '');
+    assert.match(await p.innerText('#tmDetail'), /news\.example/);
+    await p.evaluate(() => (window.wrongApp = true));
+    await click('Reload');
+    await p.waitForSelector('#trBody [role=alert]');
+    assert.equal(await p.locator('#tmList').count(), 0);
+    await p.evaluate(() => (window.wrongApp = false));
+    await p.selectOption('#trApp', 'Vivaldi');
+    await p.waitForSelector('.trEmpty');
+    assert.match(await p.innerText('.trEmpty'), /Start measuring/);
+    assert.match(await p.innerText('.stAbout'), /Some responses may be missing/);
+    await p.selectOption('#trApp', 'Microsoft Edge');
+    await click('Tab', 'sources');
+    await p.waitForSelector('.trSources');
+    assert.equal(await p.locator('#tmDetail').count(), 0);
     assert.deepEqual(errors, []);
     console.log(
-      'Site traffic passed. Verified browser selection, alert identity, sorting, filters, keyboard, pivots, pagination, exact local dates, stale results and narrow layouts.',
+      'Site traffic passed. Verified browser selection, alert identity, tab and profile isolation, sorting, filters, keyboard, pivots, pagination, exact local dates, stale results and narrow layouts.',
     );
   } finally {
     await browser.close();

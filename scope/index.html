@@ -6382,7 +6382,7 @@ button.cfNet > span:first-child small {
   }
 }
 
-/* The header remains fixed when switching the four browser views. */
+/* The header remains fixed when switching browser views. */
 #transportDialog {
   --tr-face: var(--screen, #191c1b);
   --tr-readout: var(--readout, #f6f5ec);
@@ -6591,6 +6591,8 @@ button.cfNet > span:first-child small {
 #trSpan,
 #stSearch,
 #stSpan,
+#tmSpan,
+#tmProfile,
 #stStart,
 #stEnd {
   border: 1px solid var(--stroke);
@@ -7747,6 +7749,144 @@ button.stPeer :nth-child(2) {
   }
   .stView {
     min-height: 545px;
+  }
+}
+
+/* Received bytes come from the browser. The response and session counts
+   share a baseline with the profile and period selectors. */
+.tmTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 16px var(--edge);
+  color: var(--fg);
+}
+.tmTools + .trEmpty {
+  overflow: auto;
+}
+.tmTools ~ .stAbout b {
+  color: var(--accent);
+}
+.tmTools .stTotal {
+  padding-right: clamp(8px, 2vw, 31px);
+}
+.tmTools .stTotal strong {
+  margin-top: 3px;
+  font-size: 26px;
+}
+#tmProfile {
+  margin-left: auto;
+  width: 240px;
+  text-overflow: ellipsis;
+}
+.tmSplit {
+  grid-template-columns: minmax(0, 1fr) clamp(280px, 29%, 350px);
+}
+#tmList,
+#tmDetail {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#tmList {
+  scroll-padding-block-start: 36px;
+}
+.tmColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 89px 81px 81px 82px 90px;
+  align-items: center;
+  width: 100%;
+  padding: 0 var(--edge);
+  gap: 10px;
+}
+.tmColumns span:nth-child(-n + 4) {
+  text-align: left;
+}
+.tmColumns.stHead {
+  height: 34px;
+  color: var(--ink2);
+  text-align: right;
+}
+.tmColumns span:nth-child(2) {
+  color: var(--ink2);
+}
+#tmDetail {
+  background: var(--chrome);
+  border-left: 1px solid var(--stroke);
+  overflow-wrap: anywhere;
+  color: var(--ink2);
+  line-height: 1.45;
+  font-size: 13px;
+  padding: 18px 21px;
+}
+#tmDetail .stItem h2 {
+  color: var(--fg);
+}
+#tmDetail .stPair {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+#tmDetail .stPair > div + div {
+  min-width: 95px;
+}
+#tmDetail button {
+  margin-top: 8px;
+}
+.tmDest {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 10px;
+  padding-block: 8px;
+  color: var(--fg);
+  border-bottom: 1px solid var(--line);
+}
+.tmDest span:nth-child(2),
+.tmDest small {
+  font: 11.5px var(--tr-type);
+  letter-spacing: -0.01em;
+}
+.tmDest small {
+  grid-column: 1/-1;
+  color: var(--dim);
+  margin-top: 3px;
+}
+@media (max-width: 1175px) {
+  .tmColumns {
+    gap: 5px;
+    grid-template-columns: minmax(0, 1fr) 82px 72px 72px 78px 86px;
+  }
+}
+@media (max-width: 1025px) {
+  .tmTools {
+    padding-block: 11px;
+  }
+  .tmTools .stTotal {
+    padding-right: 7px;
+  }
+  .tmTools .stTotal strong {
+    font-size: 21px;
+  }
+  #tmProfile {
+    width: 207px;
+  }
+  .tmSplit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #tmDetail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    gap: 24px;
+    border-left: none;
+    border-top: 1px solid var(--stroke);
+    padding: 10px var(--edge);
+  }
+  #tmDetail .stPair small {
+    display: block;
+  }
+  .tmDest {
+    padding-block: 5px;
   }
 }
 
@@ -13694,6 +13834,7 @@ let transportState = null;
 const trTabs = {
   events: 'Connection checks',
   traffic: 'Site traffic',
+  tabs: 'Tabs',
   sources: 'Request sources',
   controls: 'Controls',
 };
@@ -13793,6 +13934,7 @@ function openTransport(tab = 'events', range = null, browser = '') {
     tab: Object.hasOwn(trTabs, tab) ? tab : 'events',
     initialRange: range,
     browser,
+    measurements: { span: 300, profile: '', report: null },
     report: null,
     serial: 0,
     page: 0,
@@ -13856,11 +13998,13 @@ function trBrowsers(c, apps, selected) {
 
 // Retire the previous rows before the next query. Neither the current page nor
 // a selected site or its back link belongs to the new browser.
-function trLoad(c, browser = c.browser) {
+function trLoad(c, browser = c.browser, profile = '') {
   if (browser !== c.browser) {
     c.browser = browser;
     c.page = 0;
     if (c.traffic) stChangeBrowser(c.traffic);
+    c.measurements.profile = profile;
+    c.measurements.report = null;
   }
   c.selected = 0;
   c.report = null;
@@ -13884,6 +14028,7 @@ async function trFetch(c) {
   clearTimeout(c.timer);
   trHeader(c);
   if (c.tab === 'traffic') return siteTrafficFetch(c);
+  if (c.tab === 'tabs') return tmFetch(c);
   const serial = ++c.serial;
   el('trRefresh').disabled = true;
   el('trBody').setAttribute('aria-busy', 'true');
@@ -13988,11 +14133,8 @@ function trFilters(c, sources) {
     .join('')}</div>`;
 }
 
-function trBrowser(c, sources) {
-  const r = c.report,
-    rows = trRows(c);
-  const link = r.link || r.browser || {};
-  const span = Object.entries({
+function trPeriods(span) {
+  return Object.entries({
     300: '5 minutes',
     900: '15 minutes',
     3600: '1 hour',
@@ -14000,11 +14142,17 @@ function trBrowser(c, sources) {
     604800: '7 days',
   })
     .filter(([k]) => +k <= S.retention)
-    .map(([k, label]) => `<option value="${k}" ${+k === c.span ? 'selected' : ''}>Last ${label}</option>`)
+    .map(([k, label]) => `<option value="${k}" ${+k === span ? 'selected' : ''}>Last ${label}</option>`)
     .join('');
+}
+
+function trBrowser(c, sources) {
+  const r = c.report,
+    rows = trRows(c);
+  const link = r.link || r.browser || {};
   const placeholder = sources ? 'Search host, source or IP' : 'Search host, source or error';
   const search = `<div class="trTools"><label>${icon('search')}<input id="trSearch" type="search" maxlength="253" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${placeholder}" aria-label="${placeholder}" value="${esc(sources ? c.sourceSearch : c.search)}"></label>
-   <select id="trSpan" aria-label="Time range">${span}</select></div>`;
+   <select id="trSpan" aria-label="Time range">${trPeriods(c.span)}</select></div>`;
   const activeFilter = sources ? c.sourceKind !== 'all' || c.sourceSearch : c.filter !== 'all' || c.search;
   const heading = sources
     ? ['Time', 'Reported source', 'Destination', 'Port']
@@ -14269,7 +14417,7 @@ async function transportAction(a, v, b) {
   }
   if (a === 'transportReload') return trFetch(c);
   if (a === 'transportTab' && Object.hasOwn(trTabs, v)) {
-    const changeTraffic = c.tab === 'traffic' || v === 'traffic';
+    const changeTraffic = ['traffic', 'tabs'].includes(c.tab) || ['traffic', 'tabs'].includes(v);
     c.tab = v;
     c.selected = 0;
     if (changeTraffic || !c.report) return trLoad(c);
@@ -14277,6 +14425,7 @@ async function transportAction(a, v, b) {
     return;
   }
   if (c.tab === 'traffic') return siteTrafficAction(c, a, v);
+  if (c.tab === 'tabs' && a === 'transportMeasure') return tmSelect(c, +v);
   if (!c.report || c.error) return;
   const rows = trRows(c),
     r = rows[c.selected];
@@ -14756,6 +14905,213 @@ transportDialog.addEventListener('keydown', (e) => {
   if (Number.isInteger(index)) {
     e.preventDefault();
     siteTrafficAction(c, 'transportSiteRow', cl(index, 0, n - 1));
+  }
+});
+
+// Each row is a measurement the user started in a single tab. Only compare
+// completed responses here. Socket estimates belong to Site traffic.
+const tmID = (id) => id.slice(0, 8).toUpperCase();
+const tmCurrent = (c, id) => c === transportState && c.tab === 'tabs' && c.serial === id;
+const tmSame = (a, b) => a?.app === b.app && a.profile === b.profile && a.tab === b.tab;
+
+function tmMatches(d, q) {
+  return (
+    d?.summary &&
+    d.browser === q.browser &&
+    d.profile === q.profile &&
+    d.tab === q.tab &&
+    d.span === q.span &&
+    (!q.end || q.end === d.end) &&
+    Array.isArray(d.profiles) &&
+    Array.isArray(d.rows) &&
+    Array.isArray(d.destinations) &&
+    d.profiles.every((r) => !q.browser || r.app === q.browser) &&
+    d.rows.every((r) => (!q.browser || r.app === q.browser) && (!q.profile || r.profile === q.profile))
+  );
+}
+
+async function tmFetch(c) {
+  const m = c.measurements;
+  m.span = Math.min(m.span, S.retention);
+  const q = { browser: c.browser, span: m.span, profile: m.profile, tab: '' };
+  const id = ++c.serial;
+  const body = el('trBody');
+  const focus = document.activeElement.id;
+  const previous = m.report?.rows[m.selected];
+  m.report = null;
+  el('trRefresh').disabled = true;
+  el('trState').textContent = el('trState').title = '';
+  body.setAttribute('aria-busy', 'true');
+  body.innerHTML = '<p class="trMessage" role="status">Reading tab measurements…</p>';
+  try {
+    const d = await request('tabTraffic', q);
+    if (!tmCurrent(c, id)) return;
+    if (!tmMatches(d, q)) throw Error('The selected tab measurements are unavailable. Refresh to try again.');
+    trBrowsers(c, d.browsers, d.browser);
+    const state =
+      d.live && d.link?.enabled && d.link.listening && !d.link.error
+        ? 'Receiver active'
+        : trStateText(d, true);
+    el('trState').textContent = el('trState').title = state;
+    body.innerHTML = tmView(d);
+    m.report = d;
+    if (focus === 'tmProfile' || focus === 'tmSpan') el(focus).focus();
+  } catch (e) {
+    if (!tmCurrent(c, id)) return;
+    body.innerHTML = `<div class="trMessage" role="alert">${esc(e.message)} ${trAction('Reload', 'Try again')}</div>`;
+  } finally {
+    if (tmCurrent(c, id)) {
+      el('trRefresh').disabled = false;
+      body.removeAttribute('aria-busy');
+    }
+  }
+  if (m.report?.rows.length) {
+    const index = m.report.rows.findIndex((r) => tmSame(previous, r));
+    return tmSelect(c, Math.max(0, index));
+  }
+}
+
+function tmTools(d) {
+  const s = d.summary;
+  const options = d.profiles.map((r, i) => {
+    const name = d.browser ? '' : (trAppNames[r.app] || r.app) + ' · ';
+    return `<option value="${i}" ${d.profile === r.profile ? 'selected' : ''}>${esc(name)}Profile ${esc(tmID(r.profile))} · ${byte(r.rx)}</option>`;
+  });
+  // A profile can age out of the selected period. Preserve the active
+  // filter until the user clears it, even if no rows currently match.
+  if (d.profile && !d.profiles.some((p) => p.profile === d.profile))
+    options.push(`<option selected disabled>Profile ${esc(tmID(d.profile))}</option>`);
+  return `<div class="tmTools">
+    <div class="stTotal" title="${N(s.rx)} bytes"><span>Received</span><strong>${s.requests ? stAmount(s.rx) : '—'}</strong></div>
+    <div class="stTotal"><span>Responses</span><strong>${N(s.requests)}</strong></div>
+    <div class="stTotal"><span>Tab sessions</span><strong>${N(s.tabs)}</strong></div>
+    <div class="stTotal"><span>Profiles</span><strong>${N(s.profiles)}</strong></div>
+    <select id="tmProfile" aria-label="Filter by profile" ${options.length ? '' : 'disabled'}>
+      <option value="">All profiles</option>${options.join('')}</select>
+    <select id="tmSpan" aria-label="Measurement period">${trPeriods(d.span)}</select>
+  </div>`;
+}
+
+function tmView(d) {
+  const help = d.limited
+    ? '<b role="status">Some responses may be missing.</b> Totals cover saved measurements. Uploads and shared connection overhead stay unassigned.'
+    : 'Each session measures one tab. Received bytes cover completed public responses. Uploads and shared connection overhead stay unassigned.';
+  const tools = tmTools(d);
+  if (!d.rows.length)
+    return `<div class="stView">${tools}
+      <div class="trEmpty"><h2>No tab measurements in this period</h2>
+      <p>Build Site Inspector Precision with <code>make precision</code>. This optional version requires debugger access. Load it in a regular profile, then choose <b>This tab → Start measuring</b> in the popup.</p>
+      <p>${d.live && d.link?.listening ? 'Use the tab and refresh this view to see new responses.' : 'Connect Site Inspector and resume monitoring to receive new measurements.'} Each session has an anonymous tab and profile label.</p>
+      ${trAction('Setup', 'Extension settings')}</div>
+      <small class="stAbout">${help}</small></div>`;
+  const head = ['Site', 'Browser', 'Profile', 'Tab', 'Responses', 'Received'];
+  const rows = d.rows.map(
+    (r, i) => `
+    <button class="tmColumns stRow" data-act="transportMeasure" data-val="${i}" aria-controls="tmDetail"
+     aria-pressed="false" tabindex="-1">
+      <span title="${esc(r.site)}">${esc(r.site)}</span>
+      <span title="${esc(r.app)}">${esc(trAppNames[r.app] || r.app)}</span>
+      <span title="Profile ${esc(r.profile)}">${esc(tmID(r.profile))}</span>
+      <span title="Tab ${esc(r.tab)}">${esc(tmID(r.tab))}</span>
+      <span>${N(r.requests)}</span>
+      <span class="stVolume" title="${N(r.rx)} bytes">${stAmount(r.rx)}<i style="width:${pct((100 * r.rx) / d.rows[0].rx)}"></i></span>
+    </button>`,
+  );
+  return `<div class="stView">${tools}
+    <div class="stSplit tmSplit">
+      <section class="stMain" aria-label="Measured tab sessions">
+        <div id="tmList" role="group" aria-label="Tab sessions by received bytes">
+          <div class="tmColumns stHead trLegend">${head.map((k) => `<span>${k}</span>`).join('')}</div>
+          ${rows.join('')}
+        </div>
+        <div class="stFoot" role="status">${ts(d.start, true)} — ${ts(d.end, true)}${d.truncated ? ' · Lists limited to 200 rows' : ''}</div>
+      </section>
+      <section id="tmDetail" aria-label="Selected tab" aria-live="polite"></section>
+    </div><small class="stAbout">${help}</small>
+  </div>`;
+}
+
+function tmDetail(r, d) {
+  const targets = d.destinations.map(
+    (dest) => `<div class="tmDest">
+    <span>${esc(dest.host)}</span><span title="${N(dest.rx)} bytes">${byte(dest.rx)}</span>
+    <small>${esc(dest.protocol)} · ${N(dest.requests)} ${dest.requests === 1 ? 'response' : 'responses'}</small>
+  </div>`,
+  );
+  return `<div class="stItem">
+    <small title="${esc(r.tab)}">Tab ${esc(tmID(r.tab))}</small><h2>${esc(r.site)}</h2>
+    <p>${esc(r.app)} · Profile ${esc(tmID(r.profile))}</p>
+    <div class="stPair">
+      <div><small>Bytes received</small><strong>${N(r.rx)}</strong></div>
+      <div><small>Responses</small><strong>${N(r.requests)}</strong></div>
+    </div>
+    <p class="stInterval">${ts(r.first, true)}${r.first === r.last ? '' : ' — ' + ts(r.last, true)}</p>
+  </div>
+  <div class="stPeers">
+    <div class="stCaption"><h3>Destinations by protocol</h3></div>
+    ${targets.join('')}
+    ${targets.length === 200 && d.truncated ? '<small>Showing the first 200 groups by received bytes.</small>' : ''}
+  </div>`;
+}
+
+async function tmSelect(c, index, focus = false) {
+  const m = c.measurements;
+  const row = m.report?.rows[index];
+  if (!row) return;
+  m.selected = index;
+  for (const item of el('tmList').querySelectorAll('button')) {
+    const selected = +item.dataset.val === index;
+    item.tabIndex = selected ? 0 : -1;
+    item.setAttribute('aria-pressed', selected);
+    if (selected) {
+      if (focus) item.focus({ preventScroll: true });
+      item.scrollIntoView({ block: 'nearest' });
+    }
+  }
+  const detail = el('tmDetail');
+  const id = ++c.serial;
+  detail.scrollTop = 0;
+  detail.textContent = 'Reading destinations…';
+  detail.setAttribute('aria-busy', 'true');
+  // Compare the full scope and interval. Another browser or profile can
+  // report the same tab label.
+  const q = { browser: row.app, profile: row.profile, tab: row.tab, span: m.span, end: m.report.end };
+  try {
+    const d = await request('tabTraffic', q);
+    if (!tmCurrent(c, id)) return;
+    if (!tmMatches(d, q) || d.summary.rx !== row.rx || d.summary.requests !== row.requests)
+      throw Error('These measurements have changed. Refresh to read this tab again.');
+    detail.innerHTML = tmDetail(row, d);
+  } catch (e) {
+    if (!tmCurrent(c, id)) return;
+    detail.innerHTML = `<div role="alert">${esc(e.message)} ${trAction('Reload', 'Refresh')}</div>`;
+  } finally {
+    if (tmCurrent(c, id)) detail.removeAttribute('aria-busy');
+  }
+}
+
+transportDialog.addEventListener('change', (e) => {
+  const c = transportState;
+  if (c?.tab !== 'tabs' || !c.measurements.report) return;
+  const m = c.measurements;
+  if (e.target.id === 'tmSpan') m.span = +e.target.value;
+  else if (e.target.id === 'tmProfile') {
+    const p = e.target.value && m.report.profiles[+e.target.value];
+    if (p && p.app !== c.browser) return trLoad(c, p.app, p.profile);
+    m.profile = p ? p.profile : '';
+  } else return;
+  return tmFetch(c);
+});
+
+transportDialog.addEventListener('keydown', (e) => {
+  const c = transportState;
+  if (c?.tab !== 'tabs' || e.target.dataset.act !== 'transportMeasure') return;
+  const i = +e.target.dataset.val,
+    n = c.measurements.report.rows.length;
+  const index = { Home: 0, End: n - 1, ArrowDown: i + 1, ArrowUp: i - 1 }[e.key];
+  if (Number.isInteger(index)) {
+    e.preventDefault();
+    tmSelect(c, cl(index, 0, n - 1), true);
   }
 });
 

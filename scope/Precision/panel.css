@@ -1,0 +1,119 @@
+#showMeter {
+  margin-left: auto;
+  color: var(--soft);
+}
+#showMeter:hover,
+#showMeter[aria-pressed='true'] {
+  color: var(--accent);
+}
+#showMeter[data-live]::before,
+#meter[data-live] #meterState::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: var(--hot);
+}
+#meter[data-live] #meterState::before {
+  margin-right: 8px;
+}
+#showMeter + #showLink {
+  margin-left: 13px;
+}
+body:not(.page) #expand {
+  margin-left: 10px;
+}
+#meter {
+  padding: 17px var(--g) 15px;
+}
+.meterTitle,
+.meterNumbers,
+#meterIDs,
+#meterList > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+#meterTime,
+#meterIDs,
+#meterList b {
+  font: 11px/1.4 var(--mono);
+}
+.meterTitle,
+#meterIDs,
+#meter .meterNote,
+#meterCoverage {
+  color: var(--soft);
+}
+#meterSite {
+  font-size: 23px;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 4px 0 15px;
+}
+#meter p {
+  line-height: 1.4;
+  margin: 11px 0;
+}
+#meter .meterNote,
+#meterCoverage {
+  font-size: 12px;
+  margin-bottom: 0;
+}
+#meterError {
+  color: var(--accent);
+}
+#meterToggle {
+  width: 100%;
+  margin-top: 11px;
+  justify-content: center;
+  min-height: 36px;
+  color: var(--bg);
+  background: var(--fg);
+  border-radius: 3px;
+}
+#meterToggle:hover {
+  opacity: 0.87;
+}
+.meterNumbers {
+  padding: 15px 15px 12px;
+  background: var(--screen);
+  color: var(--paper);
+}
+.meterNumbers .legend {
+  color: #b7bcb4;
+}
+.meterNumbers strong {
+  font-size: 26px;
+  letter-spacing: -0.045em;
+}
+.meterNumbers div + div {
+  text-align: right;
+}
+#meterIDs {
+  padding: 10px 0;
+}
+#meterList {
+  max-height: 138px;
+  overflow-y: auto;
+}
+#meterList > div {
+  border-top: 1px solid var(--rule);
+  padding: 7px 0;
+}
+#meterList b {
+  flex-shrink: 0;
+}
+#meterList span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#siteScope {
+  color: var(--soft);
+  margin: 9px var(--g) -9px;
+}

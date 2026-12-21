@@ -137,6 +137,36 @@ class NativePortTests(unittest.TestCase):
         with self.assertRaises(socket.timeout):
             self.endpoint.recv(4096)
 
+    def test_measurement_port_is_explicit_bounded_and_keeps_only_finished_counts(self):
+        row = dict(t=int(time.time()), profile="a"*24, tab="b"*24, request="c"*24,
+                   site="store.example", host="assets.example", rx=1934, protocol="h2")
+        start = frame({"action": "measure"})
+        ready = frame({"measured": 0})
+        self.assertEqual(self.invoke(frame([row])), OK * 2)
+        self.assertEqual(self.invoke(start + frame([]) + frame([row])),
+                         OK + ready * 2 + frame({"measured": 1}))
+        self.assertEqual(self.receive(), [row])
+        for bad in (dict(profile="work"), dict(tab=42), dict(request="X"*24),
+                    dict(rx=True), dict(rx=0), dict(rx=2**40+1), dict(protocol="file"),
+                    dict(site="router.local"), dict(host="1.1.1.1"), dict(host="x.example/path"),
+                    dict(url="https://store.example/private"), dict(app="Google Chrome")):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.invoke(start + frame([row, dict(row, **bad)])), OK + ready)
+        with self.assertRaises(socket.timeout):
+            self.endpoint.recv(4096)
+
+    def test_measurement_heartbeat_cannot_follow_a_replaced_receiver(self):
+        with self.launch() as proc:
+            self.assertEqual(proc.stdout.read(len(OK)), OK)
+            proc.stdin.write(frame({"action": "measure"}))
+            proc.stdin.flush()
+            reply = frame({"measured": 0})
+            self.assertEqual(proc.stdout.read(len(reply)), reply)
+            self.path.unlink()
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as other:
+                other.bind(str(self.path))
+                self.assertEqual(proc.communicate(frame([]), timeout=3), (b"", b""))
+
     def test_framing_and_repeated_batches(self):
         a = [event(), event(ip="2606:4700:4700::1111", source="a"*32, kind="extension")]
         b = [event(kind="unknown", source=""), event(kind="navigation", source="")]

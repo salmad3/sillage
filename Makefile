@@ -3,11 +3,13 @@ PYTHON ?= /usr/bin/python3
 NODE ?= node
 OUT ?= release
 
-.PHONY: help build test test-import deps pack check-pack fixture test-ui test-dashboard test-companion test-native figures check-assets
+.PHONY: help build precision test-precision test test-import deps pack check-pack fixture test-ui test-dashboard test-companion test-native figures check-assets
 
 help:
 	@printf '%s\n' \
 	  'make build        Build and verify the local app from the bundled dashboard' \
+	  'make precision    Build the optional unpacked extension with per-tab measurement' \
+	  'make test-precision  Test two tabs over HTTP/2 in isolated Chrome profiles' \
 	  'make test         Run offline Python tests and the companion worker tests' \
 	  'make test-import  Exercise Packet Lab with the bundled synthetic captures' \
 	  'make deps         Install locked QA dependencies with npm' \
@@ -25,9 +27,17 @@ build:
 	env -u MACSCOPE_RESOURCES bash scripts/build.sh "$(OUT)"
 	/usr/bin/codesign --verify --deep --strict "$(OUT)/Sillage.app"
 
+precision:
+	"$(PYTHON)" -IB scripts/precision.py "$(OUT)"
+
+test-precision:
+	"$(NODE)" qa/precision.cjs
+
 test: check-assets
 	"$(PYTHON)" -IB scripts/qa.py unit
 	"$(NODE)" qa/brave.cjs
+	"$(NODE)" qa/meter.cjs
+	"$(NODE)" qa/measurement-link.cjs
 
 test-import:
 	"$(PYTHON)" -IB scripts/qa.py import
@@ -65,6 +75,7 @@ test-dashboard: fixture
 test-companion:
 	"$(NODE)" qa/companion-view.cjs
 	"$(NODE)" qa/site-popup.cjs
+	"$(NODE)" qa/precision-popup.cjs
 
 test-native:
 	"$(NODE)" qa/native-companion.cjs

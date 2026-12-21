@@ -42,7 +42,8 @@ LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
 def initialize_schema(db):
-    """Upgrade both Brave-only tables atomically, including linked alert IDs."""
+    """Add request measurements and atomically upgrade both Brave-only tables."""
+    import tabtraffic
     import transport
 
     legacy = []
@@ -54,7 +55,7 @@ def initialize_schema(db):
     if "transport_events" in legacy:
         before += "DROP INDEX IF EXISTS transport_host; DROP INDEX IF EXISTS transport_note;"
     try:
-        db.executescript("BEGIN IMMEDIATE;" + before + SCHEMA + transport.SCHEMA)
+        db.executescript("BEGIN IMMEDIATE;" + before + SCHEMA + transport.SCHEMA + tabtraffic.SCHEMA)
         for table in legacy:
             # The original schema only accepted Brave. Preserve the original
             # columns in order, including transport note references.
@@ -101,12 +102,19 @@ def valid_host(value):
     )
 
 
-def decode_packet(data, now, since):
+def _unique(fields):
+    result = dict(fields)
+    if len(result) != len(fields):
+        raise ValueError
+    return result
+
+
+def decode_packet(data, now, since, requests=None):
     # Legacy untagged batches cannot safely be assigned to any browser.
     if not data or len(data) > 2048:
         return [], []
     try:
-        packet = json.loads(data.decode("ascii"))
+        packet = json.loads(data.decode("ascii"), object_pairs_hook=_unique)
     except (ValueError, RecursionError):
         return [], []
     if (type(packet) is not dict or set(packet) != {"app", "rows"}
@@ -118,6 +126,12 @@ def decode_packet(data, now, since):
     signals = []
     valid = []
     for row in batch:
+        if isinstance(row, dict) and "request" in row:
+            import tabtraffic
+
+            if requests is not None and tabtraffic.valid(row, now, since):
+                requests.append(dict(row, app=app))
+            continue
         if isinstance(row, dict) and "signal" in row:
             import transport
 
@@ -188,6 +202,8 @@ class Link:
         self.error = ""
         self.pending = deque(maxlen=2048)
         self.signals = deque(maxlen=2048)
+        self.requests = deque(maxlen=2048)
+        self.request_gap = 0
         self.recent = deque(maxlen=3)
 
     @staticmethod
@@ -289,6 +305,7 @@ class Link:
             )
             if not value:
                 engine.db.execute("DELETE FROM browser_events")
+                engine.db.execute("DELETE FROM tab_requests")
                 import transport
 
                 transport.erase(engine)
@@ -355,7 +372,14 @@ class Link:
                     self.sock = None
                     self.error = "Site Inspector receiver interrupted. Use Set up again."
                 return
-            rows, signals = decode_packet(packet, int(time.time()), since)
+            requests = []
+            rows, signals = decode_packet(packet, int(time.time()), since, requests)
+            if requests and self.sock is sock:
+                if len(self.requests) + len(requests) > self.requests.maxlen:
+                    self.request_gap = int(time.time())
+                self.requests.extend(requests)
+                self.last = max(self.last, max(r["t"] for r in requests))
+            del requests
             if signals and self.sock is sock:
                 self.signals.extend(signals)
                 self.last = max(self.last, max(r["t"] for r in signals))
@@ -379,18 +403,27 @@ class Link:
             self.thread = None
         self.last = 0
         self.signals.clear()
+        self.requests.clear()
+        self.request_gap = 0
         self.pending.clear()
         self.recent.clear()
 
-    def drain_signals(self, tick):
+    @staticmethod
+    def _drain(queue, tick):
         items = []
-        for _ in range(len(self.signals)):
-            row = self.signals.popleft()
+        for _ in range(len(queue)):
+            row = queue.popleft()
             if row["t"] <= tick:
                 items.append(row)
             elif row["t"] <= tick + 3:
-                self.signals.append(row)
+                queue.append(row)
         return items
+
+    def drain_signals(self, tick):
+        return self._drain(self.signals, tick)
+
+    def drain_requests(self, tick):
+        return self._drain(self.requests, tick)
 
     def record(self, db, tick, flows, valid, elapsed):
         if not self.enabled or self.sock is None:

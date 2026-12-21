@@ -1,0 +1,38 @@
+<main id="meter" hidden>
+  <div class="meterTitle">
+    <span class="legend" id="meterState" role="status">This tab</span>
+    <span id="meterTime"></span>
+  </div>
+  <h2 id="meterSite"></h2>
+  <div id="meterReadout" hidden>
+    <div class="meterNumbers">
+      <div>
+        <div class="legend">Received</div>
+        <strong id="meterBytes"></strong>
+      </div>
+      <div>
+        <div class="legend">Responses</div>
+        <strong id="meterCount"></strong>
+      </div>
+    </div>
+    <div id="meterIDs"></div>
+    <div id="meterList" tabindex="0" role="region" aria-label="Measured destinations"></div>
+    <p id="meterCoverage"></p>
+  </div>
+  <div id="meterIntro">
+    <p>
+      For five minutes, count the bytes Chromium reports for completed responses in this tab. You can measure
+      several tabs at once, even on a shared connection.
+    </p>
+    <p>
+      Starting attaches the browser debugger. It can see sensitive request details. Tab records contain
+      hostnames, times, protocol, byte counts and random identifiers. They follow your local history setting.
+    </p>
+  </div>
+  <p id="meterError" role="alert" hidden></p>
+  <button type="button" id="meterToggle" disabled>Start measuring</button>
+  <p class="meterNote">
+    Uploads and connection overhead are excluded. Background workers, separate frames and unfinished requests
+    may be missing. Changing sites ends the measurement.
+  </p>
+</main>
