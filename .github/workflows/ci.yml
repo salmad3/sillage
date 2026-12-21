@@ -62,3 +62,64 @@ jobs:
           export WG_TEST_WIRESHARK WG_TEST_ZEEK
           make test-import
           make test-dashboard
+
+  windows:
+    name: Windows ${{ matrix.arch }} · engine and browser
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            arch: x64
+            python: win-amd64
+          - runner: windows-11-arm
+            arch: ARM64
+            python: win-arm64
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check native Python and browser tools
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -IB -c "import sys, sysconfig; print(sys.version, sysconfig.get_platform()); assert sysconfig.get_platform() == '${{ matrix.python }}'"
+          node --version
+          npm --version
+          $browser = @(
+            "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+            "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe"
+            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+            "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
+          ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (!$browser) { throw 'Chrome or Edge is required' }
+          "MACSCOPE_CHROMIUM=$browser" >> $env:GITHUB_ENV
+          "PYTHON=$((Get-Command python.exe).Source)" >> $env:GITHUB_ENV
+      - name: Check shared analysis and native IPv4 and IPv6 socket ownership
+        run: python -X utf8 -IB scripts/qa.py portable
+      - name: Exercise the extension workers
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node qa/brave.cjs
+          node qa/meter.cjs
+          node qa/measurement-link.cjs
+      - name: Install locked QA packages
+        run: npm ci --prefix qa --ignore-scripts --no-audit --no-fund
+      - name: Compare the rebuilt dashboard byte for byte
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -X utf8 -IB pack.py
+          $actual = git hash-object --no-filters scope/index.html
+          $expected = git rev-parse HEAD:scope/index.html
+          if ($actual -ne $expected) { throw 'Rebuild scope/index.html from web/' }
+      - name: Exercise Site traffic, Measured and both popups with synthetic data
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node qa/site-traffic.cjs
+          node qa/companion-view.cjs
+          node qa/site-popup.cjs
+          node qa/precision-popup.cjs

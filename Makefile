@@ -3,7 +3,7 @@ PYTHON ?= /usr/bin/python3
 NODE ?= node
 OUT ?= release
 
-.PHONY: help build precision test-precision test test-import deps pack check-pack fixture test-ui test-dashboard test-traffic test-companion test-native figures check-assets
+.PHONY: help build precision test-precision test test-portable test-import deps pack check-pack fixture test-ui test-dashboard test-traffic test-companion test-native figures check-assets
 
 help:
 	@printf '%s\n' \
@@ -11,6 +11,7 @@ help:
 	  'make precision    Build the optional unpacked extension with per-tab measurement' \
 	  'make test-precision  Test two tabs over HTTP/2 in isolated Chrome profiles' \
 	  'make test         Run offline Python tests and the companion worker tests' \
+	  'make test-portable   Run shared Python tests and platform adapter checks' \
 	  'make test-import  Exercise Packet Lab with the bundled synthetic captures' \
 	  'make deps         Install locked QA dependencies with npm' \
 	  'make pack         Regenerate scope/index.html after editing web/' \
@@ -39,6 +40,9 @@ test: check-assets
 	"$(NODE)" qa/brave.cjs
 	"$(NODE)" qa/meter.cjs
 	"$(NODE)" qa/measurement-link.cjs
+
+test-portable:
+	"$(PYTHON)" -X utf8 -IB scripts/qa.py portable
 
 test-import:
 	"$(PYTHON)" -IB scripts/qa.py import
