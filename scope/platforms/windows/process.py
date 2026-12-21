@@ -48,8 +48,12 @@ def _kernel():
     return api
 
 
-def lookup(pid):
-    """Return a live process identity or None if ownership cannot be verified."""
+def query(pid, read):
+    """Read on one handle, then check that the same process is still alive.
+
+    The callback receives the process, handle, path and CPU time in FILETIME
+    ticks. Never retain the handle or include the path in monitoring records.
+    """
     if type(pid) is not int or not 0 < pid <= 0xFFFFFFFF:
         return None
     api = _kernel()
@@ -76,12 +80,20 @@ def lookup(pid):
         if not name or not name.isprintable():
             return None
 
+        image_id = blake2b(image.value.encode("utf-16-le", errors="surrogatepass"),
+                           key=_IMAGE_KEY, digest_size=16).hexdigest()
+        ticks = ((kernel.high << 32) | kernel.low) + ((user.high << 32) | user.low)
+        result = read(Process(pid, created, name, image_id), handle, image.value, ticks)
+
         # Check this same handle last. An exit code of STILL_ACTIVE is also a
         # legal application exit code and cannot establish liveness by itself.
         if api.WaitForSingleObject(handle, 0) != _WAIT_TIMEOUT:
             return None
-        image_id = blake2b(image.value.encode("utf-16-le", errors="surrogatepass"),
-                           key=_IMAGE_KEY, digest_size=16).hexdigest()
-        return Process(pid, created, name, image_id)
+        return result
     finally:
         api.CloseHandle(handle)
+
+
+def lookup(pid):
+    """Return a live process identity or None if ownership cannot be verified."""
+    return query(pid, lambda owner, *_: owner)

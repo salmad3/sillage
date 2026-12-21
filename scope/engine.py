@@ -75,7 +75,7 @@ def keyflow(f):
 
 
 def keyproc(p):
-    return (p["pid"], p.get("started", 0), p["name"])
+    return (p["pid"], p.get("lifetime", p.get("started", 0)), p["name"])
 
 
 def getapp(name):
@@ -116,6 +116,10 @@ def aggregate(sample):
         f["peer"] = f["scope"] != "Any" and not f["listen"]
         f["up"] = round(f["dtx"] / elapsed)
         f["down"] = round(f["drx"] / elapsed)
+        if "measured" in f:
+            a["measured"] = a.get("measured", False) or f["measured"]
+            if f["peer"] and not f["measured"]:
+                a["partial"] = True
         if f["listen"]:
             a["listeners"] += 1
         if f["peer"]:
@@ -155,7 +159,7 @@ class Engine:
     def __init__(self, folder, *, host=None, collector_factory=None):
         self.host = platforms.native() if host is None else host
         self._collector_factory = collector_factory
-        self.collector = collector_factory() if collector_factory is not None else None
+        self.collector = None
         self.base = Path(folder)
         self.lock = threading.RLock()
         self.history_path, self.db = self.host.open_history(self.base)
@@ -185,8 +189,15 @@ class Engine:
         self.reset()
         self.browser = self.host.browser(self.base)
         self.browser.enabled = self.val("SELECT val FROM prefs WHERE key='brave'") == 1
-        self.clean(self.start)
-        self.browser.start()
+        try:
+            self.clean(self.start)
+            if collector_factory is not None:
+                self.collector = collector_factory()
+            self.browser.start()
+        except BaseException:
+            self._pause()
+            self.db.close()
+            raise
 
     def rows(self, q, args=()):
         return [dict(r) for r in self.db.execute(q, args)]
@@ -539,7 +550,7 @@ class Engine:
         rx = sum(i["drx"] for i in physical)
         tx = sum(i["dtx"] for i in physical)
         if not physical:
-            s["warnings"].append("No physical en interface counters available.")
+            s["warnings"].append("No physical network interface counters available.")
         s["up"] = round(tx / max(0.1, s["elapsed"]))
         s["down"] = round(rx / max(0.1, s["elapsed"]))
         s["peers"] = sum(f["peer"] for f in s["flows"])
@@ -880,16 +891,10 @@ class Engine:
     def inspect(self, q):
         pid, started = int(q["pid"]), int(q["started"])
 
-        def present():
-            return (
-                self.live
-                and self.current is not None
-                and now() - self.current["ts"] <= 15
-                and any(
-                    p["pid"] == pid and p.get("started") == started
-                    for p in self.current["processes"]
-                )
-            )
+        def current():
+            if self.live and self.current and now() - self.current["ts"] <= 15:
+                return next((p for p in self.current["processes"]
+                             if p["pid"] == pid and p.get("started") == started), None)
 
         if not self.identity_slots.acquire(blocking=False):
             raise ValueError(
@@ -897,14 +902,20 @@ class Engine:
             )
         try:
             with self.lock:
-                if not present() or pid <= 0 or started <= 0:
+                process = current()
+                if (not process or pid <= 0 or started <= 0
+                        or process.get("lifetime") != q.get("lifetime")):
                     raise ValueError(
                         "Select a running process from the latest live sample."
                     )
                 epoch = self.epoch
-            result = self.host.inspect_process(pid, started)
+            if "lifetime" in process:
+                result = self.host.inspect_process(pid, started, process["lifetime"])
+            else:
+                result = self.host.inspect_process(pid, started)
             with self.lock:
-                if epoch != self.epoch or not present():
+                latest = current()
+                if epoch != self.epoch or not latest or keyproc(latest) != keyproc(process):
                     raise ValueError(
                         "The process or monitoring session changed during inspection."
                     )
@@ -917,9 +928,14 @@ class Engine:
         # pruning or flushing history must never leave the collector running.
         self.live = False
         self.epoch += 1
-        self.collector = None
+        previous, self.collector = self.collector, None
         self.active.set()
-        self.browser.stop()
+        try:
+            self.browser.stop()
+        finally:
+            close = getattr(previous, "close", None)
+            if close:
+                close()
 
     def handle(self, q):
         action = q["action"]
@@ -1083,15 +1099,17 @@ class Engine:
         self.done.set()
         self.active.set()
         with self.lock:
-            self._pause()
             try:
-                self.flush()
+                self._pause()
             finally:
-                self.reset()
-                self.db.close()
+                try:
+                    self.flush()
+                finally:
+                    self.reset()
+                    self.db.close()
 
 
-def main(host, folder):
+def main(host, folder, *, reader=None, writer=None):
     engine = Engine(folder, host=host, collector_factory=host.collector)
     thread = threading.Thread(target=engine.loop, daemon=True)
     thread.start()
@@ -1106,10 +1124,10 @@ def main(host, folder):
         except Exception as e:
             raw = json.dumps(dict(id=q.get("id"), ok=False, error=str(e)[:350]))
         with out:
-            print(raw, flush=True)
+            print(raw, file=writer, flush=True)
 
     try:
-        for line in sys.stdin:
+        for line in (sys.stdin if reader is None else reader):
             try:
                 q = json.loads(line)
             except ValueError:
