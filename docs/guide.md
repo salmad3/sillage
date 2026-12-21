@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
 
-[Build and open the app](../README.md#run-locally) on macOS. This guide covers Sillage 2.13.2, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab).
+[Build and open the desktop app](development.md#platform-support). This guide covers Sillage 2.13.2, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab).
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -30,9 +30,9 @@ Screenshots in this guide use fictional apps and simulated traffic.
 - Right-click a row or press **Shift + F10** to see actions for that app, process, interface or connection. Use the arrow keys and Return, or Esc to dismiss. The menu holds the displayed row still while sampling continues.
 - In the inspector, select **Public**, **Local** or **Other** to filter sockets. The bar shows shares of combined incoming and outgoing rate across the app, and the counts describe visible sockets. Private, loopback and link-local peers appear under Local. Other includes listeners and multicast. Public describes the address range, without inferring who operates the service.
 - In **Connections**, use the filter button and **UDP bound** to find datagram sockets with a local port and no fixed peer. A binding alone cannot show whether a remote host can reach it. **TCP listen** is a separate view.
-- Select **Isolate traffic** for one app’s latest 30 samples. Select another app to follow it, or **Show Mac** to return to all physical interfaces. Isolating an app changes the display only. The app inspector’s observed outgoing bytes cover the peer sockets currently visible since their individual baselines.
+- Select **Isolate traffic** for one app’s latest 30 samples. Select another app to follow it, or **Show totals** to return to all physical interfaces. Isolating an app changes the display only. The app inspector’s observed outgoing bytes cover the peer sockets currently visible since their individual baselines.
 - Open **System** or **Review** in the right pane. The bottom status bar also links to processes, peers, listeners and health details.
-- The sliders beside **7d** control the tracks, right pane, compact rows and chart surface. Drag either pane divider to resize it. Double-click a divider to reset its position. These choices stay on this Mac between sessions. **Settings** offers system, light and dark themes and an optional menu bar throughput display.
+- The sliders beside **7d** control the tracks, right pane, compact rows and chart surface. Drag either pane divider to resize it. Double-click a divider to reset its position. Sillage saves these choices locally between sessions. **Settings** offers system, light and dark themes and an optional menu bar throughput display.
 - Click a sortable heading to sort. Drag header edges to resize columns and right-click a header to hide or restore fields. **Option + ←/→** resizes a focused header. **Shift + F10** opens its menu. Column choices last for the current session. Narrow panes hide some lower priority columns until you restore them from the header menu or widen the pane.
 - **⌘K** finds apps, PIDs, IPs, saved views and commands. **⌘F** opens the table search. In Connections, the sliders beside search filter by interface, scope, state, port, minimum rate, round trip time and pinned apps.
 - Pin up to 30 apps. Find them in the application filter. Save up to 12 named views using the bookmark with a plus. Open the top bookmark to recall or remove a view.
@@ -42,9 +42,9 @@ Screenshots in this guide use fictional apps and simulated traffic.
 
 **Partial** means one or more rate sources have no reliable comparison yet. A dash means unavailable. A zero transfer rate means the sampled counters showed no measurable change. The charts leave gaps for unavailable rates. Historical readings from versions before 2.2 lack a separate physical counter availability marker, so their original coverage cannot be independently verified.
 
-If macOS supplies an incomplete socket list, Sillage keeps the rows it could read for display. It withholds unreliable rates and restarts measurement after a clean baseline. Transfers during the gap can go unmeasured. The burst detector needs time to learn again after a restart or failed source. A second live collector cannot share the same history folder.
+If a sample contains only part of the socket list, Sillage displays the rows it could read. It withholds unreliable rates and restarts measurement after a clean baseline. Transfers during the gap can go unmeasured. The burst detector needs time to learn again after a restart or failed source. A second live collector cannot share the same history folder.
 
-**Monitor** and unfiltered **Investigate** measure physical `en` interfaces. The interface list separates tunnels, loopback and other links. App totals and filtered investigations use socket bytes, including local or VPN layers. Avoid adding those layers to physical totals. Bytes count at the poll ending within the selected window.
+**Monitor** and unfiltered **Investigate** measure physical network interfaces. The interface list separates tunnels, loopback and other links. App totals and filtered investigations use socket bytes, including local or VPN layers. Avoid adding those layers to physical totals. Bytes count at the poll ending within the selected window.
 
 **History** shows retained socket sessions, process records and per-minute app totals. The connection list selects sessions by the last time Sillage saw them. Their totals can include bytes from before the selected period. When the start of a session ages out of retained history, Sillage resets its counters. Use **Investigate** to count bytes within a specific interval.
 
@@ -77,8 +77,8 @@ Choose an item in **Review**. A group can contain several events. Select the eve
 
 - **Summary** explains the assessment, preserves the original measurement and compares the app’s traffic before, during and after the event. “At flag” is the 60 seconds ending at the alert. Each byte estimate belongs to the sample at the end of its polling interval. Public-IP traffic is the default. The sustained outgoing traffic rule includes local sockets. A CPU or memory alert can coincide with traffic that had a completely different cause.
 - **Visible** counts addresses on overlapping socket sessions. **Active** counts addresses with a nonzero byte change. **New** counts addresses absent from this app’s earlier retained socket history. Each comparison needs at least 90% detail in that minute and the preceding minute. The percentages reflect sampled time. Very short connections and gaps can change these counts. The original rule reading can differ from reconstructed visibility, particularly for alerts recorded before 2.2.
-- **Destinations** groups addresses by network operator. Filter to **At flag** for IPs that appeared in the last sample of this minute. Expand a network for ports, observed bytes and later activity at those same addresses. Select an IP for the app and time in **Investigate**. Follow-up can span up to 30 minutes. Sampling gaps, recent events and a busy Mac can shorten coverage. An absent later sample does not prove an exchange stopped. Refresh to include newly acquired samples. Each main list shows up to 150 records. A linked connection check can show up to 60 browser observations.
-- The bundled [IPtoASN](https://iptoasn.com/) routing snapshot dated November 1, 2026 is searched on this Mac. Routes change and many unrelated sites can share an operator. A match to AS30286 includes a privacy note based on [LexisNexis ThreatMetrix](https://risk.lexisnexis.com/global/en/products/threatmetrix). Provider capabilities cannot establish which feature a site used.
+- **Destinations** groups addresses by network operator. Filter to **At flag** for IPs that appeared in the last sample of this minute. Expand a network for ports, observed bytes and later activity at those same addresses. Select an IP for the app and time in **Investigate**. Follow-up can span up to 30 minutes. Recent alerts, gaps in sampling and heavy system load can shorten coverage. An absent later sample does not prove an exchange stopped. Refresh to include newly acquired samples. Each main list shows up to 150 records. A linked connection check can show up to 60 browser observations.
+- Sillage looks up addresses locally in the November 1, 2026 [IPtoASN](https://iptoasn.com/) routing snapshot. Routes change and many unrelated sites can share an operator. A match to AS30286 includes a privacy note based on [LexisNexis ThreatMetrix](https://risk.lexisnexis.com/global/en/products/threatmetrix). Provider capabilities cannot establish which feature a site used.
 - **Processes** identifies observed processes and their parent IDs when available. Session peaks can come from outside the minute. **Verify** checks today’s executable only if a corresponding live process still matches the app name, process name, PID and start-time checks. It cannot verify past code or browsing intent.
 - **Wider view** in the review queue retains the wider group timeline, public versus all-socket switch and app inspection. **Mark reviewed** acts on the whole selected group. Use **All events** to review one event at a time.
 
@@ -108,7 +108,7 @@ Select **Processes** or a running socket. Expand the inspector to follow parents
 
 ## Set up Site Inspector
 
-The Mac app can sample a browser’s sockets on its own. To see which sites initiated requests, load Site Inspector in **Chrome, Brave, Edge, Chromium or Vivaldi** on macOS. The extension can only report requests made after setup. Sillage never reads browser history.
+Sillage can measure a browser’s connections on its own. To see which sites initiated requests, load Site Inspector in **Chrome, Brave, Edge, Chromium or Vivaldi**. The extension can only report requests made after setup. Sillage never reads browser history.
 
 1. Launch each browser once. In Sillage, choose **Settings → Request sources → Set up**. Review the prompt. Sillage registers its helper for your account and reveals the extension folder in Finder.
 2. Open `chrome://extensions` in Chrome or Chromium, `brave://extensions` in Brave, `edge://extensions` in Edge or `vivaldi://extensions` in Vivaldi. Enable **Developer mode**, choose **Load unpacked** and select the folder from Finder. You can also press **⇧⌘G** and enter `~/Library/Application Support/MacScope/BraveSource`.
@@ -147,7 +147,7 @@ The popup covers five minutes. **Site traffic → Sources** defaults to seven. E
 
 ## Measure one tab
 
-Two tabs can load the same site over one HTTP/2 connection. The Mac sees a single socket. **Site Inspector Precision** asks Chromium for each completed response in the tabs you choose. This works even when both tabs use the same server at the same time.
+Two tabs can load the same site over one HTTP/2 connection. The network sampler sees a single socket. **Site Inspector Precision** asks Chromium for each completed response in the tabs you choose. This works even when both tabs use the same server at the same time.
 
 Precision is a separate build for Chromium 125 or later with [debugger support](https://developer.chrome.com/docs/extensions/reference/api/debugger). Chrome requires the [debugger permission at installation](https://developer.chrome.com/docs/extensions/reference/api/permissions). That permission gives an extension broad access to a tab, including sensitive request details. The standard build leaves it out.
 
@@ -163,7 +163,7 @@ After pulling changes, run `make precision` and reload the unpacked extension in
 
 **What stays shared.** Uploads, TLS handshakes, retransmissions and connection overhead have no per-tab allocation. The socket estimates in **Sources** and **Destinations** still cover the browser. Adding them to measured downloads would count some traffic twice.
 
-**What stays on this Mac.** The extension keeps a random profile label in local extension storage and makes a fresh tab label on every Start. Removing the extension resets that profile label. Sillage stores random identifiers for the profile, session and response along with the browser, time, site and destination hostnames, protocol and byte count. The labels can link sessions in a profile without recording its name, email address or browser tab number. The debugger can deliver URLs and headers while attached. Precision discards these details and never requests response bodies. Private windows are excluded.
+**Local storage.** The extension keeps a random profile label in local extension storage and makes a fresh tab label on every Start. Removing the extension resets that profile label. Sillage stores random identifiers for the profile, session and response along with the browser, time, site and destination hostnames, protocol and byte count. The labels can link sessions in a profile without recording its name, email address or browser tab number. The debugger can deliver URLs and headers while attached. Precision discards these details and never requests response bodies. Private windows are excluded.
 
 **Some responses may be missing** appears when the selected interval reaches the 100,000-response limit or includes a known gap. The limit applies across browsers and profiles. For a dropped measurement, Sillage records only the affected second, so the warning cannot identify which tab lost data. Responses that never reach the receiver can be missing without a warning.
 
@@ -175,7 +175,7 @@ Choose **Site traffic** in the toolbar or press **⌘K** and search for it. Pres
 
 Use **Tab** to reach the current Browser activity view, then **←** or **→** to switch views. The same keys move between **Sources**, **Destinations** and **Measured**. **Home** and **End** jump to the first or last choice in either group.
 
-Site traffic combines matches from Site Inspector with the Mac’s public socket samples. Use the browser menu to focus on one app or see them together. If Chrome and Brave contact the same server at once, Sillage checks each browser’s sockets separately before adding their estimates.
+Site traffic matches reports from Site Inspector to sampled connections with public addresses. Use the browser menu to focus on one app or see them together. If Chrome and Brave contact the same server at once, Sillage checks each browser’s sockets separately before adding their estimates.
 
 Site traffic opens on the last seven minutes. The time under **Browser activity** advances about every three seconds, even when your browser covers the window. Minimizing Sillage holds the view until you restore it. Longer periods can take more time to update. As older samples leave the window, totals can fall.
 
@@ -188,7 +188,7 @@ Site traffic opens on the last seven minutes. The time under **Browser activity*
 
 Choose **Measured** after [starting Precision](#measure-one-tab) in the tabs you want to compare. Select a site to see its tab sessions, then select a session to narrow the destination list. **All tabs** restores the site's full list. The browser and profile appear below each tab label. The selection follows the session as its rank changes.
 
-Measured groups completed responses by the hostname in the tab's address bar. In **Sources**, an embedded frame can appear as the initiator instead. The two views answer different questions. A download can appear in Measured even when the Mac missed the connection between polls. A recording starts when you choose **Start measuring**. Earlier socket history cannot identify individual tabs.
+Measured groups completed responses by the hostname in the tab's address bar. In **Sources**, an embedded frame can appear as the initiator instead. The two views answer different questions. A download can appear in Measured even if the connection opened and closed between samples. A recording starts when you choose **Start measuring**. Earlier socket history cannot identify individual tabs.
 
 ### Inspect a spike
 
@@ -212,7 +212,7 @@ The top bar separates the browser’s sampled public traffic by how confidently 
 - Select **Shared / unclear** to see how much traffic each reason explains. Parallel sockets take precedence. For a single active socket, Sillage distinguishes missing sources, uncorroborated visits, competing names in one poll and conflicts elsewhere in the session. When only one name appears consistently alongside parallel sockets, the inspector shows how many bytes moved at the same time. Those bytes stay outside the site's estimate and graph. A zero estimate can still mean a busy page.
 - **Unmatched** includes the rest of the browser’s sampled public traffic, including activity before the companion was enabled and transfers between browser observations. The same connection can contribute different polls to different categories. The byte totals add up. Connection counts across categories can overlap.
 
-If your selection starts halfway through a sample, the Mac still has one byte count for the entire sample. A competing request just before the start can keep those bytes shared. Sillage shows only names observed inside the selection.
+If your selection starts halfway through a sample, the byte count still covers the entire sample. A competing request just before the start can keep those bytes shared. Sillage shows only names observed inside the selection.
 
 These measurements can miss short-lived traffic or combine activity from several tabs. They exclude periods without valid socket data. No transfer is assigned solely because an IP belongs to an organization. The tool cannot recover request contents, determine what information a site sent or prove a specific extension caused a request.
 
@@ -232,7 +232,7 @@ Open **Review → Browser activity** or **Settings → Browser activity** while 
 
 **Controls** lets you change the categories, turn off new alerts or all checks, and adjust the pattern thresholds from 2 to 20 and the window from 30 to 1,800 seconds. Save changes explicitly. These controls affect future storage and alerts. Turning off checks leaves ordinary source matching enabled. Older records remain subject to retention. Turning off the entire companion in Settings removes both browser datasets and the companion’s connection alerts. Standard socket and process monitoring remains separate. Clear history removes all recordings and pauses the collector.
 
-The **Link** panel reports local delivery. A socket match requires a separate observation from the Mac. Cold starts, browser permissions, short-lived sockets, gaps and different error labels can all reduce coverage.
+The **Link** panel reports local delivery. A match also requires the network sampler to see the connection. Cold starts, browser permissions, short-lived sockets, gaps and different error labels can all reduce coverage.
 
 The [BadSSL project](https://github.com/chromium/badssl.com) provides public test hosts with intentionally invalid certificates. Sillage identifies a linked alert confined to the expired, host-mismatch and self-signed test hosts. It leaves the alert in Review and respects the browser’s warnings.
 
@@ -260,9 +260,9 @@ To examine a saved trace, choose **Open capture** and select one local uncompres
 
 ## Coverage and privacy
 
-- The engine polls macOS every three seconds. It shows processes and sockets the OS exposes to this account. A short-lived connection can start and end between polls. Protected processes and some UDP peers may be missing.
-- **Monitor** measures the physical `en` interfaces. **Interfaces** separates tunnels, loopback and other links. An app's socket activity can include local traffic and VPN layers, so the totals can differ. Avoid adding physical and VPN totals together.
+- Every three seconds, Sillage samples the processes and sockets visible to your account. A short-lived connection can start and end between polls. Protected processes and some UDP peers may be missing.
+- **Monitor** measures physical network interfaces. **Interfaces** separates tunnels, loopback and other links. An app's socket activity can include local traffic and VPN layers, so the totals can differ. Avoid adding physical and VPN totals together.
 - Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. It does not change the VPN, firewall, DNS or proxy settings.
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 800,000 nonzero socket changes, 200,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
-- Sillage keeps the original MacScope directory for existing installations. The local database is `~/Library/Application Support/MacScope/history.sqlite`. Only your account has normal file access. It has no separate database encryption. **Settings → Clear history** deletes activity, pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
+- Sillage keeps history in a [local database](development.md#desktop-build). Only your account has normal file access. It has no separate database encryption. **Settings → Clear history** deletes activity, pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
 - To remove Sillage, first turn off the extension link and remove its extension if installed. Quit the app, then move the Sillage app and its data folder to the Trash. Wireshark and Zeek remain separate.

@@ -1,13 +1,13 @@
 # Sillage
 
-Sillage is a network monitor for macOS. It shows where your apps connect and how much they send and receive. You can trace a spike on the graph back to the connections that carried the traffic, even after the app has quit.
+Sillage is a local network monitor that shows where your apps connect and how much they send and receive. You can trace a spike back to the connections that carried the traffic, even after the app has quit.
 
-[Build from source](#run-locally) · [User guide](docs/guide.md) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [Development](docs/development.md)
+[Build from source](docs/development.md#platform-support) · [User guide](docs/guide.md) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [Development](docs/development.md)
 
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="figures/monitor-dark.png">
-    <img src="figures/monitor-light.png" alt="Sillage on macOS with Loam Browser selected in the app list. The inspector shows its connections alongside the traffic graph.">
+    <img src="figures/monitor-light.png" alt="Sillage with Loam Browser selected in the app list. The inspector shows its connections alongside the traffic graph.">
   </picture>
 </p>
 
@@ -56,7 +56,7 @@ Open **Site traffic** from the toolbar, select a site and [pin a spike](docs/gui
 
 The upload and download peak together. The destination list shows that most of the download came from `imagery.example` while most of the upload went to `sync.example`.
 
-When tabs share a connection, the Mac can count the bytes without knowing which tab received them. Select **Shared / unclear** to see [why traffic stayed unassigned](docs/guide.md#how-to-read-the-numbers).
+When several tabs share a connection, its byte count alone can’t tell you which tab received a download. Select **Shared / unclear** to see [why traffic stayed unassigned](docs/guide.md#how-to-read-the-numbers).
 
 ## Measured downloads
 
@@ -73,16 +73,9 @@ Here, Precision started two minutes into the seven-minute interval. The 47.7 MiB
 
 ## Run locally
 
-Build on macOS 13 or later with the Xcode Command Line Tools. The repository includes the bundled dashboard. We test on Apple silicon.
+For live monitoring, [check the requirements and build the desktop app](docs/development.md#platform-support). The separate development archive lets you test the engine and socket ownership without installing Sillage.
 
-```sh
-git clone https://github.com/salmad3/sillage.git
-cd sillage
-make build
-open release/Sillage.app
-```
-
-Opening Sillage starts a session. Press **⇧⌘P** to pause or **⌘Q** to stop. Sillage samples every three seconds and keeps up to seven days of metadata on your Mac. You can [shorten retention or clear history](docs/guide.md#coverage-and-privacy) in Settings.
+Opening Sillage starts a session. The app samples every three seconds and keeps up to seven days of metadata on your device. You can pause collection, [shorten retention or clear history](docs/guide.md#coverage-and-privacy).
 
 Two features need separate setup.
 
@@ -91,8 +84,8 @@ Two features need separate setup.
 
 ## Monorepo
 
-The [Mac app](scope/Sillage.swift) hosts the [dashboard](web/) and starts the [local engine](scope/engine.py). [Site Inspector](scope/BraveSource/) and its optional [Precision build](scope/Precision/) share a [native messaging helper](scope/brave_host). See the [development guide](docs/development.md) for build targets, tests and diagnostics.
+The [engine](scope/engine.py) records samples and reconstructs transfers for the [dashboard](web/). [Platform adapters](scope/platforms/) read connection data from the operating system. [Site Inspector](scope/BraveSource/) and [Precision](scope/Precision/) share a popup and request filters. Precision adds per-tab measurements with a separate permission.
 
-[Windows development](docs/development.md#windows) covers the shared engine and TCP socket ownership on x64 and ARM64. The desktop app still requires macOS.
+The [development guide](docs/development.md) covers the packages, test suites and browser diagnostics.
 
 [MIT license](LICENSE) · [Third-party notices](docs/development.md#bundled-assets)

@@ -1,14 +1,53 @@
 # Developing Sillage
 
-## Build and test
+## Platform support
 
-Run `make build` at the repository root on macOS 13 or later with Xcode Command Line Tools. The build uses Swift, AppKit and WebKit. It compiles for the host architecture, signs the app locally with an ad hoc signature and checks the finished bundle. The build produces `release/Sillage.app`. It never launches the collector.
+| Target | What you can run | Requirements |
+| --- | --- | --- |
+| [Desktop app](#desktop-build) | Live monitoring, local history and optional [browser](guide.md#set-up-site-inspector) and [packet tools](#packet-lab) | macOS 13 or later with Xcode Command Line Tools |
+| [Windows development archive](#windows) | Offline analysis and TCP ownership checks | Windows x64 or ARM64 with native Python 3.12 or later |
+
+### Desktop build
+
+```sh
+git clone https://github.com/salmad3/sillage.git
+cd sillage
+make build
+open release/Sillage.app
+```
+
+The build compiles the [Swift host](../scope/Sillage.swift) for the local architecture, stages its resources and verifies the ad hoc signature. Opening the app starts monitoring. Press **⇧⌘P** to pause or **⌘Q** to quit. The database stays at `~/Library/Application Support/MacScope/history.sqlite` so an upgrade can reopen existing history.
 
 The engine uses the Python standard library. The app looks for `/opt/homebrew/bin/python3` and falls back to `/usr/bin/python3`. The native messaging helper uses the system interpreter. A regular build uses the bundled [dashboard](../scope/index.html). To change the interface, edit [web](../web/), then run `make deps`, `make pack` and `make build`. Commit the regenerated page with its source.
 
+### Windows
+
+The [Windows adapter](../scope/platforms/windows/tcp.py) reads the IPv4 and IPv6 TCP tables through [IP Helper](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable). Each row identifies the process that owns a socket at the time of the query. The tables supply no byte counts, so the adapter cannot measure a transfer. There is no Windows desktop app or native messaging host yet.
+
+From the repository root in PowerShell, run the shared tests and build the [development archive](../packages/windows/README.md).
+
+```powershell
+python -X utf8 -IB scripts/qa.py portable
+python -X utf8 -IB scripts/bundle.py windows-dev release
+Expand-Archive release/sillage-windows-dev.zip release/windows-check
+python -X utf8 -IB release/windows-check/tests/test_windows_tcp.py
+```
+
+The [Windows jobs](../.github/workflows/ci.yml) extract the archive outside the checkout on x64 and ARM64. The checks open a temporary database, load the routing index and verify ownership of a listener and both ends of a loopback connection for each address family. CI also rebuilds the dashboard, tests the extension workers and renders Site traffic, Measured and both popups with synthetic data.
+
+## Runtime and packaging
+
+The [engine](../scope/engine.py) owns the history schema, retention rules and traffic reports. The [desktop host](../scope/platforms/macos.py) opens the database, holds the session lock and provides the sampler, process inspection and packet tools. Its [browser receiver](../scope/platforms/macos_browser.py) manages registrations and the private socket. [Browser history](../scope/browserlink.py) validates observations and matches them to transfers independently of the receiver.
+
+Tests select [replay](../scope/platforms/replay.py) explicitly. Synthetic observations go through the same analysis, with a separate `replay.sqlite` and no browser listener. On an unsupported system the live entry point stops before opening a database.
+
+The [packager](../scripts/bundle.py) lists shared files once and adds only the files for the requested target. The desktop app includes the standard [Site Inspector files](../scope/components.py). The development ZIP includes replay and the Windows adapter. Both leave out Precision, which requires an explicit build.
+
+## Build and test
+
 Use one Conventional Commit subject per commit and leave the body empty. Put any rationale and test results in the pull request.
 
-Install Node.js 20 or later for tests. From a clean checkout, run the following commands to check the core components without enabling monitoring.
+On macOS, install Node.js 20 or later for the browser tests. Run these commands in a clean checkout to check the core components without enabling monitoring.
 
 ```sh
 make test
@@ -28,6 +67,7 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | Target | What it checks |
 | --- | --- |
 | `make test` | SHA-256 sums for both packet samples and the routing index, synthetic Python tests and the extension worker |
+| `make windows-dev` | Builds `release/sillage-windows-dev.zip` from the same inputs as the PowerShell command |
 | `make test-portable` | Exercises the shared engine with synthetic observations and checks the Windows TCP table decoder |
 | `make check-pack` | Rebuilds the dashboard in a temporary directory and compares it byte for byte with the bundled page |
 | `make test-companion` | Renders the standard and Precision popups and the options page with synthetic responses in both themes |
@@ -42,24 +82,6 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS job](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The two native browser tests run locally.
 
 `make test-native` and `make test-precision` require a separate Apple silicon build of Chrome for Testing at `~/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app`. Both tests ignore `MACSCOPE_CHROMIUM`. The Playwright version in the lockfile installs a different build.
-
-## Platform support
-
-The [engine](../scope/engine.py) owns the history schema, retention rules and traffic reports. The [Mac host](../scope/platforms/macos.py) opens the database, holds the session lock and provides the sampler, browser receiver, process inspection and packet tools. Only macOS can start a live session.
-
-Tests can select [replay](../scope/platforms/replay.py) explicitly. It feeds synthetic observations through the same analysis and stores them in a separate `replay.sqlite`. It has no browser registration or listener. The Mac build leaves replay and the Windows code out of the app.
-
-### Windows
-
-The [Windows adapter](../scope/platforms/windows/tcp.py) reads the IPv4 and IPv6 TCP tables through [IP Helper](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable). A row identifies the process that owns a socket at the time of the query. It carries no byte counts. Sillage keeps those rows out of traffic reports until it can measure transfers on Windows.
-
-Run the shared tests from the repository root in PowerShell with Python 3.12 or later.
-
-```powershell
-python -X utf8 -IB scripts/qa.py portable
-```
-
-On Windows the suite also opens a loopback connection in each address family and verifies that the listener and both ends belong to the test process. The [CI jobs](../.github/workflows/ci.yml) run on x64 and ARM64. Each rebuilds the bundled dashboard, checks the extension workers and renders Site traffic, Measured and the two popups with synthetic data.
 
 ## Screenshots
 
