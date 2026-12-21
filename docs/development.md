@@ -48,6 +48,8 @@ Run `make figures` after installing the test dependencies and Chromium. You can 
 
 The [dashboard fixture](../qa/dashboard-fixture.py) sends synthetic samples through the local engine. It replaces names and addresses with fictional apps and documentation addresses before the [renderer](../qa/dashboard-examples.cjs) opens the dashboard. The renderer checks the visible readings against the engine output. The **Live** indicator reflects the simulated session.
 
+The [Site traffic fixture](../qa/traffic_examples.py) builds seven minutes of socket samples in a temporary database. Precision records begin two minutes later. Both figures use the same browsing session and the app’s normal reporting queries. The renderer pins the peak, checks each destination’s rates and new connections, then selects a measured tab and verifies its downloads by host.
+
 The [site fixture](../qa/site-fixture.py) calls the same report query as Site Inspector on an in-memory database. Only the test accepts documentation addresses as public peers. The [popup test](../qa/site-popup.cjs) checks the totals, opens a warning and simulates a response that arrived between samples.
 
 ## Reconstructing the alert minute

@@ -2,7 +2,7 @@
 
 Sillage is a network monitor for macOS. It shows where your apps connect and how much they send and receive. You can trace a spike on the graph back to the connections that carried the traffic, even after the app has quit.
 
-[Build from source](#run-locally) · [User guide](docs/guide.md) · [Site Inspector](#site-inspector) · [Development](docs/development.md)
+[Build from source](#run-locally) · [User guide](docs/guide.md) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [Development](docs/development.md)
 
 <p>
   <picture>
@@ -43,11 +43,33 @@ Open [Site Inspector](docs/guide.md#set-up-site-inspector) to see which hosts th
 
 A request can finish between two samples. If the active tab saw a response and Sillage missed the connection, the popup can still list its destination as **Seen**. A dash in the traffic column means the byte count is unknown.
 
-In the Mac app, select a site under **Browser activity → Site traffic**. [Pin a spike](docs/guide.md#inspect-a-spike) to see which destinations accounted for the upload, download or new connections at that moment. The graph keeps moving while you read.
+## Live site traffic
+
+Select a site under **Browser activity → Site traffic** and [pin a spike](docs/guide.md#inspect-a-spike). The graph keeps moving while the destination list holds the download rate, upload rate and new connections for the selected sample.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="figures/site-traffic-dark.png">
+    <img src="figures/site-traffic-light.png" alt="Live traffic for atlas.example with the peak pinned at 14:28:15. The graph shows 2.33 MiB/s down, 109 KiB/s up and two new connections.">
+  </picture>
+</p>
+
+The upload and download peak together. The destination list shows that most of the download came from `imagery.example` while most of the upload went to `sync.example`.
 
 When tabs share a connection, the Mac can count the bytes without knowing which tab received them. Select **Shared / unclear** to see [why traffic stayed unassigned](docs/guide.md#how-to-read-the-numbers).
 
-[Precision](docs/guide.md#measure-one-tab) is an optional build of Site Inspector that requires debugger permission. Start measuring in each tab, then reload the pages you want to compare. Under **Site traffic → Measured**, select a site and a tab to see how many bytes the browser reported for each host’s completed responses. Uploads and connection overhead stay outside those counts.
+## Measured downloads
+
+[Precision](docs/guide.md#measure-one-tab) is an optional build of Site Inspector that requires debugger permission. Start measuring in each tab, then reload the pages you want to compare. Under **Site traffic → Measured**, select a site and a tab to see how many bytes the browser reported for each host’s completed responses.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="figures/measured-dark.png">
+    <img src="figures/measured-light.png" alt="Measured downloads for atlas.example across three tabs in two fictional profiles. The selected tab received 23.6 MiB in 82 responses, grouped by destination.">
+  </picture>
+</p>
+
+Here, Precision started two minutes into the seven-minute interval. The 47.7 MiB shown for `atlas.example` covers completed downloads in three tabs over the last five minutes. Uploads and connection overhead stay outside that total.
 
 ## Run locally
 

@@ -34,6 +34,21 @@ function syntheticBridge(f) {
       case 'eventDetail':
         data = f.cases[m.note];
         break;
+      case 'siteTrafficTick':
+        return; // The example clock stays fixed on the last three-second poll.
+      case 'siteTraffic': {
+        const report = m.tabKey ? f.traffic.selected : f.traffic[m.group];
+        if (
+          report &&
+          m.browser === report.browser &&
+          m.group === report.group &&
+          (m.span === report.span || (m.start === report.start && m.end === report.end)) &&
+          (!m.select || m.select === report.selected.key) &&
+          m.tabKey === report.selectedTab?.key
+        )
+          data = report;
+        break;
+      }
       case 'investigate':
         data = m.app
           ? Object.values(m.scope ? f.publicEvidence : f.reviewEvidence).find(
@@ -79,7 +94,7 @@ async function render(browser, f, colorScheme) {
     await page.addInitScript(syntheticBridge, f);
     await page.goto(target);
     const all = (sel) => page.locator(sel).allTextContents();
-    const shot = async (name) => {
+    const shot = async (name, region = page) => {
       await page.mouse.move(0, 0);
       await page.evaluate(async () => {
         await document.fonts.ready;
@@ -94,9 +109,10 @@ async function render(browser, f, colorScheme) {
       for (const ip of text.match(/(?:\d{1,3}\.){3}\d{1,3}/g) || [])
         assert.match(ip, /^(192\.0\.2|198\.51\.100)\./);
       assert.deepEqual(errors, []);
-      const png = await page.screenshot({ animations: 'disabled', scale: 'device' });
-      assert.equal(png.readUInt32BE(16), 2 * page.viewportSize().width);
-      assert.equal(png.readUInt32BE(20), 2 * page.viewportSize().height);
+      const bounds = region === page ? page.viewportSize() : await region.boundingBox();
+      const png = await region.screenshot({ animations: 'disabled', scale: 'device' });
+      assert.equal(png.readUInt32BE(16), 2 * bounds.width);
+      assert.equal(png.readUInt32BE(20), 2 * bounds.height);
       const file = name + '-' + colorScheme + '.png';
       fs.writeFileSync(path.join(out, file), png);
       console.log(file, png.length);
@@ -176,9 +192,68 @@ async function render(browser, f, colorScheme) {
     const foot = await page.locator('.sourceNote').boundingBox();
     assert.ok(foot && foot.y + foot.height <= page.viewportSize().height, 'Accounting notes clipped');
     await shot('investigate');
+
+    await page.setViewportSize(viewport);
+    await trafficFigures(page, f.traffic, shot);
   } finally {
     await context.close();
   }
+}
+
+async function trafficFigures(page, { source, selected }, shot) {
+  const panel = page.locator('#transportDialog');
+  const compact = (s) => s.replace(/\s/g, '');
+  const values = async (selector) => (await panel.locator(selector).allTextContents()).map(compact);
+  const time = (t) => new Date(t * 1000).toISOString().slice(11, 19);
+  const peak = source.timeline.points.reduce((a, b) =>
+    (a.rx + a.tx) / a.elapsed > (b.rx + b.tx) / b.elapsed ? a : b,
+  );
+  const rate = (bytes) => size(bytes / peak.elapsed) + '/s';
+  // Keep the numbers in the README and its image descriptions reproducible.
+  assert.deepEqual(
+    [time(peak.t), rate(peak.rx), rate(peak.tx), peak.newConnections],
+    ['14:28:15', '2.33MiB/s', '109KiB/s', 2],
+  );
+  assert(peak.peers.find((p) => p.name === 'imagery.example').rx > peak.rx / 2);
+  assert(peak.peers.find((p) => p.name === 'sync.example').tx > peak.tx / 2);
+  const tab = selected.selectedTab;
+  assert.deepEqual([size(selected.selected.rx), size(tab.rx), tab.matches], ['47.7MiB', '23.6MiB', 82]);
+  await page.evaluate(() => openTransport('traffic'));
+  await page.click('#stPeak');
+  assert.equal(await page.textContent('#trState'), 'Live · ' + time(source.end));
+  assert.equal(await page.innerText('#sgSite'), source.selected.name);
+  assert.equal(await page.locator('#stGraph').getAttribute('data-time'), String(peak.t));
+  assert.equal(await page.locator('#stGraph').getAttribute('data-pinned'), 'true');
+  assert.deepEqual(await values('.sgLabels strong'), [
+    rate(peak.rx), rate(peak.tx), String(peak.newConnections),
+  ]);
+  assert.deepEqual(
+    await values('#stContributors .sgEntry:not(.sgKeys) span'),
+    peak.peers.flatMap((p) => [p.name, rate(p.rx), rate(p.tx), String(p.newConnections)]),
+  );
+  assert.deepEqual(
+    await values('#stSummary strong'),
+    ['public', 'assigned', 'shared', 'unmatched'].map((key) => size(source.summary[key].traffic)),
+  );
+  await shot('site-traffic', panel);
+
+  await page.click('[data-act="transportSiteGroup"][data-val="measured"]');
+  await panel.locator('.msTab').first().click();
+  await panel.locator('.msTab[aria-pressed="true"]').waitFor();
+  assert.equal(await page.innerText('#stDetail h2'), source.selected.name);
+  const s = selected.summary;
+  assert.deepEqual(
+    await values('.msOverview strong'),
+    [size(s.rx), s.requests, s.sites, s.tabs, s.profiles].map(String),
+  );
+  assert.equal(await panel.locator('.msTab[aria-pressed="true"]').getAttribute('data-key'), tab.key);
+  assert.deepEqual(await values('.stRow[aria-pressed="true"] .stVolume'), [size(selected.selected.rx)]);
+  assert.deepEqual(await values('.msTab strong'), selected.details.map((row) => size(row.rx)));
+  assert.deepEqual(
+    await values('.tmDest span'),
+    selected.hosts.flatMap((row) => [row.name, size(row.rx)]),
+  );
+  await shot('measured', panel);
 }
 
 async function main() {
