@@ -53,6 +53,19 @@ function Copy-ZeekScripts([string] $Root, [string] $Destination) {
     }
 }
 
+function Set-LocalEventPipe([string] $Source) {
+    # libkqueue opens both ends of this close-notification pipe itself.
+    # AppContainers require LOCAL for pipes within the same container.
+    $file = Join-Path $Source 'auxil/libkqueue/src/windows/platform.c'
+    $original = '\\\\.\\pipe\\libkqueue-close-%lu-%d'
+    $local = '\\\\.\\pipe\\LOCAL\\libkqueue-close-%lu-%d'
+    $code = [IO.File]::ReadAllText($file)
+    if ($code.IndexOf($original) -lt 0 -or $code.IndexOf($original) -ne $code.LastIndexOf($original)) {
+        throw 'Unexpected libkqueue close pipe. Review the pinned source.'
+    }
+    [IO.File]::WriteAllText($file, $code.Replace($original, $local))
+}
+
 function Copy-ZeekRuntime([string] $Source, [string] $Destination) {
     $build = Join-Path $Source 'build'
     $scripts = Join-Path $Destination 'scripts'
@@ -69,7 +82,7 @@ function Copy-ZeekRuntime([string] $Source, [string] $Destination) {
 
     $licenses = [IO.Directory]::CreateDirectory("$Destination/licenses").FullName
     foreach ($file in @('auxil/broker/COPYING', 'auxil/broker/caf/LICENSE',
-                        'auxil/libunistd/LICENSE', 'auxil/libunistd/xxhash/LICENSE',
+                        'auxil/libkqueue/LICENSE', 'auxil/libunistd/LICENSE', 'auxil/libunistd/xxhash/LICENSE',
                         'auxil/libunistd/qdecoder/COPYING', 'auxil/libunistd/uuid/COPYING',
                         'auxil/paraglob/COPYING', 'auxil/paraglob/auxil/libaca/LICENSE',
                         'auxil/spicy/LICENSE', 'auxil/spicy/3rdparty/LICENSE.3rdparty',
@@ -107,6 +120,7 @@ try {
     Expand-Archive -LiteralPath flex.zip -DestinationPath flex
     $source = (New-Item -ItemType Directory -Path 'z').FullName
     Expand-ZeekSource $source
+    Set-LocalEventPipe $source
 
     # The release includes its vcpkg ports and manifest. Pin the executable
     # named in its bootstrap metadata instead of using the runner's vcpkg.
