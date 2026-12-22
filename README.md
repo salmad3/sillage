@@ -2,7 +2,7 @@
 
 Sillage is a local network monitor that shows where your apps connect and how much they send and receive. You can trace a spike back to the connections that carried the traffic, even after the app has quit.
 
-[Download and install](#install) · [User guide](docs/guide.md) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [Build from source](docs/development.md#platform-support)
+[Download and install](#install) · [Investigations](#investigate-a-spike-or-alert) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [User guide](docs/guide.md) · [Build from source](docs/development.md#platform-support)
 
 <p>
   <picture>
@@ -15,15 +15,15 @@ Sillage is a local network monitor that shows where your apps connect and how mu
 
 ## Install
 
-Choose a ZIP for your computer. [Sillage 2.14.0](https://github.com/salmad3/sillage/releases/tag/v2.14.0) includes the desktop app, Site Inspector and the optional Precision extension.
+[Sillage 2.15.0](https://github.com/salmad3/sillage/releases/tag/v2.15.0) includes the desktop app, Site Inspector and the optional Precision extension. You can investigate spikes and alerts on both platforms. Only [Run local AI](docs/guide.md#use-the-local-investigator) needs a separate model.
 
 | Download | System |
 | --- | --- |
-| [Mac · Universal](https://github.com/salmad3/sillage/releases/download/v2.14.0/Sillage-2.14.0-macos-universal.zip) | Apple silicon or Intel, macOS 13 or later |
-| [Windows · x64](https://github.com/salmad3/sillage/releases/download/v2.14.0/Sillage-2.14.0-windows-x64.zip) | Intel or AMD |
-| [Windows · ARM64](https://github.com/salmad3/sillage/releases/download/v2.14.0/Sillage-2.14.0-windows-arm64.zip) | Windows 11 on Arm |
+| [Mac · Universal](https://github.com/salmad3/sillage/releases/download/v2.15.0/Sillage-2.15.0-macos-universal.zip) | Apple silicon or Intel, macOS 13 or later |
+| [Windows · x64](https://github.com/salmad3/sillage/releases/download/v2.15.0/Sillage-2.15.0-windows-x64.zip) | Intel or AMD |
+| [Windows · ARM64](https://github.com/salmad3/sillage/releases/download/v2.15.0/Sillage-2.15.0-windows-arm64.zip) | Windows 11 on Arm |
 
-You can [verify the download](docs/guide.md#verify-a-download) against the release [SHA-256 checksums](https://github.com/salmad3/sillage/releases/download/v2.14.0/SHA256SUMS).
+[Verify your ZIP](docs/guide.md#verify-a-download) against the [SHA-256 checksums](https://github.com/salmad3/sillage/releases/download/v2.15.0/SHA256SUMS). If you already use Sillage, follow the [upgrade instructions](docs/guide.md#upgrade-sillage).
 
 ### macOS
 
@@ -43,7 +43,7 @@ Python is included. The desktop uses .NET Framework 4.8 or later and the [WebVie
 Opening Sillage starts monitoring. Rates appear after the second sample, about three seconds later. Sillage keeps up to seven days of metadata on your device. You can pause collection, [shorten retention or clear history](docs/guide.md#coverage-and-privacy).
 
 - To see which sites initiate requests, choose **Settings → Request sources → Set up**, then [load Site Inspector](docs/guide.md#set-up-site-inspector) in your browser.
-- To inspect a saved capture, open [Packet Lab](docs/guide.md#analyze-a-capture). On Windows, run **Set up Packet Lab.cmd** once for full analysis. On macOS, install Wireshark and Zeek separately. The live monitor records no packet contents.
+- To inspect a saved capture, open [Packet Lab](docs/guide.md#analyze-a-capture). On Windows, run **Set up Packet Lab.cmd** once for full analysis. On macOS, [install Wireshark and Zeek separately](docs/development.md#macos-tools). The live monitor records no packet contents.
 
 ## Follow a transfer
 
@@ -92,9 +92,7 @@ When several tabs share a connection, its byte count alone can’t tell you whic
 
 ## Investigate a spike or alert
 
-The **Investigate** button in Site traffic and Review is available in [builds from source](docs/development.md#platform-support) on macOS and Windows. The 2.14.0 downloads predate it.
-
-In the example above, is it usual for `sync.example` to receive most of the upload? Pin the spike and choose **Investigate**. At each of nine earlier download peaks, `imagery.example` received the largest share of the upload. Select the comparison to open any of those samples and see what changed.
+Does `sync.example` usually receive most of the upload when downloads peak? Pin the spike in **Site traffic** and choose **Investigate**. In this example, `imagery.example` received the largest share of the upload at each of nine earlier download peaks. Select [Earlier peaks](docs/guide.md#compare-earlier-peaks) to open any of those samples and see what changed.
 
 <p>
   <picture>
@@ -105,9 +103,9 @@ In the example above, is it usual for `sync.example` to receive most of the uplo
 
 In [Review](docs/guide.md#investigate-one-alert), open an alert and choose **Investigate** beside the assessment. Each finding takes you to the records behind it. If several processes could account for a transfer, Sillage shows the candidates and leaves the question open.
 
-For a second look at an alert, choose [**Run local AI**](docs/guide.md#use-the-local-investigator). The investigator chooses what to check next, follows the evidence and explains what it can’t establish. For example, the busiest process and the largest recipient can appear in the same minute without exchanging a single byte. Sillage checks the socket counters for that pair.
+An app’s busiest process and its largest recipient can appear in the same minute without exchanging a single byte. For an upload alert, choose [**Run local AI**](docs/guide.md#use-the-local-investigator). The investigator can check how much the process sent to that address on the sampled sockets. Open a citation to see the records behind the explanation.
 
-This option uses Qwen3 8B in Ollama on your computer. It starts on request. The ordinary workbench runs without a model.
+The investigator uses Qwen3 8B in Ollama on your computer. It runs only on alerts you select. After a completed analysis, **Watch for a repeat** can follow the same app and rule for up to 30 minutes without calling the model again.
 
 ## Measured downloads
 

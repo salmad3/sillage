@@ -1,6 +1,8 @@
 # Sillage for Windows
 
-Extract the whole ZIP to a folder you control and open **Sillage.exe**. Keep the files together. Choose the x64 build for an Intel or AMD PC and ARM64 for Windows on Arm. Each build includes Python. The window uses .NET Framework 4.8 or later and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+Extract the whole ZIP to a folder you control and open **Sillage.exe**. Keep the files together. Choose the x64 build for an Intel or AMD PC and ARM64 for Windows 11 on Arm. Each build includes Python. The window uses .NET Framework 4.8 or later and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+If you are upgrading, close Sillage and extract the new version into a fresh folder. Open it under the same account to keep using your local history. Run the optional Packet Lab setup in the new folder. If you use Site Inspector, choose **Settings → Request sources → Set up again** and reload the extension. Keep any folder your browser still uses for Precision.
 
 ## First reading
 
@@ -12,6 +14,12 @@ Windows can restrict TCP counters and UDP tracing. Check the coverage notices fi
 - For established TCP connections, the inspector shows smoothed round-trip time and observed retransmitted bytes. A local peer can register 0 ms. Retransmissions already count toward uploads.
 - UDP rows group datagrams by process and endpoint pair. An idle peer can disappear between bursts. A new row need not mean a new handshake.
 - Network totals come from physical adapters. Per-app totals can include loopback, VPN layers and retransmissions. Short transfers, protected processes and activity before the first reading can be missing.
+
+## Investigate a spike or alert
+
+Pin a point in **Site traffic** and choose **Investigate** to compare earlier peaks. In **Review**, select an alert and choose **Investigate** beside the assessment. Select a finding to open the process, destination or browser records behind it.
+
+For an explanation of an individual alert, [set up local AI](https://github.com/salmad3/sillage/blob/v2.15.0/docs/guide.md#use-the-local-investigator) and choose **Run local AI**. Ollama and Qwen3 8B are optional and installed separately. You can follow the original findings without either.
 
 ## Packet Lab
 
@@ -39,6 +47,6 @@ To uninstall, turn off request sources, remove the extension from each browser a
 
 ## Packet Lab sources
 
-The full package includes [Zeek 9.0.2](https://github.com/zeek/zeek/releases/tag/v9.0.2) and [ZeroMQ 4.3.5](https://github.com/zeromq/libzmq/tree/v4.3.5). The [build script](https://github.com/salmad3/sillage/blob/v2.14.0/scripts/zeek.ps1) records the source hashes and the change to Zeek’s internal notification pipe. See `Packet Lab\Zeek` and `Packet Lab\Notices` for the third-party notices.
+The full package includes [Zeek 9.0.2](https://github.com/zeek/zeek/releases/tag/v9.0.2) and [ZeroMQ 4.3.5](https://github.com/zeromq/libzmq/tree/v4.3.5). The [build script](https://github.com/salmad3/sillage/blob/v2.15.0/scripts/zeek.ps1) records the source hashes and the change to Zeek’s internal notification pipe. See `Packet Lab\Zeek` and `Packet Lab\Notices` for the third-party notices.
 
-[User guide](https://github.com/salmad3/sillage/blob/main/docs/guide.md) · [Build and test](https://github.com/salmad3/sillage/blob/main/docs/development.md#windows)
+[User guide](https://github.com/salmad3/sillage/blob/v2.15.0/docs/guide.md) · [Build and test](https://github.com/salmad3/sillage/blob/v2.15.0/docs/development.md#windows)

@@ -1,12 +1,21 @@
 # Using Sillage
 
-[Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
+[Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Local AI](#use-the-local-investigator) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
 
-[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 2.14.0, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
+[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 2.15.0, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
-**Monitoring runs on demand.** Opening Sillage starts a session. The first sample establishes a baseline. For the shortcuts in this guide, use **Ctrl** in place of **⌘** on Windows. Press **⇧⌘P** to pause or resume collection. Press **⇧⌘F** to freeze a moving table while sampling continues. Close the window to stop the engine. Minimizing keeps it running. Nothing starts at login.
+**Monitoring runs on demand.** Opening Sillage starts a session. The first sample establishes a baseline. For the shortcuts in this guide, use **Ctrl** in place of **⌘** on Windows. Press **⇧⌘P** to pause or resume collection. Press **⇧⌘F** to freeze a moving table while sampling continues. Closing the window stops the engine. Minimizing keeps it running until you quit. Sillage doesn’t start at login.
+
+## Upgrade Sillage
+
+[Verify the new ZIP](#verify-a-download) and quit Sillage before replacing the app. Open the new version under the same account to continue using your local history. Sillage stores the database outside the application folder.
+
+- On macOS, replace `Sillage.app` in `~/Applications`.
+- On Windows, extract the entire ZIP into a new folder and open `Sillage.exe` there. If you use the full [Packet Lab](../packages/windows/workbench.md#packet-lab), run **Set up Packet Lab.cmd** in the new folder with Sillage closed.
+
+If you use Site Inspector, choose **Settings → Request sources → Set up again** and reload the extension in each browser. The browser loads [Precision](#measure-one-tab) directly from its folder. Keep that folder in place or load the new copy in the browser before deleting the old one.
 
 ## Start with an unexpected transfer
 
@@ -32,7 +41,7 @@ Screenshots in this guide use fictional apps and simulated traffic.
 - On macOS, in **Connections**, use the filter button and **UDP bound** to find datagram sockets with a local port and no fixed peer. A binding alone cannot show whether a remote host can reach it. **TCP listen** is a separate view.
 - Select **Isolate traffic** for one app’s latest 30 samples. Select another app to follow it, or **Show totals** to return to all physical interfaces. Isolating an app changes the display only. The app inspector’s observed outgoing bytes cover the peer sockets currently visible since their individual baselines.
 - Open **System** or **Review** in the right pane. The bottom status bar also links to processes, peers, listeners and health details.
-- The sliders beside **7d** control the tracks, right pane, compact rows and chart surface. Drag either pane divider to resize it. Double-click a divider to reset its position. Sillage saves these choices locally between sessions. **Settings** offers system, light and dark themes and an optional menu bar throughput display.
+- The sliders beside **7d** control the tracks, right pane, compact rows and chart surface. Drag either pane divider to resize it. Double-click a divider to reset its position. Sillage saves these choices locally between sessions. **Settings** offers system, light and dark themes and an optional throughput display in the Mac menu bar or Windows notification area.
 - Click a sortable heading to sort. Drag header edges to resize columns and right-click a header to hide or restore fields. **Option + ←/→** resizes a focused header. **Shift + F10** opens its menu. Column choices last for the current session. Narrow panes hide some lower priority columns until you restore them from the header menu or widen the pane.
 - **⌘K** finds apps, PIDs, IPs, saved views and commands. **⌘F** opens the table search. In Connections, the sliders beside search filter by interface, scope, state, port, minimum rate, round trip time and pinned apps.
 - Pin up to 30 apps. Find them in the application filter. Save up to 12 named views using the bookmark with a plus. Open the top bookmark to recall or remove a view.
@@ -75,7 +84,7 @@ Change individual rules, thresholds or durations in **Settings → Alert rules**
 
 Choose an item in **Review**. A group can contain several events. Select the event by rule and time above the tabs. The default is the most actionable rule in the group. Click an alert marker in a timeline, an app’s recent alert in Monitor, or a row in **All events** for an individual investigation. Escape closes that view. Reading evidence leaves review status unchanged.
 
-In [builds from source](development.md#platform-support) after 2.14.0, choose **Investigate** beside the assessment. For an upload, select **Largest recipient** to find the address that received the most data. **Process evidence** shows which process sent the most. Those totals describe the same minute. They cannot establish which process sent bytes to a particular address.
+Choose **Investigate** beside the assessment. For an upload, select **Largest recipient** to find the address that received the most data. **Process evidence** shows which process sent the most. Those totals describe the same minute. They cannot establish which process sent bytes to a particular address.
 
 For a connection warning, Sillage looks for the browser report that triggered the alert. If that report has expired, another connection to the same host can’t explain the warning. The table shows the remaining observations without highlighting a replacement.
 
@@ -83,7 +92,7 @@ For a connection warning, Sillage looks for the browser report that triggered th
 - **Visible** counts addresses on overlapping socket sessions. **Active** counts addresses with a nonzero byte change. **New** counts addresses absent from this app’s earlier retained socket history. Each comparison needs at least 90% detail in that minute and the preceding minute. The percentages reflect sampled time. Very short connections and gaps can change these counts. The original rule reading can differ from reconstructed visibility, particularly for alerts recorded before 2.2.
 - **Destinations** groups addresses by network operator. Filter to **At flag** for IPs that appeared in the last sample of this minute. Expand a network for ports, observed bytes and later activity at those same addresses. Select an IP for the app and time in **Investigate**. Follow-up can span up to 30 minutes. Recent alerts, gaps in sampling and heavy system load can shorten coverage. An absent later sample does not prove an exchange stopped. Refresh to include newly acquired samples. Each main list shows up to 150 records. A linked connection check can show up to 60 browser observations.
 - Sillage looks up addresses locally in the November 1, 2026 [IPtoASN](https://iptoasn.com/) routing snapshot. Routes change and many unrelated sites can share an operator. A match to AS30286 includes a privacy note based on [LexisNexis ThreatMetrix](https://risk.lexisnexis.com/global/en/products/threatmetrix). Provider capabilities cannot establish which feature a site used.
-- **Processes** identifies observed processes and their parent IDs when available. Session peaks can come from outside the minute. **Verify** checks today’s executable only if a corresponding live process still matches the app name, process name, PID and start-time checks. It cannot verify past code or browsing intent.
+- **Processes** identifies observed processes and their parent IDs when available. Session peaks can come from outside the minute. **Verify** checks the executable on disk for a matching live process. Windows also checks the exact process creation time against the active session. A signature check cannot verify past code or browsing intent.
 - **Wider view** in the review queue retains the wider group timeline, public versus all-socket switch and app inspection. **Mark reviewed** acts on the whole selected group. Use **All events** to review one event at a time.
 
 <p>
@@ -95,21 +104,23 @@ For a connection warning, Sillage looks for the browser report that triggered th
 
 ### Use the local investigator
 
-Sillage 2.15.0 [built from source](development.md#platform-support) adds an optional investigator for individual alerts on Mac and Windows. The published 2.14.0 downloads predate it. You can still read every original finding without installing a model.
+On macOS and Windows, you can ask a local model to investigate one alert in **Review**. The investigator chooses checks based on what it finds and links its explanation to the records you can inspect. The workbench, including [earlier peak comparisons](#compare-earlier-peaks), works without a model.
 
-1. Install and start [Ollama](https://ollama.com/download) on the same computer. To download [Qwen3 8B](https://ollama.com/library/qwen3:8b), run `ollama pull qwen3:8b` in Terminal or PowerShell. If you already have `qwen3:8b-q4_K_M`, Sillage can use that copy.
-2. Choose **Review**, select the event you want to understand and choose **Investigate → Run local AI**. The first run can take longer while Ollama loads the model. Monitoring continues. **Stop** ends the run and leaves the original evidence open.
+1. Install and start [Ollama](https://ollama.com/download) on the same computer. In Terminal or PowerShell, run `ollama pull qwen3:8b` to download [Qwen3 8B](https://ollama.com/library/qwen3:8b) separately. If you already have `qwen3:8b-q4_K_M`, Sillage can use that copy.
+2. Open **Review**, select the event and choose **Investigate → Run local AI**. The first run can take longer while Ollama loads the model. Each run has a two-minute limit. Monitoring continues. **Stop** ends the run and leaves the original evidence open.
 3. Read the explanation and what remains unclear. Select a citation to see the corresponding records, then **Back to AI** to return. Expand **evidence checks** to see which checks ran and what each found. Sillage’s rules determine the priority and next step. The model can misinterpret the evidence, so check the measurements before acting.
 
 For an upload, start with **Socket check** when it’s available. Suppose one process sent most of the data and one address received most of it. Sillage checks their intersection on the same sockets in the flagged minute. Tied leaders, a reused process ID or incomplete records can leave that link unresolved. Even an exact match says nothing about the contents or purpose of a transfer.
 
-**Refresh evidence** reads the same alert again. It replaces the earlier interpretation, highlights changes to the recorded minutes or nearby alerts and lets you request another analysis.
+After an analysis finishes, **Run again** uses the same records. **Refresh evidence** reads the alert again, clears the previous interpretation and highlights changes in the recorded minutes or nearby alerts. You can then request a new analysis.
 
-With monitoring active, choose **Watch for a repeat** to preview a check for the same app and alert rule. **Start watch** checks for one more matching alert for up to 30 minutes while the investigation stays open. It makes no model calls. You can pause, resume or stop it. Paused time counts toward expiry and appears as a gap. A match shows the time to look for in Review. Refreshing the evidence or closing the investigation ends the watch.
+If monitoring is active when you get a result, choose **Watch for a repeat → Start watch**. Sillage looks for the next alert from the same app and rule for up to 30 minutes while the investigation stays open. The watch makes no model calls. You can pause, resume or stop it. Paused time counts toward expiry and appears as a gap. A match shows the time to look for in Review. Refreshing the evidence or closing the investigation ends the watch.
 
-To run the investigator each time you open an alert investigation, check the option at the bottom of the dialog. It lasts for this monitoring session. Opening the queue alone never starts a run. Closing the investigation stops any unfinished work. A run cannot mark an alert reviewed, change a rule, start a capture or block traffic.
+To run the investigator on alerts you open this session, check the option at the bottom of the dialog. Opening the queue alone never starts a run. Closing the investigation stops unfinished work. Pausing monitoring, changing retention or switching Request sources on or off resets the option. The investigator cannot mark an alert reviewed, change a rule, start a capture or block traffic.
 
-Sillage sends the alert category and selected observations, including counts, amounts, relative times and coverage, to local Ollama at `127.0.0.1:11434`. It omits app and process names, addresses, domains, identifiers, exact timestamps, page contents and packet data. Sillage keeps the analysis in memory and writes no AI reports to history. Use a local Ollama service you control. The service runs separately and has its own logging settings.
+Sillage sends the alert category, rule priority and selected observations, including counts, amounts, relative times and coverage, to local Ollama at `127.0.0.1:11434`. It omits app and process names, addresses, domains, identifiers, exact timestamps, page contents and packet data. Sillage keeps the analysis in memory and writes no AI reports to history. Use a local Ollama service you control. The service runs separately and has its own logging settings.
+
+If you see **AI unavailable**, check that Ollama is running and [list the installed models](https://docs.ollama.com/cli) with `ollama ls`. Look for one of the two local model names above, then choose **Retry**.
 
 ### How much concern is warranted?
 
@@ -147,7 +158,7 @@ Sillage can measure a browser’s connections on its own. To see which sites ini
 
 To revoke access in one browser, remove the extension there. **Turn off** in Sillage removes the helper registrations and erases saved matches, connection checks, related alerts and Precision measurements for every browser. Remove Site Inspector from each browser to revoke its permissions. **Clear history** deletes recordings and pauses monitoring while keeping the setup preference.
 
-The companion has permission to observe HTTP(S) requests on allowed sites. It sends a reduced record through [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). Matched responses can store sensitive hostnames, a reported initiator host or extension ID, IP, effective port and timestamps. No cookies, URL paths, query strings, headers, page contents or tab titles are saved. Browser rows use the same history window as socket metadata with limits of 100,000 matched responses and 20,000 connection checks. The private local socket exists only during enabled collection. The helper can remain idle briefly while disconnected. Standard Sillage socket sampling still covers the browser as a whole, including private windows.
+The companion has permission to observe HTTP(S) requests on allowed sites. It sends a reduced record through [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging). Matched responses can store sensitive hostnames, a reported initiator host or extension ID, IP, effective port and timestamps. No cookies, URL paths, query strings, headers, page contents or tab titles are saved. Browser rows use the same history window as socket metadata with limits of 100,000 matched responses and 20,000 connection checks. The receiver uses a local socket on macOS and a named pipe on Windows. It listens only while collection and Request sources are enabled. The helper can remain idle briefly while disconnected. Standard Sillage socket sampling still covers the browser as a whole, including private windows.
 
 The [browser request API](https://developer.chrome.com/docs/extensions/reference/api/webRequest) can report the initiator of a response. A frame, background worker or extension may originate it. The API restricts access to other extensions’ requests and can omit the initiator. When an extension ID is supplied, compare it with the IDs on that browser’s Extensions page in Developer mode. The companion skips private windows, cached responses, missing server IPs and local server addresses. Many responses will have no matching socket sample.
 
@@ -181,7 +192,7 @@ Two tabs can load the same site over one HTTP/2 or HTTP/3 connection. The networ
 
 Precision is a separate build for Chromium 125 or later with [debugger support](https://developer.chrome.com/docs/extensions/reference/api/debugger). Chrome requires the [debugger permission at installation](https://developer.chrome.com/docs/extensions/reference/api/permissions). That permission gives an extension broad access to a tab, including sensitive request details. The standard build leaves it out.
 
-1. Both desktop downloads include the `Sillage Precision` folder. If you build from source on macOS, run `make build precision`. Open Sillage and choose **Settings → Request sources → Set up**. Resume monitoring. If you already use the standard extension, you can try Precision in a separate regular profile.
+1. Each desktop ZIP includes the `Sillage Precision` folder. If you build from source on macOS, run `make build precision`. Open Sillage and choose **Settings → Request sources → Set up**. Resume monitoring. If you already use the standard extension, you can try Precision in a separate regular profile.
 2. Open that profile’s Extensions page. With **Developer mode** on, choose **Load unpacked** and select `Sillage Precision` in the extracted folder or `release/Sillage Precision` for a local Mac build. Keep the folder in place. Both builds use the same extension ID, so each profile can load only one. To switch builds within a profile, remove the existing extension first.
 3. On a public site, open the popup and choose **This tab → Start measuring**. Use the page or reload it to measure a fresh load. Choose **Site** to return to the site overview. The measurement continues there and when you close the popup. The **REC** badge marks the tab. Repeat in a second tab to compare them.
 4. In Sillage, open **Browser activity → Site traffic → Measured**. Select the site, then match the profile and tab labels to the popup. The destination list updates as responses finish. To filter by profile or compare protocols, open **Browser activity → Tabs** and choose **Refresh** after the next sample.
@@ -234,7 +245,7 @@ The seven-minute view shows individual polls. Longer views group them into time 
 
 ### Compare earlier peaks
 
-In [builds from source](development.md#platform-support) after 2.14.0, pin a sample and choose **Investigate**. Without a pin, the button opens the latest sample, even when **Last active** shows an earlier transfer. The investigation holds the graph still while monitoring continues. Press **Escape** to return to Site traffic.
+In **Site traffic**, pin a sample and choose **Investigate**. Without a pin, the button opens the latest sample, even when **Last active** shows an earlier transfer. The investigation holds the graph still while monitoring continues. Press **Escape** to return to Site traffic.
 
 Select a finding to highlight its source row. **Earlier peaks** lists comparable moments on the same graph. Select a time to open that sample and **Back** to return. A connection that several sites used during the original interval stays shared when you look at a single sample.
 
@@ -262,7 +273,7 @@ These measurements can miss short-lived traffic or combine activity from several
 
 Open **Review → Browser activity** or **Settings → Browser activity** while monitoring runs. Use **Refresh** to update **Connection checks** and **Request sources**. Both use observations from Site Inspector.
 
-**Request sources** shows up to the latest 100 matching response observations in the chosen range. Filter by site, extension ID, navigation or unknown origin. Select one to see its initiator, destination, public IP, port and time. Several records can describe one page. Saved records do not identify a tab. Browsers restrict visibility of other extensions. The main Review queue can also include native apps without a browser source.
+**Request sources** shows up to the latest 100 matching response observations in the chosen range. Filter by site, extension ID, navigation or unknown origin. Select one to see its initiator, destination, public IP, port and time. One page can generate several records, and the saved matches alone cannot identify a tab. Browsers restrict visibility of other extensions. The main Review queue can also include native apps without a browser source.
 
 **Connection checks** records selected [browser request events](https://developer.chrome.com/docs/extensions/reference/api/webRequest) even when a secure connection fails before an IP becomes available. These records contain a time, hostname, port, an initiator if available, and an allowlisted status label. Failed responses can lack a verifiable public endpoint. Obvious local domains and literal addresses are skipped for these checks. There is no interception, active probing, decryption or certificate capture. The browser’s error code is evidence of what the browser reported. It cannot establish malicious intent or show that encryption was defeated.
 
@@ -278,7 +289,7 @@ The **Link** panel reports local delivery. A match also requires the network sam
 
 The [BadSSL project](https://github.com/chromium/badssl.com) provides public test hosts with intentionally invalid certificates. Sillage identifies a linked alert confined to the expired, host-mismatch and self-signed test hosts. It leaves the alert in Review and respects the browser’s warnings.
 
-For a connection alert, **Request sources** shows only the browser reports linked to that alert. The **All browser traffic** section and **Destinations** show browser-wide context. Other tabs and background requests may be active at the same time. A page navigation can lack a reported initiating site.
+For a connection alert, **Request sources** shows only the browser reports linked to that alert. Expand **traffic around this alert** under the browser’s name or open **Destinations** for browser-wide context. Other tabs and background requests may be active at the same time. A page navigation can lack a reported initiating site.
 
 ## Check the extension link
 
@@ -294,7 +305,7 @@ If you installed Sillage in `~/Applications`, run `python3 -IB scripts/doctor.py
 
 ## Analyze a capture
 
-On Windows, run **Set up Packet Lab.cmd** next to **Sillage.exe**, then reopen Sillage. The [setup command](../packages/windows/workbench.md#packet-lab) downloads Wireshark once. Zeek comes with the workbench. On macOS, [install Wireshark and Zeek](development.md#packet-lab) separately. Look for **Wireshark and Zeek** beside the packet count after an import.
+On Windows, close Sillage and run [**Set up Packet Lab.cmd**](../packages/windows/workbench.md#packet-lab) next to **Sillage.exe**. Setup downloads Wireshark into the same folder as the bundled Packet Lab tools. Reopen Sillage to use Wireshark and the included copy of Zeek. On macOS, [install Wireshark and Zeek](development.md#macos-tools) separately. Look for **Wireshark and Zeek** beside the packet count after an import.
 
 Open **Packet Lab → Try synthetic sample**. The example starts with a lookup for `hello.example`. In **DNS**, follow the answer `203.0.113.80` back to **Connections**. The browser contacted that address and received a reply. **HTTP** shows the GET and its response code. **TLS** is empty because the example used plain HTTP.
 
@@ -308,16 +319,20 @@ The original file stays in place. The tools work locally on a temporary copy. Th
 
 ## Verify a download
 
-Download [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v2.14.0/SHA256SUMS) with your ZIP. Open a terminal in the download folder. On a Mac, run the following command.
+Save [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v2.15.0/SHA256SUMS) alongside the ZIP and open a terminal in that folder. On a Mac, calculate the checksum with `shasum`.
 
 ```sh
-shasum -a 256 Sillage-2.14.0-macos-universal.zip
+shasum -a 256 Sillage-2.15.0-macos-universal.zip
 ```
 
-On Windows, run this in PowerShell. Substitute `arm64` for `x64` on Arm.
+On Windows, run the PowerShell command for the ZIP you downloaded.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Sillage-2.14.0-windows-x64.zip
+# Intel or AMD
+Get-FileHash -Algorithm SHA256 .\Sillage-2.15.0-windows-x64.zip
+
+# Windows on Arm
+Get-FileHash -Algorithm SHA256 .\Sillage-2.15.0-windows-arm64.zip
 ```
 
 Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignoring letter case. If the values differ, discard the ZIP. A match confirms that your file agrees with the published checksum. It cannot authenticate the publisher.

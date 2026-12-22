@@ -81,7 +81,9 @@ Tests select [replay](../scope/platforms/replay.py) explicitly. Synthetic observ
 
 The [packager](../scripts/bundle.py) lists shared files once and adds only the files for the requested target. The desktop app includes the standard [Site Inspector files](../scope/components.py). The standalone monitor contains the live TCP modules and viewer. The development archive includes the shared engine and replay. The Mac build produces Precision separately. The Windows workbench ZIP keeps Precision beside the standard extension. Only the selected build runs in a browser profile.
 
-For a public release, follow [Signing the desktop builds](signing.md). The signing workflow runs the desktop tests before it requests approval for either platform.
+The Windows workbench packages [its guide](../packages/windows/workbench.md) as `README.md`. Update it alongside the [download links](../README.md#install) and [checksums](guide.md#verify-a-download) before building a release. Use the three desktop ZIPs from a single successful [Actions run](../.github/workflows/ci.yml) and tag the exact commit it tested. Publish the inner ZIPs under their versioned filenames and calculate `SHA256SUMS` over those files.
+
+The standard build uses an ad hoc signature on macOS and leaves the Windows launchers unsigned. For Developer ID notarization or Authenticode, follow [Signing the desktop builds](signing.md) and use the verified output of that workflow.
 
 ## Build and test
 
@@ -113,7 +115,7 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | `make test-portable` | Exercises the shared engine, process attribution, TCP counters and viewer. Windows also runs native checks |
 | `make check-pack` | Rebuilds the dashboard in a temporary directory and compares it byte for byte with the bundled page |
 | `make test-companion` | Renders the standard and Precision popups and the options page with synthetic responses in both themes |
-| `make test-traffic` | Exercises Site traffic, Measured and linked investigations with offline fixtures through both desktop message formats. Requires Chromium and the QA dependencies |
+| `make test-traffic` | Exercises Site traffic, Measured, linked investigations and local AI controls with offline fixtures through both desktop message formats. Requires Chromium and the QA dependencies |
 | `make figures` | Checks the [displayed measurements](#screenshots) and renders both themes in `figures/` |
 | `make test-import` | Exercises Wireshark and Zeek with the bundled examples and generated protocol and reassembly tests |
 | `make test-ui` | Regenerates the ignored `qa/fixture.json` and tests the dashboard and companion. Requires the packet tools |
@@ -121,9 +123,11 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | `make precision` | Builds an unpacked copy with debugger and local storage permissions in `release/Sillage Precision` |
 | `make test-precision` | Tests two tabs on one HTTP/2 connection and a second profile. Uses the same cached browser as `make test-native` and an ephemeral loopback server |
 
-The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS job](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The two native macOS browser tests run locally.
+The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS job](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, investigations, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The two native macOS browser tests run locally.
 
 The Windows jobs test each extracted x64 and ARM64 workbench twice. They run the [built-in reader](../qa/windows_lab.py), invoke the same setup command a user would run, then [check the full analyzers](../qa/windows_deep.py) against the Mac reference. Both passes exercise the desktop with `--verify`. The [Zeek workflow](../.github/workflows/zeek.yml) builds the x64 runtime once and caches it by the build script digest. A first build can take about an hour.
+
+Both the Mac and Windows jobs replay alert investigations with scripted model replies. They require no Ollama installation.
 
 Other Windows checks cover live IPv4 and IPv6 [TCP path counters](../tests/test_windows_collector.py), [UDP transfers](../tests/test_windows_udp.py), [history](../tests/test_windows_history.py), the dashboard, native messaging and both extensions. The [browser test](../qa/windows.cjs) runs Chrome for Testing in disposable profiles against a [local HTTP/3 server](../qa/h3/Program.cs). The server checks that the two responses share a connection. An independent browser observer checks the encoded lengths. The test verifies loopback exclusion first, then maps the fixture peer to a public address in the test worker and, for the standard extension, the test sampler. All transfers stay on loopback. The workflow uploads the Zeek runtime, the universal Mac ZIP and both Windows workbench ZIPs. It excludes captures, analyzer logs and browser profiles.
 
@@ -141,7 +145,7 @@ The [Site traffic fixture](../qa/traffic_examples.py) builds seven minutes of so
 
 Both desktop hosts use the [investigation module](../scope/investigations.py). Each `sillage.investigation/v1` response carries a kind, an anchor, a revision, observation times and findings. A finding names an evidence section. Its optional row index refers only to the array in that response. A request source can link several rows when one initiator contacted several hosts. A missing index leaves the whole section available for inspection. A client must discard the links when it replaces the response.
 
-- `eventDetail` checks the note ID, app and event time. The [alert checks](../scope/alert_findings.py) read the same report as Review, including its coverage and truncation flags.
+- `eventDetail` checks the note ID, app and event time. The [alert checks](../scope/alert_findings.py) read the same report as Review, including its coverage and truncation flags. On Windows, **Verify** requires a match between the recorded task and the current process creation time. If Windows reuses a PID between the socket and process snapshots, Sillage keeps the observed bytes and withholds verification for the conflicting interval.
 - `siteTraffic` retains the displayed graph and one replacement in memory. `spikeDetail` accepts its revision, a plotted timestamp and an optional track. The [comparison](../scope/spike.py) uses those points directly. Running the socket query again over a shorter interval could hide a competing site on a reused connection.
 - Precision uses a separate, bounded [query](../scope/tabtraffic.py) for response completions. Individual polls end at the plotted second. A longer bin starts at the plotted second and ends just before the next boundary, clipped to the report. The response includes a separate read time and uses profile and tab numbers local to that sample.
 
@@ -155,9 +159,9 @@ The [site fixture](../qa/site-fixture.py) calls the same report query as Site In
 
 The [investigator](../scope/investigator.py) accepts an alert revision from the workbench. The workbench uses `start`, `poll` and `cancel` for inference. The last two also require the job identifier. A separate `watch` read checks for a later alert of the same kind and app. The engine derives both from the revision, permits at most a 30-minute lookback and returns only the first matching time and rule. Refreshing calls `eventDetail` with the original identity and replaces the revision. Neither the bridge nor model can supply SQL, a prompt, an endpoint or an executable.
 
-The [checks](../scope/alert_tools.py) take a bounded snapshot while the engine holds its lock. The socket check reconciles the full send total and both leaders’ totals before reporting their overlap. A worker then releases one redacted observation at a time to the model. It can follow up on a recipient after checking the rankings, and test the socket link after examining both parties. Required checks depend on the evidence available. Each check runs at most once. The model can stop early when only optional checks remain. The two-minute deadline covers the whole run.
+The [checks](../scope/alert_tools.py) take a bounded snapshot while the engine holds its lock. The socket check reconciles the full send total and both leaders’ totals before reporting their overlap. Each model request includes the alert context and the redacted results of the checks selected so far. It can follow up on a recipient after checking the rankings, and test the socket link after examining both parties. Required checks depend on the evidence available. Each check runs at most once. The model can stop early when only optional checks remain. The two-minute deadline covers the whole run.
 
-The [Ollama client](../scope/local_model.py) uses fixed local model tags, checks for local weights and uses [structured responses](https://docs.ollama.com/capabilities/structured-outputs). An unknown check, missing citation or invalid answer cannot replace an assessment. The model writes the interpretation and uncertainty. Sillage supplies the measurements, priority, next step and navigation targets. A valid response can still be wrong about the evidence.
+The [Ollama client](../scope/local_model.py) accepts two [local model tags](guide.md#use-the-local-investigator), checks the reported format, architecture, size and remote flags, and requests [structured responses](https://docs.ollama.com/capabilities/structured-outputs). An unknown check, missing citation or invalid answer cannot replace an assessment. The model writes the interpretation and uncertainty. Sillage supplies the measurements, priority, next step and navigation targets. Model metadata alone cannot authenticate the weights. A valid response can still misinterpret the records.
 
 Run `make test-portable` for the scripted decision loop, cancellation, redaction and model protocol tests. `make test-traffic` runs the [interface replay](../qa/advisor.cjs) with both host message formats. Neither requires Ollama or a user profile.
 
