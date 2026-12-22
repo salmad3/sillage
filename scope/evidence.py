@@ -166,12 +166,13 @@ def _owner(owners, pid, name, first, last):
 def _processes(engine, now, app, floor, during, owners):
     # tasks stores session peaks, never per-sample CPU or resident memory.
     # Socket owners survive in the result even if the task row was evicted.
+    task_ids = {}
     rows = engine.db.execute(
-        """SELECT pid,name,ppid,first,last,cpu,rss FROM tasks
+        """SELECT id,pid,name,ppid,first,last,cpu,rss FROM tasks
            WHERE app=? AND last>? AND first<=?""",
         (app, max(floor - 1, during.start), during.end),
     )
-    for pid, name, ppid, first, last, cpu, rss in rows:
+    for task_id, pid, name, ppid, first, last, cpu, rss in rows:
         # A missing socket sample or expired socket detail says nothing
         # about process collection. Keep independently retained task spans.
         span = during.overlap(last if first < floor else first, last, socket=False)
@@ -185,18 +186,30 @@ def _processes(engine, now, app, floor, during, owners):
         if p.get("ambiguous") or p["cpu"] is not None:
             p.update(ambiguous=True, ppid=None, cpu=None, rss=None, partial=True)
         else:
+            task_ids[pid, name] = task_id
             p.update(ppid=ppid, cpu=cpu, rss=rss, partial=span != (first, last))
     current = engine.current or {}
     running = {}
     if engine.live and 0 <= now - current.get("ts", 0) <= 15:
         running = {
-            (p["pid"], p["name"]): p.get("started", 0)
+            (p["pid"], p["name"]): p
             for p in current.get("processes", [])
             if p["app"] == app and p["pid"] > 0
         }
     for key, p in owners.items():
-        started = running.get(key, 0)
+        live = running.get(key, {})
+        started = live.get("started", 0)
         present = p["cpu"] is not None and 0 < started <= p["first"]
+        # Windows creation times can differ within a single second. Only
+        # forward the exact token when the live task owns this historical row.
+        if present and "lifetime" in live:
+            task_id, conflict = engine.current_task(live)
+            present = task_id == task_ids[key]
+            if conflict is not None and during.start < conflict <= during.end:
+                p.update(ambiguous=True, ppid=None, cpu=None, rss=None, partial=True)
+                present = False
+            if present:
+                p["lifetime"] = live["lifetime"]
         p.update(
             atEvent=p["last"] == during.end,
             present=present,

@@ -277,6 +277,43 @@ class EvidenceTest(unittest.TestCase):
         self.assertFalse(composite["present"])
         self.assertIsNone(composite["cpu"])
 
+    def test_windows_lifetime_only_for_a_matching_live_process(self):
+        # Windows creation ticks exceed the exact integer range of JavaScript.
+        lifetime = "134444735900012345"
+        self.push(0, processes=[dict(process(), lifetime=lifetime)])
+        note = self.note(0, "cpu")
+        (current,) = self.inspect(note)["processes"]
+        self.assertTrue(current["present"])
+        self.assertEqual(current["lifetime"], lifetime)
+
+        self.now += 16
+        (stale,) = self.inspect(note)["processes"]
+        self.assertFalse(stale["present"])
+        self.assertNotIn("lifetime", stale)
+
+        # A PID can be reused within the same rounded start second.
+        replacement = dict(process(), lifetime="134444735900012346")
+        self.push(21, processes=[replacement])
+        (reused,) = self.inspect(note)["processes"]
+        self.assertFalse(reused["present"])
+        self.assertNotIn("lifetime", reused)
+        (composite,) = self.inspect(self.note(21, "cpu"))["processes"]
+        self.assertTrue(composite["ambiguous"])
+        self.assertNotIn("lifetime", composite)
+
+    def test_socket_owner_replaced_between_windows_snapshots(self):
+        self.push(0, processes=[process(app="Other", pid=52)])
+        task = dict(process(), lifetime="134444735900012346")
+        peer = dict(socket(tx=999), proto="UDP", lifetime="134444735900012345")
+        self.push(3, peer, processes=[task])
+        note = self.note(3, "burst")
+        self.push(6, processes=[task])
+        (owner,) = self.inspect(note)["processes"]
+        self.assertEqual(owner["tx"], 999)
+        self.assertTrue(owner["ambiguous"])
+        self.assertFalse(owner["present"])
+        self.assertNotIn("lifetime", owner)
+
     def test_committed_delta_survives_metadata_lag(self):
         for second in range(0, 121, 3):
             self.push(second, socket())

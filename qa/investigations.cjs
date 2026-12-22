@@ -18,7 +18,9 @@ function bridge({ f, windows }) {
   // Exercise untrusted process labels without turning them into markup.
   if (windows) {
     const note = group.notes.find((note) => note.kind === 'burst');
-    f.cases[note.id].processes[0].name += ' <x-qa>';
+    const owner = f.cases[note.id].processes[0];
+    owner.name += ' <x-qa>';
+    owner.lifetime = '134413853410012345';
   }
   function postMessage(m) {
     if (m.action === 'siteTrafficTick') {
@@ -32,6 +34,10 @@ function bridge({ f, windows }) {
         break;
       case 'icons':
         data = {};
+        break;
+      case 'identity':
+        window.test.identity = m;
+        data = { signature: 'valid', path: 'Rook Sync' };
         break;
       case 'siteTraffic':
         window.test.reads++;
@@ -205,10 +211,16 @@ async function exercise(browser, f, windows) {
   await click('[data-act="transportClose"]');
   await click('#pages [data-val="signals"]');
   const explain = '#caseInline [data-act="caseExplain"]';
-  await click(explain);
-  await proof.waitFor();
   const burst = f.triage.groups[0].notes.find((note) => note.kind === 'burst');
   const detail = f.cases[burst.id];
+  await click('#caseInline [data-act="caseVerify"]');
+  await page.locator('#caseInline .cfIdentity').getByText('Signature · valid').waitFor();
+  const identity = await page.evaluate(() => window.test.identity);
+  assert.equal(identity.pid, detail.processes[0].pid);
+  assert.equal(identity.started, detail.processes[0].started);
+  assert.equal(identity.lifetime, windows ? '134413853410012345' : undefined);
+  await click(explain);
+  await proof.waitFor();
   const before = await dialog.innerText();
   assert.ok(before.includes(burst.app));
   assert.ok(before.includes(burst.title));

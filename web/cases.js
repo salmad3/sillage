@@ -241,6 +241,7 @@ function casePrivacy(asn) {
     ? '<div class="cfLine"><strong>Privacy</strong><span>ThreatMetrix provides device profiling for fraud prevention. A network match alone cannot confirm fingerprinting or identify the site.</span></div>'
     : '';
 }
+const caseProcessKey = (p) => p.pid + '-' + (p.lifetime ?? p.started);
 function caseBrief(d) {
   const a = d.assessment,
     n = d.note;
@@ -258,7 +259,7 @@ function caseBrief(d) {
       : `<div class="cfLine"><strong>Request source</strong><span>${names.length === 1 ? esc(names[0]) + ' · ' + (at.find((m) => m.source)?.kind === 'extension' ? 'extension ID' : 'initiator') + (n.kind === 'spread' ? ' matched to an arriving IP' : ' in the same sample') : names.length ? N(names.length) + ' possible initiators at the flag' : matches.length ? N(matches.length) + ' request matches in this minute' : 'Unknown · no matching request was recorded.'}</span>${caseButton('caseTab', matches.length ? 'View matches' : 'Why?', 'origins')}</div>`;
   const active = d.processes.filter((p) => p.tx || p.rx);
   const owner = active.length === 1 ? active[0] : null;
-  const ident = owner && caseState.signatures.get(owner.pid + '-' + owner.started);
+  const ident = owner && caseState.signatures.get(caseProcessKey(owner));
   const proc =
     active.length && ['upload', 'burst', 'spread', 'first'].includes(n.kind)
       ? `<div class="cfLine"><strong>Traffic owner</strong><span>${active.length === 1 ? esc(active[0].name) + ' · PID ' + active[0].pid : N(active.length) + ' processes with transfers'}${d.truncated ? ' shown' : ''}</span>${owner?.present && !ident ? caseButton('caseVerify', 'Verify signature', d.processes.indexOf(owner)) : caseButton('caseTab', 'Processes', 'processes')}</div>${caseSignature(ident)}`
@@ -407,7 +408,7 @@ function caseProcesses(c) {
     .join('');
   const procs = d.processes
     .map((p, i) => {
-      const id = c.signatures.get(p.pid + '-' + p.started);
+      const id = c.signatures.get(caseProcessKey(p));
       return `<div class="cfProc"><div><b>${esc(p.name)}</b><small>PID ${p.pid}${p.ppid != null ? ' · Parent ' + p.ppid : ''}${!p.atEvent ? ' · Earlier in minute' : ''}</small></div><span>${byte(p.tx)}</span><span>${p.cpu == null ? '—' : pct(p.cpu)}</span><span>${byte(p.rss)}</span><span>${p.present ? btn('caseVerify', id?.busy ? 'Checking…' : id?.signature ? 'Recheck' : 'Verify', '', 'caseAction', i, id?.busy ? 'disabled' : 'title="Verify the running executable on disk"') : '—'}</span></div>${caseSignature(id)}`;
     })
     .join('');
@@ -569,11 +570,13 @@ async function caseAction(a, v, b) {
     case 'caseVerify': {
       const p = c.detail.processes[+v];
       if (!p?.present) return;
-      const k = p.pid + '-' + p.started;
+      const k = caseProcessKey(p);
       c.signatures.set(k, { busy: true });
       drawCase(c);
       try {
-        const id = await request('identity', { pid: p.pid, started: p.started });
+        const query = { pid: p.pid, started: p.started };
+        if (p.lifetime) query.lifetime = p.lifetime;
+        const id = await request('identity', query);
         c.signatures.set(k, id);
       } catch (e) {
         c.signatures.set(k, { error: e.message });

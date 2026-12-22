@@ -217,6 +217,7 @@ class Engine:
         self.apps = {}
         self.opened = {}
         self.tasks = {}
+        self.task_conflicts = {}
         self.first = True
         self.last_write = 0
         self.last_prune = 0
@@ -692,6 +693,7 @@ class Engine:
             writes.extend(v for k, v in self.tasks.items() if k not in tasks)
             self.write_tasks(writes)
             self.tasks = tasks
+            self._check_socket_owners(s, t)
             if flush:
                 self.last_write = t
         self.current = s
@@ -896,6 +898,25 @@ class Engine:
                 else:
                     item["cpu"] = item["rss"] = 0
         return dict(rows=results, total=total, offset=off, span=span)
+
+    def _check_socket_owners(self, sample, t):
+        # A PID can change hands between Windows socket and process reads.
+        # Keep the conflict with the live task, even after the socket closes.
+        if self.task_conflicts:
+            self.task_conflicts = {k: v for k, v in self.task_conflicts.items() if k in self.tasks}
+        live = {p["pid"]: p for p in sample["processes"] if p.get("lifetime")}
+        if not live:
+            return
+        for flow in sample["flows"]:
+            p = live.get(flow["pid"])
+            if (p and flow.get("lifetime") != p["lifetime"]
+                    and flow["app"] == p["app"] and flow["name"] == p["name"]):
+                self.task_conflicts[keyproc(p)] = t
+
+    def current_task(self, process):
+        key = keyproc(process)
+        task = self.tasks.get(key)
+        return (task[0] if task else None), self.task_conflicts.get(key)
 
     def inspect(self, q):
         pid, started = int(q["pid"]), int(q["started"])
