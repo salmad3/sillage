@@ -15,14 +15,16 @@ from bundle import ROOT, source
 def verify(directory):
     app = directory / "Sillage.app"
     binary = app / "Contents/MacOS/Sillage"
+    events = app / "Contents/MacOS/SillageEvents"
     helper = app / "Contents/Resources/brave_host"
-    for path in (binary, helper):
+    for path in (binary, events, helper):
         if path.stat().st_mode & 0o777 != 0o755:
             raise ValueError(f"Incorrect executable permissions for {path.name}")
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     if info["CFBundleShortVersionString"] != (ROOT / "VERSION").read_text(encoding="ascii").strip():
         raise ValueError("Unexpected app version")
-    subprocess.run(["/usr/bin/lipo", binary, "-verify_arch", "arm64", "x86_64"], check=True)
+    for path in (binary, events):
+        subprocess.run(["/usr/bin/lipo", path, "-verify_arch", "arm64", "x86_64"], check=True)
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict",
                     "--all-architectures", app], check=True)
 

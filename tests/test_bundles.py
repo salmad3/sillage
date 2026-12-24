@@ -19,7 +19,7 @@ class BundleTests(unittest.TestCase):
             files = {p.name for p in (target / "BraveSource").iterdir()}
             self.assertEqual(files, set(bundle.SITE_INSPECTOR))
             self.assertEqual({p.name for p in (target / "platforms").iterdir()},
-                             {"__init__.py", "macos.py", "macos_browser.py"})
+                             {"__init__.py", "macos.py", "macos_browser.py", "macos_events.py"})
             self.assertTrue((target / "brave_host").is_file())
             for name in ("alert_tools.py", "investigator.py", "local_model.py"):
                 self.assertEqual((target / name).read_bytes(), (bundle.SCOPE / name).read_bytes())

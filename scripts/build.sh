@@ -70,18 +70,30 @@ compile_desktop() {
       -framework AppKit -framework WebKit -framework UniformTypeIdentifiers \
       "$source_dir/Sillage.swift" -o "$2"
 }
+# A separate process, so a change in the private framework cannot stop the app.
+compile_events() {
+    /usr/bin/xcrun clang -target "$1-apple-macos13.0" -fobjc-arc -O2 -Wall -Wextra \
+      -ffile-prefix-map="$work"=. -framework Foundation "$source_dir/SillageEvents.m" -o "$2"
+}
 binary="$app/Contents/MacOS/Sillage"
+events="$app/Contents/MacOS/SillageEvents"
 if [ "$#" -eq 2 ]; then
-    compile_desktop arm64 "$stage/arm64"
-    compile_desktop x86_64 "$stage/x86_64"
+    for arch in arm64 x86_64; do
+        compile_desktop "$arch" "$stage/$arch"
+        compile_events "$arch" "$stage/events-$arch"
+    done
     /usr/bin/lipo -create "$stage/arm64" "$stage/x86_64" -output "$binary"
+    /usr/bin/lipo -create "$stage/events-arm64" "$stage/events-x86_64" -output "$events"
 else
     compile_desktop "$(uname -m)" "$binary"
+    compile_events "$(uname -m)" "$events"
 fi
 # Finder can attach custom metadata to a freshly built app in iCloud Drive.
 # Remove Finder-only metadata from this new staging bundle before signing.
 /usr/bin/xattr -dr com.apple.FinderInfo "$app" 2>/dev/null || true
 /usr/bin/xattr -dr com.apple.ResourceFork "$app" 2>/dev/null || true
+# Sign nested code before the app that seals it.
+/usr/bin/codesign --force --sign - --timestamp=none --identifier local.macscope.events "$events"
 /usr/bin/codesign --force --sign - --timestamp=none "$app"
 /usr/bin/codesign --verify --all-architectures --deep --strict "$app"
 if [ -d "$destination" ]; then mv "$destination" "$stage/previous.app"; fi

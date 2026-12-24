@@ -17,6 +17,8 @@ import subprocess
 import time
 from functools import lru_cache
 
+import closures
+
 
 _PS = ("/bin/ps", "-axww", "-o", "pid=,ppid=,pcpu=,rss=,lstart=,comm=")
 _TOOL_ENV = {"LC_ALL": "C", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
@@ -48,6 +50,8 @@ _STATES = {
     "SYNSENT": "SYN_SENT",
     "LASTACK": "LAST_ACK",
 }
+# A closed socket keeps the identity from its last poll.
+_POLLED = ("id", "app", "name", "started", "ppid", "family", "service", "interface")
 _MONTHS = {
     name: i + 1 for i, name in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())
 }
@@ -79,6 +83,15 @@ def process_start(month, day, clock, year):
     return calendar.timegm((int(year), _MONTHS[month], int(day), hour, minute, second))
 
 
+def app_label(executable):
+    """Return the app and process names without keeping the path."""
+    name = _label(os.path.basename(executable))
+    # Preserve independent executables (including CLI children of a shell)
+    # while grouping nested helpers by their outermost macOS app bundle.
+    bundle = _BUNDLE.search(executable)
+    return (_label(bundle.group(1)) if bundle else name), name
+
+
 def _processes(raw):
     result = {}
     for line in raw.splitlines():
@@ -93,11 +106,7 @@ def _processes(raw):
         executable = fields[9].strip()
         if ppid == os.getpid() and executable == "/bin/ps":
             continue
-        name = _label(os.path.basename(executable))
-        # Preserve independent executables (including CLI children of a shell)
-        # while grouping nested helpers by their outermost macOS app bundle.
-        bundle = _BUNDLE.search(executable)
-        app = _label(bundle.group(1)) if bundle else name
+        app, name = app_label(executable)
         result[pid] = dict(
             app=app,
             name=name,
@@ -159,6 +168,16 @@ def _state(raw, proto, local_port, remote, remote_port):
     return "BOUND" if local_port else "UNBOUND"
 
 
+def _identity(owner, proto, family, local, lport, remote, rport, iface):
+    # Wildcard sockets on different interfaces can share a local port.
+    return (owner["pid"], owner["started"], owner["name"], proto, family, local, lport,
+            remote, rport, iface if remote == "*" else "")
+
+
+def _digest(identity):
+    return hashlib.blake2b(repr(identity).encode(), digest_size=12).hexdigest()
+
+
 def _flows(raw, processes, warnings):
     rows = csv.reader(raw.splitlines(), quoting=csv.QUOTE_NONE)
     header = [s.strip() for s in next(rows, [])]
@@ -212,19 +231,7 @@ def _flows(raw, processes, warnings):
             continue
         # Process summary counters include the following socket counters.
         # Only consume the latter. A QUIC row may also have a UDP counterpart.
-        # Wildcard sockets on different interfaces can share a local port.
-        key = (
-            owner["pid"],
-            owner["started"],
-            owner["name"],
-            proto,
-            family,
-            local,
-            lport,
-            remote,
-            rport,
-            iface if remote == "*" else "",
-        )
+        key = _identity(owner, proto, family, local, lport, remote, rport, iface)
         prior = by_key.get(key)
         if prior:
             multiple = proto == "UDP" and remote == "*" and wire == "UDP" and not prior["service"]
@@ -236,9 +243,8 @@ def _flows(raw, processes, warnings):
                 prior["service"] = "QUIC"
             prior["rtt"] = max(prior["rtt"], rtt)
             continue
-        ident = hashlib.blake2b(repr(key).encode(), digest_size=12).hexdigest()
         by_key[key] = dict(
-            id=ident,
+            id=_digest(key),
             app=owner["app"],
             name=owner["name"],
             pid=owner["pid"],
@@ -339,6 +345,29 @@ def _deltas(rows, previous, id_field, count_new, recent=()):
     return now
 
 
+def _endpoints(f):
+    # An event can report a mapped address with a different wire family.
+    return f["pid"], f["proto"], f["local"], f["lport"], f["remote"], f["rport"]
+
+
+def _closed_event(row):
+    return closures.Closed(_endpoints(row), row["opened"], row["rx"], row["tx"], row)
+
+
+def _closed_flow(credit):
+    """Describe a closed socket under the identity the poll gave it, if any."""
+    event, polled = credit.event.detail, credit.row or {}
+    fields = {key: value for key, value in event.items() if key != "opened"}
+    identity = _identity(event, *(event[key] for key in (
+        "proto", "family", "local", "lport", "remote", "rport", "interface")))
+    base = dict(fields, id=_digest(identity), service="", sockets=1)
+    return dict(
+        base, **{key: polled[key] for key in _POLLED if key in polled}, **dict(
+            state="CLOSED", closed=True, rtt=0.0, drx=credit.drx, dtx=credit.dtx,
+            dretrans=max(0, event["retrans"] - polled.get("retrans", 0)),
+        ))
+
+
 class _Mach:
     """Public Darwin host_statistics interfaces, using SDK integer word counts."""
 
@@ -368,8 +397,11 @@ class _Mach:
 
 
 class Collector:
-    def __init__(self):
+    def __init__(self, events=None):
         self._mach = _Mach()
+        # Optional close events. Without them, each poll stands on its own.
+        self._events, self._ledger, self._starts = events, closures.Ledger(), ()
+        self._baseline = 0.0
         self._ticks = self._flow_counts = self._link_counts = None
         self._recent = ()
         self._when = self._wall = None
@@ -378,8 +410,32 @@ class Collector:
         except OSError:
             pass
 
+    def close(self):
+        if self._events is not None:
+            self._events.close()
+
+    def _settle(self, flows, start, usable, rates):
+        """Return closed sockets with uncredited bytes and the event status."""
+        if self._events is None:
+            return [], False
+        rows, available = self._events.drain()
+        if not usable:
+            self._ledger.reset()
+            self._starts = ()
+            return [], available
+        # A close can be delivered one poll late. Never reach back past the
+        # first reading, because earlier traffic is outside this session.
+        if not self._starts:
+            self._baseline = start
+        since = self._starts[0] if rates and self._starts else math.inf
+        self._starts = (*self._starts, start)[-2:]
+        live = {_endpoints(f): f for f in flows if f["remote"] != "*"}
+        credits = self._ledger.settle([_closed_event(row) for row in rows], live, since, self._baseline)
+        return [_closed_flow(credit) for credit in credits], available
+
     def sample(self):
         warnings = []
+        start = self._events.clock() if self._events is not None else 0.0
         errors = (OSError, subprocess.SubprocessError, ValueError, csv.Error)
         try:
             processes = _processes(_run(_PS))
@@ -408,7 +464,8 @@ class Collector:
         if gap:
             warnings.append("Sampling resumed after a gap. Rates will resume on the next sample.")
             self._ticks = self._flow_counts = self._link_counts = None
-            self._recent = ()
+            self._recent = self._starts = ()
+            self._ledger.reset()
         self._when, self._wall = now, ts
         network_rates = network_ok and bool(processes) and self._flow_counts is not None
         if not network_ok or not processes:
@@ -419,6 +476,7 @@ class Collector:
                 flows, self._flow_counts or {}, "id", network_rates, self._recent
             )
             self._recent = ({_transport(f) for f in flows},) + self._recent[:1]
+        closed, events = self._settle(flows, start, self._flow_counts is not None, network_rates)
         physical = [i for i in links or () if i["kind"] == "physical"]
         former = self._link_counts or {}
         names = {n for n in former if re.fullmatch(r"en\d+", n)}
@@ -455,12 +513,13 @@ class Collector:
             ts=ts,
             elapsed=0.0 if gap else max(0.0, elapsed),
             processes=list(processes.values()),
-            flows=flows or [],
+            flows=(flows or []) + closed,
             interfaces=links or [],
             warnings=warnings,
             sources=dict(
                 network=network_ok, processes=bool(processes), interfaces=links is not None,
                 networkRates=network_rates, physicalRates=physical_rates, gap=gap,
+                events=events,
             ),
             system=dict(
                 cpu=round(min(100.0, max(0.0, cpu)), 2),

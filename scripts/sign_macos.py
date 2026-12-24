@@ -22,6 +22,8 @@ import precision
 SETTINGS = ("APPLE_TEAM_ID", "APPLE_DEVELOPER_ID_P12_BASE64", "APPLE_DEVELOPER_ID_PASSWORD",
             "APPLE_API_KEY_BASE64", "APPLE_API_KEY_ID", "APPLE_API_ISSUER_ID")
 IDENTIFIER = "local.macscope.desktop"
+# Nested code must be signed before the app that seals it.
+EVENTS, EVENTS_IDENTIFIER = "Contents/MacOS/SillageEvents", "local.macscope.events"
 ARCHS = ("arm64", "x86_64")
 UUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 
@@ -72,7 +74,7 @@ def unpack(archive, payload):
     precision.build(payload)
     names = {p.relative_to(payload).as_posix() for p in payload.rglob("*") if p.is_file()}
     generated = {"Sillage.app/Contents/" + name for name in (
-        "Info.plist", "MacOS/Sillage", "_CodeSignature/CodeResources")}
+        "Info.plist", "MacOS/Sillage", "MacOS/SillageEvents", "_CodeSignature/CodeResources")}
     with ZipFile(archive) as package:
         if sorted(package.namelist()) != sorted(names | generated):
             raise ValueError("Unexpected Mac archive contents")
@@ -81,7 +83,8 @@ def unpack(archive, payload):
         for item in package.infolist():
             name = item.filename
             target = payload / name
-            mode = 0o755 if name.endswith(("/MacOS/Sillage", "/Resources/brave_host")) else 0o644
+            mode = 0o755 if name.endswith(
+                ("/MacOS/Sillage", "/MacOS/SillageEvents", "/Resources/brave_host")) else 0o644
             if item.external_attr >> 16 != (0o100000 | mode) or not item.file_size:
                 raise ValueError(f"Unexpected file type, mode or size for {name}")
             if name in generated:
@@ -95,11 +98,13 @@ def unpack(archive, payload):
             or info.get("CFBundlePackageType") != "APPL"):
         raise ValueError("Unexpected app identity")
     macos.verify(payload)
-    if sorted(run("/usr/bin/lipo", "-archs", contents / "MacOS/Sillage").stdout.split()) != list(ARCHS):
-        raise ValueError("Unexpected executable architectures")
-    for arch in ARCHS:
-        if "Signature=adhoc" not in signature(contents.parent, arch):
-            raise ValueError("Expected an ad hoc CI build")
+    for path in (contents / "MacOS/Sillage", contents.parent / EVENTS):
+        if sorted(run("/usr/bin/lipo", "-archs", path).stdout.split()) != list(ARCHS):
+            raise ValueError("Unexpected executable architectures")
+    for path in (contents.parent, contents.parent / EVENTS):
+        for arch in ARCHS:
+            if "Signature=adhoc" not in signature(path, arch):
+                raise ValueError("Expected an ad hoc CI build")
     return contents.parent
 
 
@@ -134,21 +139,27 @@ def sign(app, values):
                                 rf'.+ \({team}\)"\s*$', listing, re.MULTILINE)
             if len(hashes) != 1:
                 raise ValueError("Expected one valid Developer ID Application identity for the team")
-            run("/usr/bin/codesign", "--force", "--keychain", keychain, "--sign", hashes[0],
-                "--options", "runtime", "--timestamp", app)
+            for path, identifier in ((app / EVENTS, EVENTS_IDENTIFIER), (app, IDENTIFIER)):
+                run("/usr/bin/codesign", "--force", "--keychain", keychain, "--sign", hashes[0],
+                    "--identifier", identifier, "--options", "runtime", "--timestamp", path)
             return hashes[0]
         finally:
             security("delete-keychain", keychain)
 
 
 def verify_signer(app, team, fingerprint):
-    requirement = (f'identifier "{IDENTIFIER}" and anchor apple generic '
+    for path, identifier in ((app / EVENTS, EVENTS_IDENTIFIER), (app, IDENTIFIER)):
+        verify_code(path, identifier, team, fingerprint)
+
+
+def verify_code(path, identifier, team, fingerprint):
+    requirement = (f'identifier "{identifier}" and anchor apple generic '
                    'and certificate 1[field.1.2.840.113635.100.6.2.6] exists '
                    'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists '
                    f'and certificate leaf[subject.OU] = "{team}" and certificate leaf = H"{fingerprint}"')
-    run("/usr/bin/codesign", "--verify", "--strict", "--all-architectures", "-R=" + requirement, app)
+    run("/usr/bin/codesign", "--verify", "--strict", "--all-architectures", "-R=" + requirement, path)
     for arch in ARCHS:
-        lines = signature(app, arch)
+        lines = signature(path, arch)
         flags = re.search(r"flags=0x([0-9a-fA-F]+)", "\n".join(lines))
         runtime = flags and int(flags[1], 16) & 0x10000  # CS_RUNTIME
         if not runtime or not any(re.match(r"^Timestamp=\S", line) for line in lines):

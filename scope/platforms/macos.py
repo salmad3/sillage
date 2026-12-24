@@ -52,7 +52,11 @@ def browser(folder):
 
 def collector():
     from collector import Collector
-    return Collector()
+    from . import macos_events
+
+    # A source checkout has no helper. Collection then relies on polling.
+    helper = Path(__file__).resolve().parents[2] / "MacOS" / "SillageEvents"
+    return Collector(events=macos_events.Connections([helper]))
 
 
 def inspect_process(pid, started):

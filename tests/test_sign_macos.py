@@ -89,10 +89,10 @@ class MacSigningTests(unittest.TestCase):
 
         for mode in (0o100644, 0o120644):
             with ZipFile(self.archive, "w") as package:
-                for name in ("Info.plist", "MacOS/Sillage", "_CodeSignature/CodeResources",
+                for name in ("Info.plist", "MacOS/Sillage", "MacOS/SillageEvents", "_CodeSignature/CodeResources",
                              "Resources/manifest.json", "Resources/Sillage.icns"):
                     info = ZipInfo("Sillage.app/Contents/" + name)
-                    info.external_attr = (0o100755 if name == "MacOS/Sillage" else 0o100644) << 16
+                    info.external_attr = (0o100755 if name.startswith("MacOS/") else 0o100644) << 16
                     data = (mac.bundle.ROOT / "Sillage.icns").read_bytes() if name.endswith(".icns") else b"original"
                     package.writestr(info, data)
                 info = ZipInfo("Sillage Precision/manifest.json")
@@ -117,6 +117,16 @@ class MacSigningTests(unittest.TestCase):
             with patch.object(mac, "signature", side_effect=[["flags=0x10000", "Timestamp=sample"], bad]):
                 with self.assertRaisesRegex(ValueError, "x86_64"):
                     mac.verify_signer(self.root / "app", VALUES["APPLE_TEAM_ID"], FINGERPRINT)
+
+    def test_signs_and_verifies_the_nested_helper_before_the_app(self):
+        app = self.root / "Sillage.app"
+        mac.sign(app, VALUES)
+        mac.verify_signer(app, VALUES["APPLE_TEAM_ID"], FINGERPRINT)
+        calls = [call.args[0] for call in self.commands.call_args_list if call.args[0][0] == "/usr/bin/codesign"]
+        for step in ("--force", "--verify"):
+            self.assertEqual([args[-1] for args in calls if args[1] == step], [app / mac.EVENTS, app])
+        identifiers = [args[args.index("--identifier") + 1] for args in calls if args[1] == "--force"]
+        self.assertEqual(identifiers, [mac.EVENTS_IDENTIFIER, mac.IDENTIFIER])
 
     def test_security_rejects_multiline_input_and_redacts_errors(self):
         with self.assertRaises(ValueError):

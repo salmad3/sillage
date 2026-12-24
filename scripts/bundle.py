@@ -22,7 +22,7 @@ SHARED = (
     "triage.py", "platforms/__init__.py", "index.html",
 )
 MACOS = (
-    "components.py", "platforms/macos.py", "platforms/macos_browser.py",
+    "components.py", "platforms/macos.py", "platforms/macos_browser.py", "platforms/macos_events.py",
     "collector.py", "identity.py", "trace.py", "capture_summary.py", "Network-demo.pcapng",
     "brave_host", "browsers.py", "popup_site.py",
 ) + tuple("BraveSource/" + name for name in SITE_INSPECTOR)
