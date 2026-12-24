@@ -43,6 +43,8 @@ jobs:
         run: make build precision
       - name: Check that closed connections keep their owner and bytes
         run: MAC_EVENTS_SMOKE=release/Sillage.app/Contents/MacOS/SillageEvents /usr/bin/python3 -IB tests/test_macos_events_live.py
+      - name: Record a real process tree with the packaged command
+        run: SILLAGE_CLI="$PWD/release/Sillage.app/Contents/Resources/sillage" /usr/bin/python3 -IB tests/test_run_live.py
       - name: Verify the extracted universal Mac download
         run: |
           make macos-release OUT="$RUNNER_TEMP/Sillage desktop"
@@ -174,6 +176,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           node qa/site-traffic.cjs
           node qa/investigations.cjs
+          node qa/runs.cjs
           node qa/advisor.cjs
           node qa/companion-view.cjs
           node qa/site-popup.cjs
@@ -197,11 +200,16 @@ jobs:
           $dir = Join-Path $out 'unpacked'
           Expand-Archive -LiteralPath (Join-Path $out 'sillage-workbench-windows.zip') -DestinationPath $dir
           $version = (Get-Content -LiteralPath VERSION -Raw).Trim()
-          foreach ($name in 'Sillage.exe', 'SiteInspector.exe') {
+          foreach ($name in 'Sillage.exe', 'SiteInspector.exe', 'sillage.com') {
             $file = Get-Item -LiteralPath (Join-Path $dir $name)
             if ($file.VersionInfo.FileVersion -ne "$version.0") { throw "Unexpected version for $name" }
           }
           "SILLAGE_DESKTOP=$dir" >> $env:GITHUB_ENV
+      - name: Record a real process tree with the packaged command
+        timeout-minutes: 3
+        run: |
+          $env:SILLAGE_CLI = Join-Path $env:SILLAGE_DESKTOP 'sillage.com'
+          python -X utf8 -IB tests/test_run_live.py
       - name: Import synthetic captures in the packaged AppContainer
         timeout-minutes: 2
         run: |
