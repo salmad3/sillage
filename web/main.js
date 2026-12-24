@@ -101,6 +101,7 @@ const pages = {
   settings: ['Settings', 'settings-2'],
   runs: ['Runs', 'square-terminal'],
   changes: ['Changes', 'calendar-days'],
+  map: ['Map', 'route'],
 };
 // Ten pages have a number key. Later ones open from the menu or the search.
 const pageKey = (key) => {
@@ -234,7 +235,7 @@ async function getIcons() {
 }
 function mountNavigation() {
   const { overview: home, ...others } = pages;
-  for (const key of Object.keys({ overview: home, changes: 0, ...others })) {
+  for (const key of Object.keys({ overview: home, changes: 0, map: 0, ...others })) {
     if (['apps', 'flows', 'links'].includes(key)) continue;
     const [label, symbol] = pages[key];
     const shortcut = pageKey(key);
@@ -1016,6 +1017,7 @@ function render() {
     lab: labPage,
     runs: runsPage,
     changes: dailyChanges,
+    map: () => (mapHtml = pathMap()),
   };
   if (!S.sample && ['overview', 'apps', 'flows', 'links'].includes(view)) {
     content.innerHTML = panel(
@@ -1113,6 +1115,7 @@ function go(next, sub = 'all', app = '', query = '') {
     changeDay = null;
     fetchChanges(true);
   }
+  if (view === 'map') openMap();
 }
 let reading = false,
   mutating = false;
@@ -1167,6 +1170,7 @@ async function refresh(action = 'snapshot', params = {}) {
       history();
     if (view === 'runs') fetchRuns(!read);
     if (view === 'changes') fetchChanges(!read);
+    if (view === 'map') fetchMap(!read);
     return true;
   } catch (e) {
     if (seq === latest) {
@@ -1226,6 +1230,7 @@ async function dispatch(b) {
   if (S && (a === 'incident' || a?.startsWith('case'))) return caseAction(a,v,b);
   if (S && runActions.has(a)) return runAction(a, v);
   if (S && changeActions.has(a)) return changeAction(a, v);
+  if (S && mapActions.has(a)) return mapAction(a, v);
   if (S && reviewActions.has(a)) return reviewAction(a, v, b);
   if (S && studioAction(a, v, b)) return;
   if (S && (await extraAction(a, v, b))) return;

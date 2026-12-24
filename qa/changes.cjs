@@ -64,7 +64,7 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   const show = (reply) => page.evaluate((r) => ((test.reply = r), fetchChanges(true)), reply);
 
   // Changes sits beside Monitor. Every number key still opens the same page.
-  assert.deepEqual((await page.locator('#pages button').allInnerTexts()).slice(0, 3), ['Monitor', 'Changes', 'Investigate']);
+  assert.deepEqual((await page.locator('#pages button').allInnerTexts()).slice(0, 4), ['Monitor', 'Changes', 'Map', 'Investigate']);
   await page.locator('#pages [data-val="changes"]').click();
   await page.locator('.chRow').first().waitFor();
   assert.equal(await page.locator('#pages [aria-current="page"]').innerText(), 'Changes');

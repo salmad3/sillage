@@ -1,0 +1,466 @@
+/* Apps on the left, companies on the right, and the way between them. */
+.mp {
+  width: 100%;
+  max-width: 1400px;
+  margin-inline: auto;
+  padding-block: clamp(18px, 2.6vh, 34px) 40px;
+}
+.mpHead {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 28px;
+}
+.mpHead h1 {
+  font-size: clamp(26px, 2.5vw, 36px);
+  font-weight: 535;
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.mpHead > div:first-child {
+  min-width: 0;
+}
+.mpHead p {
+  margin-top: 8px;
+  font-size: 14.5px;
+  color: var(--dim);
+}
+.mpTools {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex: none;
+}
+.mpBusy {
+  position: relative;
+  min-width: 128px;
+  padding: 7px 2px;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.mpBusy i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+.mpMap {
+  position: relative;
+  margin: 46px auto 0;
+}
+.mpMap > svg {
+  position: absolute;
+  inset: 0;
+}
+.mpMap path {
+  fill: none;
+}
+.mpMap g[data-act] {
+  cursor: pointer;
+}
+.mpHit {
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+}
+.mpLine {
+  stroke: var(--stroke);
+}
+.mpLine.gap {
+  stroke: var(--hint);
+}
+.mpMap .gap {
+  stroke-width: 1.5;
+  stroke-dasharray: 3 6;
+}
+.mpMap .faint {
+  opacity: 0.35;
+}
+.mpLit {
+  stroke: var(--accent);
+  opacity: 0.6;
+}
+.mpMap g.off {
+  opacity: 0.32;
+}
+.mpMap g[data-act]:hover .mpLine {
+  stroke: var(--dim);
+}
+.mpMove {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 21.9;
+  animation: mpIn 2s infinite;
+}
+.mpMove.out {
+  animation-name: mpOut;
+}
+.mpMap.picked .mpLit ~ .mpMove {
+  stroke: var(--bg);
+}
+@keyframes mpIn {
+  to {
+    stroke-dashoffset: 22;
+  }
+}
+@keyframes mpOut {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mpMove {
+    animation: none;
+  }
+}
+.mpApps,
+.mpCompanies {
+  position: absolute;
+  top: 0;
+  width: var(--mpSide);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mpApps {
+  left: 0;
+}
+.mpCompanies {
+  right: 0;
+}
+.mpMap li {
+  position: absolute;
+  inset-inline: 0;
+  height: 32px;
+  margin-top: -16px;
+}
+.mpRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg);
+  font-size: 14.5px;
+  font-weight: 465;
+  letter-spacing: -0.015em;
+  text-align: left;
+}
+.mpRow small {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 430;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.mpRow:hover,
+.mpNode:not(.fixed):hover span {
+  background: var(--hover);
+}
+.mpNode:hover {
+  background: none;
+  color: var(--fg);
+}
+.mpRow[aria-pressed='true'],
+.mpNode[aria-pressed='true'] span,
+.mpNode[aria-pressed='true']:hover span {
+  background: var(--fg);
+  color: var(--bg);
+}
+.mpRow[aria-pressed='true'] small,
+.mpNode[aria-pressed='true'] small {
+  color: inherit;
+}
+.mpRow.off,
+.mpNode.off {
+  color: var(--hint);
+}
+.mpMap button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.mpMore {
+  height: 100%;
+  padding: 5px 9px;
+  border: 0;
+  background: none;
+  font-size: 13.5px;
+  color: var(--accent);
+}
+.mpNode {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  /* The bar, below the name, sits on the line. */
+  transform: translate(-50%, calc(var(--mpHalf) - 100%));
+}
+.mpNode i {
+  width: 9px;
+  border-radius: 3px;
+  background: var(--fg);
+}
+.mpNode.network i {
+  background: var(--dim);
+}
+.mpNode.off i {
+  opacity: 0.35;
+}
+.mpNode span {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--bg);
+  font-size: 13.5px;
+  font-weight: 535;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  width: max-content;
+  max-width: var(--mpName);
+}
+.mpNode b {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: inherit;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.mpNode small {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 430;
+  letter-spacing: 0;
+  color: var(--dim);
+}
+.mpInvite {
+  position: absolute;
+  top: 50%;
+  left: 56%;
+  width: 312px;
+  padding: 22px 24px 24px;
+  border: 1px solid var(--stroke);
+  border-radius: 10px;
+  background: var(--bg);
+  transform: translate(-50%, -50%);
+}
+.mpInvite h2 {
+  font-size: 21px;
+  font-weight: 535;
+  letter-spacing: -0.035em;
+}
+.mpInvite p {
+  margin: 7px 0 17px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink2);
+}
+.mpEmpty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  min-height: min(520px, 60vh);
+}
+.mpEmpty p {
+  font-size: 14.5px;
+  color: var(--ink2);
+}
+.mpEmpty .i {
+  width: 28px;
+  height: 28px;
+  color: var(--dim);
+}
+.mpFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 26px;
+  margin-top: 26px;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.mpKey {
+  display: flex;
+  gap: 22px;
+  color: var(--dim);
+}
+.mpKey span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mpKey i {
+  width: 24px;
+  border-top: 3px solid var(--stroke);
+}
+.mpKey .gap {
+  border-top: 2px dashed var(--hint);
+}
+.mpKey .move {
+  border-top: 3px dotted var(--accent);
+}
+.mpFoot button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+.mpNote {
+  margin-top: 12px;
+  color: var(--accent);
+}
+.mpDetail {
+  position: sticky;
+  bottom: 0;
+  margin-top: 22px;
+  padding: 18px 0 20px;
+  border-top: 1px solid var(--fg);
+  background: var(--bg);
+  max-height: min(340px, 40vh);
+  overflow: auto;
+}
+.mpTop {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.mpTop > div {
+  flex: 1;
+  min-width: 0;
+}
+.mpDetail h2 {
+  font-size: 20px;
+  font-weight: 535;
+  letter-spacing: -0.032em;
+}
+.mpTop p,
+.mpAbout {
+  font-size: 13.5px;
+  color: var(--dim);
+}
+.mpRoute {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.mpRoute li {
+  position: relative;
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  padding: 13px 14px 0 0;
+  border-top: 3px solid var(--stroke);
+  font-size: 13px;
+  color: var(--ink2);
+}
+.mpRoute li.unknown {
+  border-top: 3px dashed var(--hint);
+}
+.mpRoute li::before {
+  content: '';
+  position: absolute;
+  top: -8px;
+  left: 0;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--fg);
+  box-shadow: 0 0 0 4px var(--bg);
+}
+.mpRoute li.unknown::before {
+  background: var(--bg);
+  border: 2px solid var(--hint);
+  box-sizing: border-box;
+}
+.mpRoute li.company::before {
+  background: var(--accent);
+}
+.mpRoute small {
+  font-size: 12px;
+  color: var(--dim);
+}
+.mpRoute b {
+  font-size: 15px;
+  font-weight: 535;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+}
+.mpRoute em {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.mpAbout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 12px;
+}
+.mpAbout button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+.mpTable {
+  width: 100%;
+  margin-top: 14px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+.mpTable th,
+.mpTable td {
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.mpTable th {
+  font-size: 12.5px;
+  font-weight: 430;
+  color: var(--dim);
+}
+/* An eighth page in the header needs the room at the smallest window size. */
+@media (max-width: 1040px) {
+  .topnav .utilities #siteTraffic {
+    gap: 0;
+    justify-content: center;
+    min-width: 40px;
+    font-size: 0;
+  }
+}
+@media (max-width: 1000px) {
+  .mpInvite {
+    left: 57%;
+    width: 272px;
+    padding: 18px 20px 20px;
+  }
+  .mpRow {
+    font-size: 13.5px;
+  }
+  .mpNode span {
+    font-size: 12.5px;
+  }
+}

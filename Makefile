@@ -94,6 +94,7 @@ test-traffic:
 	PYTHON="$(PYTHON)" "$(NODE)" qa/advisor.cjs
 	PYTHON="$(PYTHON)" "$(NODE)" qa/runs.cjs
 	PYTHON="$(PYTHON)" "$(NODE)" qa/changes.cjs
+	PYTHON="$(PYTHON)" "$(NODE)" qa/map.cjs
 
 test-companion:
 	"$(NODE)" qa/companion-view.cjs

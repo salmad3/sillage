@@ -140,7 +140,7 @@ function measure({ review, scheme }) {
   requireBox('#scroll');
   requireBox('#pages [data-val="overview"]');
   requireBox('#pages [data-val="signals"]');
-  requireBox('#siteTraffic', 80, 28);
+  requireBox('#siteTraffic', innerWidth > 1040 ? 80 : 40, 28); // Only an icon in small windows
   requireBox('#toggle');
   requireBox('#freeze');
   fit('html,body,main,.topnav,#pages,.utilities,#scroll,#controls,.filters');
