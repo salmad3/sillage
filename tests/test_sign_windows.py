@@ -32,7 +32,7 @@ class WindowsSigningTests(unittest.TestCase):
         self.source = Path(tmp.name) / "input.zip"
         self.output = Path(tmp.name) / "output.zip"
         self.files = {
-            "Sillage.exe": image(), "SiteInspector.exe": image(),
+            "Sillage.exe": image(), "SiteInspector.exe": image(), "sillage.com": image(),
             "runtime/python.exe": image(0xaa64), "scope/windows_workbench.py": b"workbench",
             "Packet Lab/Zeek/zeek.exe": image(0x8664),
             "Packet Lab/Zeek/scripts/example.zeek": b"example",
@@ -57,7 +57,7 @@ class WindowsSigningTests(unittest.TestCase):
 
     def prepare(self):
         signing.prepare(self.source, self.stage, "arm64")
-        self.assertEqual({p.name for p in self.stage.iterdir()}, {"Sillage.exe", "SiteInspector.exe", "zeek.exe"})
+        self.assertEqual({p.name for p in self.stage.iterdir()}, {"Sillage.exe", "SiteInspector.exe", "sillage.com", "zeek.exe"})
         self.verify.assert_called_once_with(self.stage, unsigned=True)
 
     def change_headers(self):

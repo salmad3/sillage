@@ -33,7 +33,7 @@ RUNTIMES = {
 MODULES = (
     "analyzers", "browser", "browsers", "collector", "host", "identity", "lab", "native", "packet",
     "protocols", "sandbox", "storage", "system",
-    "closed", "tcp_etw", "tcp_events", "udp", "udp_etw", "worker",
+    "closed", "runs", "tcp_etw", "tcp_events", "udp", "udp_etw", "worker",
 )
 DESKTOP = (
     *SHARED, *WINDOWS_LIVE, "capture_summary.py", "components.py", "popup_site.py",
@@ -134,12 +134,15 @@ def packet_lab(directory, stage):
 def build(directory, zeek=None):
     files = {"scope/" + name: SCOPE / name for name in DESKTOP if not name.endswith("/view.py")}
     files["README.md"] = WINDOWS / "workbench.md"
+    files["scope/VERSION"] = ROOT / "VERSION"
     with tempfile.TemporaryDirectory() as root:
         stage = Path(root)
         if zeek is not None:
             files.update(packet_lab(zeek, stage))
         files["SiteInspector.exe"] = stage / "SiteInspector.exe"
         browser._compile(files["SiteInspector.exe"])
+        files["sillage.com"] = stage / "sillage.com"
+        browser._compile(files["sillage.com"], WINDOWS / "Launcher.cs", "Sillage command")
         runtime(stage, files, *RUNTIMES[sysconfig.get_platform()])
         sdk(stage)
         for name in LIBRARIES.values():

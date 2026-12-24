@@ -84,7 +84,8 @@ def unpack(archive, payload):
             name = item.filename
             target = payload / name
             mode = 0o755 if name.endswith(
-                ("/MacOS/Sillage", "/MacOS/SillageEvents", "/Resources/brave_host")) else 0o644
+                ("/MacOS/Sillage", "/MacOS/SillageEvents",
+                 *("/Resources/" + script for script in bundle.EXECUTABLE))) else 0o644
             if item.external_attr >> 16 != (0o100000 | mode) or not item.file_size:
                 raise ValueError(f"Unexpected file type, mode or size for {name}")
             if name in generated:

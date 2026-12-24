@@ -20,12 +20,15 @@ SHARED = (
     "alert_tools.py", "investigator.py", "local_model.py",
     "routing.py", "routes.bin", "tabtraffic.py", "traffic.py", "transport.py",
     "triage.py", "platforms/__init__.py", "index.html",
+    "runs.py", "run_compare.py", "run_trace.py", "run_mcp.py", "run_batch.py", "runner.py", "run_cli.py",
 )
 MACOS = (
     "components.py", "platforms/macos.py", "platforms/macos_browser.py", "platforms/macos_events.py",
+    "platforms/macos_runs.py", "sillage",
     "collector.py", "identity.py", "trace.py", "capture_summary.py", "Network-demo.pcapng",
     "brave_host", "browsers.py", "popup_site.py",
 ) + tuple("BraveSource/" + name for name in SITE_INSPECTOR)
+EXECUTABLE = ("brave_host", "sillage")
 WINDOWS_LIVE = (
     "platforms/__init__.py", "platforms/windows/__init__.py", "platforms/windows/tcp.py",
     "platforms/windows/process.py", "platforms/windows/estats.py",
@@ -42,12 +45,14 @@ def source(path, *, allow_empty=False):
 def stage_macos(destination):
     """The caller owns a fresh staging directory and signs the finished app."""
     destination.mkdir()
-    shutil.copyfile(source(ROOT / "LICENSE"), destination / "LICENSE")
+    for name in ("LICENSE", "VERSION"):
+        shutil.copyfile(source(ROOT / name), destination / name)
     for name in SHARED + MACOS:
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source(SCOPE / name), target)
-    (destination / "brave_host").chmod(0o755)
+    for name in EXECUTABLE:
+        (destination / name).chmod(0o755)
 
 
 def windows(directory):

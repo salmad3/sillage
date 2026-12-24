@@ -9,15 +9,15 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import precision
-from bundle import ROOT, source
+from bundle import EXECUTABLE, ROOT, source
 
 
 def verify(directory):
     app = directory / "Sillage.app"
     binary = app / "Contents/MacOS/Sillage"
     events = app / "Contents/MacOS/SillageEvents"
-    helper = app / "Contents/Resources/brave_host"
-    for path in (binary, events, helper):
+    scripts = [app / "Contents/Resources" / name for name in EXECUTABLE]
+    for path in (binary, events, *scripts):
         if path.stat().st_mode & 0o777 != 0o755:
             raise ValueError(f"Incorrect executable permissions for {path.name}")
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())

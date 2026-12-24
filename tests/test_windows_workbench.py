@@ -32,7 +32,7 @@ class StartupTests(unittest.TestCase):
 
 class PackagingTests(unittest.TestCase):
     def test_embed_only_staged_files_and_separate_precision_permissions(self):
-        def write(path):
+        def write(path, *_):
             path.parent.mkdir(exist_ok=True, parents=True)
             path.write_bytes(b"stub")
 
@@ -56,7 +56,7 @@ class PackagingTests(unittest.TestCase):
             with ZipFile(windows.build(Path(folder))) as archive:
                 names = archive.namelist()
                 self.assertEqual(names, sorted(set(names)))
-                for name in ("runtime/python.exe", "Sillage.exe", "SiteInspector.exe",
+                for name in ("runtime/python.exe", "Sillage.exe", "SiteInspector.exe", "sillage.com",
                              "scope/alert_tools.py", "scope/investigator.py", "scope/local_model.py",
                              "scope/windows_workbench.py", "scope/platforms/windows/udp_etw.py",
                              "scope/Network-demo.pcapng", "scope/platforms/windows/lab.py",

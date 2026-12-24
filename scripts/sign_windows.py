@@ -1,4 +1,4 @@
-"""Stage the three CI-built executables and verify the signed Windows workbench."""
+"""Stage the CI-built executables and verify the signed Windows workbench."""
 
 import argparse
 import copy
@@ -16,7 +16,7 @@ from zipfile import ZipFile, ZIP_STORED
 ROOT = Path(__file__).resolve().parents[1]
 ZEEK = "Packet Lab/Zeek/"
 MANIFEST = ZEEK + "files.json"
-TARGETS = ("Sillage.exe", "SiteInspector.exe", ZEEK + "zeek.exe")
+TARGETS = ("Sillage.exe", "SiteInspector.exe", "sillage.com", ZEEK + "zeek.exe")
 MACHINE = {"x64": 0x8664, "arm64": 0xaa64}
 
 
@@ -30,7 +30,7 @@ def pe_header(data, machine):
 
 def check_image(name, original, signed=None):
     """Allow only the PE checksum, certificate table entry and appended signature to change."""
-    # The two AnyCPU launchers are PE32. Both packages use the x64 Zeek build.
+    # The AnyCPU programs are PE32. Both packages use the x64 Zeek build.
     zeek = name.startswith(ZEEK)
     header = pe_header(original, MACHINE["x64"] if zeek else 0x14c)
     magic, = struct.unpack_from("<H", original, header)

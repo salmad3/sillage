@@ -36,7 +36,7 @@ function Assert-TrustedSignature([string] $Path, [string] $Publisher) {
 }
 
 $version = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../VERSION')).Trim() + '.0'
-foreach ($name in 'Sillage.exe', 'SiteInspector.exe', 'zeek.exe') {
+foreach ($name in 'Sillage.exe', 'SiteInspector.exe', 'sillage.com', 'zeek.exe') {
     $path = Join-Path $Directory $name
     if ($name -ne 'zeek.exe') {
         $info = (Get-Item -LiteralPath $path).VersionInfo

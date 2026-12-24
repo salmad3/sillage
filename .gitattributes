@@ -1,6 +1,7 @@
 * text=auto eol=lf
 *.sh text eol=lf
 scope/brave_host text eol=lf
+scope/sillage text eol=lf
 *.bin binary
 *.pcap binary
 *.pcapng binary

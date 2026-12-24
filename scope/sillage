@@ -1,0 +1,15 @@
+#!/bin/sh
+# Start the bundled command line tool, including through a symbolic link.
+# A variable set here would replace one the recorded command inherits, so this
+# keeps its values in the argument list.
+# Use the interpreter itself. Apple's shim adds SDK variables that would reach
+# the command and could change a build.
+set -- "$(/usr/bin/xcrun -f python3 2>/dev/null)" -IB \
+    "$(/usr/bin/dirname "$(/bin/realpath "$0")")/run_cli.py" "$@"
+[ -x "$1" ] || {
+    echo "sillage: Install Apple's Command Line Tools with: xcode-select --install" >&2
+    exit 125
+}
+# Python can change LC_CTYPE. Pass on the original, or an empty value if unset.
+export SILLAGE_LC_CTYPE="${LC_CTYPE+=$LC_CTYPE}"
+exec "$@"

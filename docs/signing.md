@@ -65,7 +65,7 @@ Set these variables in `windows-signing`.
 | `AZURE_CERTIFICATE_PROFILE` | Public Trust profile name |
 | `WINDOWS_PUBLISHER` | Full expected certificate subject in the format Windows reports in `SignerCertificate.Subject`, including all fields and spacing |
 
-The [Windows helper](../scripts/sign_windows.py) selects `Sillage.exe`, `SiteInspector.exe` and the Sillage build of `zeek.exe` from each ZIP. The [Microsoft action](https://github.com/Azure/artifact-signing-action) signs those six files with SHA-256 and requests RFC 3161 timestamps. The helper updates Zeek’s entry in `Packet Lab/Zeek/files.json` and checks that the other files, including vendor signatures, stayed byte-for-byte identical.
+The [Windows helper](../scripts/sign_windows.py) selects `Sillage.exe`, `SiteInspector.exe`, `sillage.com` and the Sillage build of `zeek.exe` from each ZIP. The [Microsoft action](https://github.com/Azure/artifact-signing-action) signs those files with SHA-256 and requests RFC 3161 timestamps. The helper updates Zeek’s entry in `Packet Lab/Zeek/files.json` and checks that the other files, including vendor signatures, stayed byte-for-byte identical.
 
 [SignTool and PowerShell](../scripts/verify_windows.ps1) verify the packaged files, including their timestamps and exact publisher. During a rehearsal they reject the unsigned executables, accept the signed Python runtime and reject a partial publisher name. The runtime stays outside the signing directory.
 

@@ -1,5 +1,6 @@
 """Check the contents of each target using only the source checkout."""
 
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -19,8 +20,10 @@ class BundleTests(unittest.TestCase):
             files = {p.name for p in (target / "BraveSource").iterdir()}
             self.assertEqual(files, set(bundle.SITE_INSPECTOR))
             self.assertEqual({p.name for p in (target / "platforms").iterdir()},
-                             {"__init__.py", "macos.py", "macos_browser.py", "macos_events.py"})
-            self.assertTrue((target / "brave_host").is_file())
+                             {"__init__.py", "macos.py", "macos_browser.py", "macos_events.py", "macos_runs.py"})
+            for name in bundle.EXECUTABLE:
+                self.assertTrue(os.access(target / name, os.X_OK))
+            self.assertEqual((target / "VERSION").read_bytes(), (bundle.ROOT / "VERSION").read_bytes())
             for name in ("alert_tools.py", "investigator.py", "local_model.py"):
                 self.assertEqual((target / name).read_bytes(), (bundle.SCOPE / name).read_bytes())
             self.assertFalse((target / "Precision").exists())

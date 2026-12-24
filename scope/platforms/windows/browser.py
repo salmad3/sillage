@@ -55,9 +55,9 @@ def _write(path, data):
         raise
 
 
-def _compile(target):
-    """Build the stdio relay with the Windows .NET Framework toolchain."""
-    if not _safe(SOURCE):
+def _compile(target, source=SOURCE, title="Sillage Site Inspector"):
+    """Build a small console program with the Windows .NET Framework toolchain."""
+    if not _safe(source):
         raise ValueError("Site Inspector helper missing. Reinstall Sillage.")
     base = Path(os.environ["SystemRoot"]) / "Microsoft.NET"
     for arch in ("Framework64", "Framework"):
@@ -75,7 +75,7 @@ def _compile(target):
         metadata.write_text(
             'using System.Reflection;\n'
             '[assembly: AssemblyProduct("Sillage")]\n'
-            '[assembly: AssemblyTitle("Sillage Site Inspector")]\n'
+            f'[assembly: AssemblyTitle("{title}")]\n'
             f'[assembly: AssemblyVersion("{version}.0")]\n'
             f'[assembly: AssemblyFileVersion("{version}.0")]\n',
             encoding="ascii",
@@ -83,7 +83,7 @@ def _compile(target):
         cmd = [
             str(compiler), "/noconfig", "/nologo", "/target:exe", "/optimize+",
             "/reference:System.dll", "/reference:System.Core.dll", "/out:" + str(staged),
-            str(SOURCE), str(metadata),
+            str(source), str(metadata),
         ]
         try:
             subprocess.run(

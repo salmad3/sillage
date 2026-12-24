@@ -127,7 +127,7 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Sign six executables with the Public Trust profile
+      - name: Sign the executables with the Public Trust profile
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
@@ -136,9 +136,11 @@ jobs:
           files: |-
             ${{ runner.temp }}\sign-x64\Sillage.exe
             ${{ runner.temp }}\sign-x64\SiteInspector.exe
+            ${{ runner.temp }}\sign-x64\sillage.com
             ${{ runner.temp }}\sign-x64\zeek.exe
             ${{ runner.temp }}\sign-ARM64\Sillage.exe
             ${{ runner.temp }}\sign-ARM64\SiteInspector.exe
+            ${{ runner.temp }}\sign-ARM64\sillage.com
             ${{ runner.temp }}\sign-ARM64\zeek.exe
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
