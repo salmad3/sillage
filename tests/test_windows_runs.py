@@ -1,6 +1,5 @@
 """Follow one Windows process tree from synthetic events, without native calls."""
 
-import os
 from pathlib import Path
 import sys
 import threading
@@ -15,6 +14,7 @@ from test_windows_closed import NOW, SHELL, connected, started, summary
 
 TICKS = 10_000_000
 _MARK = runs._mark
+ROOT = 4  # A real process ID could match one that a test makes up.
 NONE = dict(lost=False, surviving=0)
 
 
@@ -22,12 +22,13 @@ class TreeTests(unittest.TestCase):
     def setUp(self):
         self.session = Mock()
         self.session.losses.return_value = (0, 0, 0)
-        self.watcher = runs.Watcher(session=lambda sink: self.session, lookup=Mock(return_value=SHELL),
-                                    drives=lambda: {r"\Device\HarddiskVolume3": "C:"})
+        with patch.object(runs.os, "getpid", return_value=ROOT):
+            self.watcher = runs.Watcher(session=lambda sink: self.session, lookup=Mock(return_value=SHELL),
+                                        drives=lambda: {r"\Device\HarddiskVolume3": "C:"})
         self.addCleanup(self.watcher.close)
         # The connection that marks the end arrives only after a flush.
         self.watcher._tree._lookup = lambda pid: Process(pid, NOW, "node.exe", "id")
-        self.marked = [(1033, 1, NOW + 8 * TICKS, connected(os.getpid(), 99, lport=6000)),
+        self.marked = [(1033, 1, NOW + 8 * TICKS, connected(ROOT, 99, lport=6000)),
                        (1477, 1, NOW + 8 * TICKS, summary(99, 0, 0))]
         self.session.flush.side_effect = lambda: self.feed(*self.marked)
         mark = patch.object(runs, "_mark", return_value=6000)
@@ -42,7 +43,7 @@ class TreeTests(unittest.TestCase):
         self.feed((1, 3, NOW, started(pid, NOW, "\\Device\\HarddiskVolume3\\" + name, ppid)))
 
     def test_descendants_are_kept_after_their_parents_exit(self):
-        self.start(41, os.getpid(), "npm.cmd.exe")
+        self.start(41, ROOT, "npm.cmd.exe")
         self.start(42, 41, "node.exe")
         self.start(43, 42)
         self.start(90, 20, "other.exe")
@@ -57,14 +58,14 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(self.watcher.poll()[0], [])
 
     def test_a_reused_process_id_leaves_the_tree(self):
-        self.start(41, os.getpid())
+        self.start(41, ROOT)
         self.start(41, 20)
         self.start(42, 41)
         self.feed((1033, 1, NOW + 5, connected(41, 1)), (1033, 1, NOW + 5, connected(42, 2)))
         self.assertEqual(self.watcher.poll(), ([], [], NONE))
 
     def test_loss_is_reported_once_and_unmatched_rows_are_dropped(self):
-        self.start(41, os.getpid())
+        self.start(41, ROOT)
         self.feed((1033, 1, NOW + 5, connected(41, 1)))
         self.session.losses.return_value = (1, 0, 0)
         self.assertTrue(self.watcher.poll()[2]["lost"])
@@ -75,8 +76,8 @@ class TreeTests(unittest.TestCase):
         self.watcher._tree._lookup = lambda pid: Process(pid, NOW, "node.exe", "id") if pid in pids else None
 
     def test_loss_keeps_only_members_that_verifiably_still_run(self):
-        self.start(41, os.getpid(), "node.exe")
-        self.start(42, os.getpid(), "node.exe")
+        self.start(41, ROOT, "node.exe")
+        self.start(42, ROOT, "node.exe")
         self.session.losses.return_value = (1, 0, 0)
         self.running(41)
         self.assertTrue(self.watcher.poll()[2]["lost"])
@@ -85,18 +86,18 @@ class TreeTests(unittest.TestCase):
         self.assertEqual([row["pid"] for row in self.watcher.poll()[1]], [41])
 
     def test_programs_left_running_are_counted_at_the_end(self):
-        self.start(41, os.getpid())
+        self.start(41, ROOT)
         self.start(42, 41)
-        self.running(42, os.getpid())
+        self.running(42, ROOT)
         self.assertEqual(self.watcher.poll()[2]["surviving"], 0)
         self.assertEqual(self.watcher.poll(last=True)[2]["surviving"], 1)
 
     def test_the_last_reading_waits_for_late_events(self):
-        self.start(41, os.getpid())
+        self.start(41, ROOT)
         self.marked = [(1033, 1, NOW + 5, connected(41, 1)), (1477, 1, NOW + 9, summary(1, 900, 70)), *self.marked]
         self.assertEqual(self.watcher.poll(), ([], [], NONE))
         self.session.flush.assert_not_called()
-        self.running(os.getpid())
+        self.running(ROOT)
         self.session.flush.side_effect = lambda: threading.Timer(0.2, self.feed, self.marked).start()
         (closed,), live, gaps = self.watcher.poll(last=True)
         self.assertEqual((closed["pid"], closed["rx"], live, gaps), (41, 900, [], NONE))
@@ -113,7 +114,7 @@ class TreeTests(unittest.TestCase):
 
     def test_a_long_chain_and_a_full_tree_are_bounded(self):
         for pid in range(1000, 1100):
-            self.start(pid, os.getpid() if pid == 1000 else pid - 1)
+            self.start(pid, ROOT if pid == 1000 else pid - 1)
         self.feed((1033, 1, NOW + 5, connected(1099, 1)))
         self.assertEqual(len(self.watcher.poll()[1][0]["parents"]), runs._MAX_DEPTH - 1)
         self.running(*range(1000, 1100))
