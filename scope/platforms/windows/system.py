@@ -11,6 +11,7 @@ _TH32CS_SNAPPROCESS = 2
 _ERROR_NO_MORE_FILES = 18
 _IF_TYPE_SOFTWARE_LOOPBACK = 24
 _IF_TYPE_TUNNEL = 131
+_TUNNELS = (23, 53, _IF_TYPE_TUNNEL)  # PPP and virtual adapters carry most VPNs.
 _HARDWARE_INTERFACE = 1
 _FILTER_INTERFACE = 2
 _ENDPOINT_INTERFACE = 128
@@ -145,8 +146,8 @@ def _link(row):
     )
 
 
-def interfaces():
-    """Key baselines by interface LUID. Aliases can change during a sample."""
+def _adapters(read):
+    """Apply a function to every adapter row while the system table is open."""
     if sys.platform != "win32":
         raise OSError("IP Helper requires Windows")
     api = c.WinDLL("iphlpapi.dll", winmode=_LOAD_LIBRARY_SEARCH_SYSTEM32)
@@ -163,9 +164,19 @@ def interfaces():
             raise ValueError("Invalid adapter count")
         # MIB_IF_TABLE2 includes alignment padding after NumEntries.
         rows = c.cast(table.contents.rows, c.POINTER(_Interface))
-        return {rows[i].luid: _link(rows[i]) for i in range(count)}
+        return [read(rows[i]) for i in range(count)]
     finally:
         api.FreeMibTable(table)
+
+
+def interfaces():
+    """Key baselines by interface LUID. Aliases can change during a sample."""
+    return dict(_adapters(lambda row: (row.luid, _link(row))))
+
+
+def is_tunnel(index):
+    """Tell whether one adapter, by its index, is a VPN or another tunnel."""
+    return (index, True) in _adapters(lambda row: (row.index, row.kind in _TUNNELS))
 
 
 def identity(pid):

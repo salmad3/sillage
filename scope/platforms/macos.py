@@ -69,6 +69,11 @@ def app_version(process):
     return identity.app_version(process["pid"], process["started"])
 
 
+def routes():
+    from . import macos_route
+    return macos_route
+
+
 def analyze(path):
     import trace
     return trace.analyze(path)

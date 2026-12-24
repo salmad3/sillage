@@ -21,7 +21,7 @@ class BundleTests(unittest.TestCase):
             files = {p.name for p in (target / "BraveSource").iterdir()}
             self.assertEqual(files, set(bundle.SITE_INSPECTOR))
             self.assertEqual({p.name for p in (target / "platforms").iterdir()},
-                             {"__init__.py", "macos.py", "macos_browser.py", "macos_events.py", "macos_runs.py"})
+                             {"__init__.py", "macos.py", "macos_browser.py", "macos_events.py", "macos_route.py", "macos_runs.py"})
             for name in bundle.EXECUTABLE:
                 self.assertTrue(os.access(target / name, os.X_OK))
             self.assertEqual((target / "VERSION").read_bytes(), (bundle.ROOT / "VERSION").read_bytes())

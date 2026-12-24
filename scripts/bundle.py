@@ -20,11 +20,11 @@ SHARED = (
     "alert_tools.py", "investigator.py", "local_model.py",
     "routing.py", "routes.bin", "tabtraffic.py", "traffic.py", "transport.py",
     "triage.py", "platforms/__init__.py", "index.html",
-    "changes.py", "companies.py", "habits.py", "versions.py",
+    "changes.py", "companies.py", "habits.py", "versions.py", "pathmap.py", "tracer.py",
     "runs.py", "run_compare.py", "run_trace.py", "run_mcp.py", "run_batch.py", "runner.py", "run_cli.py",
 )
 MACOS = (
-    "components.py", "platforms/macos.py", "platforms/macos_browser.py", "platforms/macos_events.py",
+    "components.py", "platforms/macos.py", "platforms/macos_browser.py", "platforms/macos_events.py", "platforms/macos_route.py",
     "platforms/macos_runs.py", "sillage",
     "collector.py", "procnames.py", "identity.py", "trace.py", "capture_summary.py", "Network-demo.pcapng",
     "brave_host", "browsers.py", "popup_site.py",

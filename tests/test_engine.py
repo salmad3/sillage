@@ -104,6 +104,42 @@ class EngineTest(unittest.TestCase):
     def history(self, view="connections", **kwargs):
         return self.act("history", view=view, **kwargs)
 
+    def test_the_map_shows_recent_traffic_and_traces_only_when_asked(self):
+        self.put(0, processes=[process()], flows=[flow()])
+        self.put(3, processes=[process()], flows=[flow(delta=7000)])
+        shown = self.act("map")
+        self.assertEqual([(k["app"], k["tx"], k["open"]) for k in shown["links"]], [("Example", 7000, 1)])
+        (company,) = shown["companies"]
+        self.assertEqual((company["route"], shown["waiting"], shown["provider"]), (None, 1, None))
+        self.assertIsNone(shown["connections"])
+        chosen = self.act("map", app="Example", company=company["key"])["connections"]
+        self.assertEqual((chosen["total"], chosen["rows"][0]["remote"], chosen["rows"][0]["tx"]), (1, company["address"], 7000))
+        self.assertEqual(self.act("map", app="Other")["connections"], dict(rows=[], total=0))
+        self.assertEqual(shown["job"], dict(running=False, done=0, total=0, failed=0))
+        with self.assertRaisesRegex(ValueError, "Tracing is unavailable"):
+            self.act("map", trace="new")
+        with self.assertRaisesRegex(ValueError, "Unknown time range"):
+            self.act("map", span=60)
+        self.t += 400
+        self.assertEqual(self.act("map")["links"], [])
+
+    def test_a_device_beside_this_computer_is_not_on_the_map(self):
+        self.put(0, processes=[process()], flows=[flow()])
+        self.put(3, processes=[process()], flows=[flow(delta=7000)])
+        self.assertEqual(len(self.act("map")["links"]), 1)
+        with patch.object(engine.pathmap.tracer, "beside", return_value=True):
+            self.assertEqual(self.act("map")["links"], [])
+
+    def test_pausing_stops_a_trace(self):
+        with patch.object(self.e.survey, "cancel") as cancel:
+            self.act("pause")
+        cancel.assert_called()
+
+    def test_clearing_history_also_clears_the_routes(self):
+        with patch.object(self.e.survey, "clear") as clear:
+            self.act("clear")
+        clear.assert_called()
+
     @patch.object(engine.changes, "FULL", 3)
     def test_changes_are_learned_kept_and_cleared(self):
         day = 86400

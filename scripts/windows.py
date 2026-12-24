@@ -33,7 +33,7 @@ RUNTIMES = {
 MODULES = (
     "analyzers", "browser", "browsers", "collector", "host", "identity", "lab", "native", "packet",
     "protocols", "sandbox", "storage", "system",
-    "closed", "runs", "tcp_etw", "tcp_events", "udp", "udp_etw", "worker",
+    "closed", "route", "runs", "tcp_etw", "tcp_events", "udp", "udp_etw", "worker",
 )
 DESKTOP = (
     *SHARED, *WINDOWS_LIVE, "capture_summary.py", "components.py", "popup_site.py",

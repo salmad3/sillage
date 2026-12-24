@@ -24,6 +24,10 @@ def app_version(process):
     return None
 
 
+def routes():
+    raise ValueError("Tracing is unavailable during replay.")
+
+
 def analyze(path):
     raise ValueError("Packet import is unavailable during replay.")
 

@@ -88,6 +88,11 @@ def app_version(process):
     return app_version(process["pid"], process["lifetime"])
 
 
+def routes():
+    from . import route
+    return route
+
+
 def tools():
     from . import analyzers
     return dict(packetLab=True, **analyzers.available())
