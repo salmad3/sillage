@@ -3,8 +3,10 @@
 import atexit
 import ctypes as c
 from functools import lru_cache
+import struct
 import sys
 import threading
+from typing import NamedTuple
 import uuid
 
 _U8, _U16, _U32, _U64 = c.c_ubyte, c.c_uint16, c.c_uint32, c.c_uint64
@@ -63,11 +65,6 @@ class _Logfile(c.Structure):
     ]
 
 
-class _EventIds(c.Structure):
-    _fields_ = [("FilterIn", _U8), ("Reserved", _U8), ("Count", _U16),
-                ("Events", _U16 * len(_LENGTHS))]
-
-
 class _Filter(c.Structure):
     _fields_ = [("Ptr", _U64), ("Size", _U32), ("Type", _U32)]
 
@@ -82,7 +79,7 @@ class _Parameters(c.Structure):
 @lru_cache(maxsize=1)
 def _api():
     if sys.platform != "win32" or c.sizeof(c.c_void_p) != 8:
-        raise OSError("Windows UDP monitoring requires 64-bit Windows")
+        raise OSError("Windows event tracing requires 64-bit Windows")
     api = c.WinDLL("advapi32.dll", winmode=0x800, use_last_error=True)
     api.StartTraceW.argtypes = [c.POINTER(_U64), c.c_wchar_p, c.POINTER(_Properties)]
     api.StartTraceW.restype = _U32
@@ -110,13 +107,29 @@ def _properties(guid):
     return props
 
 
+def _event_ids(events):
+    # EVENT_FILTER_EVENT_ID, including a variable number of 16-bit IDs.
+    raw = struct.pack(f"<BBH{len(events)}H", 1, 0, len(events), *events)
+    return c.create_string_buffer(raw, len(raw))
+
+
+class Provider(NamedTuple):
+    keywords: int
+    lengths: dict        # Minimum payload for each event ID
+    versions: frozenset  # Layouts verified against published manifests
+    level: int = 4       # Informational
+
+
 def _check(status):
     if status:
-        raise OSError(status, "Windows UDP trace operation failed")
+        raise OSError(status, "Windows trace operation failed")
 
 
 class Session:
     """Own a unique ETW session. Never join, stop or change an existing logger."""
+
+    label = "UDP"
+    providers = {_PROVIDER: Provider(0x30, _LENGTHS, frozenset((0,)))}
 
     def __init__(self, sink):
         self._api = _api()
@@ -128,7 +141,7 @@ class Session:
         self._invalid = 0
         self._status = None
         identity = uuid.uuid4()
-        name = "Sillage-UDP-" + identity.hex
+        name = f"Sillage-{self.label}-{identity.hex}"
         self._guid = _GUID.from_buffer_copy(identity.bytes_le)
         props = _properties(self._guid)
         props.Wnode.ClientContext = 1  # QPC, converted to FILETIME by ProcessTrace
@@ -149,7 +162,7 @@ class Session:
                 raise c.WinError(c.get_last_error())
             self._consumer = _U64(handle)
             self._thread = threading.Thread(target=self._run, args=(self._consumer,),
-                                            daemon=True, name="sillage-udp")
+                                            daemon=True, name="sillage-" + self.label.lower())
             self._thread.start()
             self._enable()
         except BaseException:
@@ -157,16 +170,16 @@ class Session:
             raise
 
     def _enable(self):
-        # The IPv4 and IPv6 keywords also include TCP. Filter in ETW so a
-        # busy TCP connection doesn't consume space in the datagram buffers.
-        ids = _EventIds(FilterIn=1, Count=len(_LENGTHS))
-        ids.Events[:] = tuple(_LENGTHS)
-        desc = _Filter(c.addressof(ids), c.sizeof(ids), _FILTER_TYPE_EVENT_ID)
-        params = _Parameters(Version=2, EnableFilterDesc=c.pointer(desc), FilterDescCount=1)
-        provider = _GUID.from_buffer_copy(_PROVIDER)
-        _check(self._api.EnableTraceEx2(
-            self._trace, c.byref(provider), 1, 4, 0x30, 0, 3000, c.byref(params),
-        ))
+        # The keywords also cover other events. In Kernel-Network they include
+        # TCP. Filter by ID in ETW so those events never use buffer space.
+        for guid, wanted in self.providers.items():
+            ids = _event_ids(tuple(wanted.lengths))
+            desc = _Filter(c.addressof(ids), c.sizeof(ids), _FILTER_TYPE_EVENT_ID)
+            params = _Parameters(Version=2, EnableFilterDesc=c.pointer(desc), FilterDescCount=1)
+            provider = _GUID.from_buffer_copy(guid)
+            _check(self._api.EnableTraceEx2(
+                self._trace, c.byref(provider), 1, wanted.level, wanted.keywords, 0, 3000, c.byref(params),
+            ))
 
     def _run(self, consumer):
         self._status = self._api.ProcessTrace(c.byref(consumer), 1, None, None)
@@ -174,23 +187,28 @@ class Session:
     def _event(self, pointer):
         try:
             record = pointer.contents
-            length = _LENGTHS.get(record.Id)
-            if length is None or bytes(record.ProviderId) != _PROVIDER:
+            wanted = self.providers.get(bytes(record.ProviderId))
+            length = wanted.lengths.get(record.Id) if wanted else None
+            if length is None:
                 return
-            if record.Version or not record.UserData or record.UserDataLength < length:
+            if (record.Version not in wanted.versions or not record.UserData
+                    or record.UserDataLength < length):
                 self._invalid += 1
                 return
-            self._sink(record.Id, record.TimeStamp, c.string_at(record.UserData, length))
+            self._deliver(record, length)
         except Exception:
             # Exceptions cannot cross the native callback boundary.
             self._invalid += 1
+
+    def _deliver(self, record, length):
+        self._sink(record.Id, record.TimeStamp, c.string_at(record.UserData, length))
 
     def losses(self):
         # Pausing can stop a session on the UI thread during a sample. Never
         # issue a query with a handle that has already been released.
         with self._controller:
             if not self._trace.value or self._status is not None or not self._thread.is_alive():
-                raise OSError(self._status, "UDP trace consumer stopped")
+                raise OSError(self._status, "Trace consumer stopped")
             props = _properties(self._guid)
             _check(self._api.ControlTraceW(self._trace, None, c.byref(props), _CONTROL_QUERY))
             return props.EventsLost, props.RealTimeBuffersLost, self._invalid

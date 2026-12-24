@@ -140,8 +140,8 @@ class TraceTests(unittest.TestCase):
                 self.assertEqual((params.Version, params.FilterDescCount), (2, 1))
                 desc = params.EnableFilterDesc.contents
                 self.assertEqual((desc.Type, desc.Size), (0x80000200, 12))
-                ids = c.cast(desc.Ptr, c.POINTER(udp_etw._EventIds)).contents
-                self.assertEqual((ids.FilterIn, ids.Count, list(ids.Events)), (1, 4, [42, 43, 58, 59]))
+                self.assertEqual(struct.unpack("<BBH4H", c.string_at(desc.Ptr, desc.Size)),
+                                 (1, 0, 4, 42, 43, 58, 59))
                 return enable_status
 
             def control(handle, name, props, command):
