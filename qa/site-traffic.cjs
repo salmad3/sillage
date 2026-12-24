@@ -468,6 +468,11 @@ const exe = path.join(
         .first()
         .click();
     const latest = () => p.evaluate(() => window.observed.at(-1));
+    // The page waits briefly after typing, so watch for the search itself.
+    const search = async (text) => {
+      await p.fill('#stSearch', text);
+      await p.waitForFunction((text) => window.observed.at(-1).search === text, text);
+    };
     const graph = p.locator('#stGraph');
     const checkSample = async (age = 0, pinned = false) => {
       const expected = await p.evaluate((age) => {
@@ -663,8 +668,7 @@ const exe = path.join(
     assert.equal((await latest()).group, 'destination');
     await checkSample();
     assert.match(await p.innerText('#stContributors'), /shop\.example/);
-    await p.fill('#stSearch', 'missing');
-    await p.waitForTimeout(250);
+    await search('missing');
     await ready();
     assert.equal(await p.locator('.stRow').count(), 0);
     assert(await graph.isHidden());
@@ -742,8 +746,7 @@ const exe = path.join(
     assert.equal(await p.locator('#trRows button').count(), 2);
     await click('Tab', 'traffic');
     await ready();
-    await p.fill('#stSearch', 'stale');
-    await p.waitForTimeout(220);
+    await search('stale');
     await click('Tab', 'sources');
     await p.waitForTimeout(300);
     assert.equal(await p.locator('#stDetail').count(), 0);

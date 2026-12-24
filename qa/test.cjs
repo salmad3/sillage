@@ -29,7 +29,7 @@ function executable() {
 
 // Injected before loading the packed app. No real app data, clipboard or native actions.
 function mockBridge(f) {
-  const qa = (window.__qa = { requests: [], errors: [] });
+  const qa = (window.__qa = { requests: [], errors: [], waiting: 0 });
   const s = f.snapshot,
     shortSeries = s.series;
   s.menuBar = false;
@@ -233,7 +233,11 @@ function mockBridge(f) {
             qa.errors.push(e.message);
             result = { id: m.id, ok: false, error: e.message };
           }
-          setTimeout(() => window.receive(result), 12);
+          qa.waiting++;
+          setTimeout(() => {
+            window.receive(result);
+            qa.waiting--;
+          }, 12);
         },
       },
     },
@@ -274,6 +278,7 @@ function mockBridge(f) {
     const click = async (a, v, prefix) => {
       await button(a, v, prefix).click();
       await page.waitForTimeout(85);
+      await page.waitForFunction(() => !window.__qa.waiting);
     };
     const nav = async (key) => {
       if (['apps', 'flows', 'links'].includes(key)) {
