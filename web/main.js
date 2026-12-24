@@ -53,6 +53,15 @@ const addr = (a, b) => (a ? (a.includes(':') ? '[' + a + ']' : a) + (b ? ':' + b
   endpoint = (f) => (f.proto === 'ICMP' ? f.remote : addr(f.remote, f.rport)),
   local = (f) => (f.proto === 'ICMP' ? f.local : addr(f.local, f.lport));
 const tag = (label, c = '') => `<span class="tag ${c}">${esc(label)}</span>`;
+// The setting's note says whether closed connections are reported right now.
+const shortConnections = () =>
+  !S.sample
+    ? ''
+    : S.sample.sources?.events
+      ? 'Connections that open and close between samples are recorded with their final byte counts. '
+      : windowsHost
+        ? 'Connections that open and close between samples can be missed. Recording them needs administrator access. '
+        : 'Close reports are unavailable, so connections that open and close between samples can be missed. ';
 const state = (s) =>
   tag(
     String(s || 'Unknown')
@@ -776,8 +785,8 @@ function settings() {
       pref(
         'Process and connection sampling',
         windowsHost
-          ? 'Windows reports TCP counters and active UDP peers. An asterisk marks partial app rates. A dash means no measurement. Protected processes and short connections can be missed. HTTP/3 requires browser confirmation in Precision.'
-          : 'Very short events, protected processes and some UDP peers may be missed. Sillage groups helper processes with their app when possible. No command arguments are saved.',
+          ? shortConnections() + 'Windows reports TCP counters and active UDP peers. An asterisk marks partial app rates. A dash means no measurement. Protected processes can be missed. HTTP/3 requires browser confirmation in Precision.'
+          : shortConnections() + 'Protected processes and some UDP peers may be missed. Sillage groups helper processes with their app when possible. No command arguments are saved.',
       ) +
       pref(
         'Traffic and encryption',

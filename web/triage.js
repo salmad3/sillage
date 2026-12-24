@@ -236,7 +236,8 @@ function reviewEmpty() {
     ];
   return [
     'No pending items',
-    'No unreviewed events in saved history. Short connections can fall between samples.',
+    'No unreviewed events in saved history.' +
+      (S.sample.sources.events ? '' : ' Short connections can fall between samples.'),
   ];
 }
 function firstOnly(g) {
