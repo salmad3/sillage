@@ -7,6 +7,7 @@ Records go to a temporary folder and every transfer stays on this computer.
 import json
 import os
 from pathlib import Path
+import shlex
 import signal
 import socket
 import subprocess
@@ -116,7 +117,7 @@ class LiveRunTests(unittest.TestCase):
         self.assertEqual(self.last()["run"]["exit"], status if status > 0 else 143)
 
     def test_a_program_left_running_is_reported(self):
-        code = ("import subprocess, sys; subprocess.Popen([sys.executable, '-IBc', 'import time; time.sleep(6)'], "
+        code = ("import subprocess, sys; subprocess.Popen([sys.executable, '-IBc', 'import time; time.sleep(20)'], "
                 "stdin=-3, stdout=-3, stderr=-3)")
         _, errors = self.cli("run", "--", sys.executable, "-IBc", code)
         self.assertIn("1 program it started kept running", errors)
@@ -125,25 +126,35 @@ class LiveRunTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "POSIX shell")
     def test_only_the_command_is_recorded_even_if_its_shell_exits_first(self):
         port, other = self.listen(), self.listen()
-        connect = f"{sys.executable} -IBc 'import socket, sys, time; time.sleep(float(sys.argv[2])); " \
-                  "socket.create_connection((\"127.0.0.1\", int(sys.argv[1]))).close()'"
-        # The first shell exits at once. The second client is the next command in
-        # the same pipeline, which shares Sillage's process group.
-        script = f"'{LAUNCHER}' run -q -- sh -c \"$0\" | {connect} {other} 0.9"
-        subprocess.run(["bash", "-c", "set -m; " + script, f"{connect} {port} 0.1 & exit"], env=self.environment,
-                       check=True, timeout=30)
+        client, ready = self.folder / "client.py", self.folder / "ready"
+        client.write_text("import socket, sys, time\n"
+                          "if sys.argv[2] == 'wait':\n    sys.stdin.readline()\n"
+                          "else:\n    print('ready', flush=True)\n    time.sleep(0.1)\n"
+                          "socket.create_connection(('127.0.0.1', int(sys.argv[1]))).close()\n")
+        connect = shlex.join([sys.executable, "-IB", str(client)])
+        ready = shlex.quote(str(ready))
+        # The next command in the pipeline shares Sillage's process group and
+        # connects during the run. The recorded shell exits once its own client
+        # has started, just before that client connects.
+        command = (f"echo go\nsleep 0.5\n{connect} {port} now > {ready} &\n"
+                   f"until [ -s {ready} ]; do sleep 0.02; done")
+        script = f"{shlex.quote(str(LAUNCHER))} run -q -- sh -c \"$0\" | {connect} {other} wait"
+        subprocess.run(["bash", "-c", "set -m; " + script, command], env=self.environment, check=True, timeout=30)
         report = self.last()
         self.assertEqual([row["connections"] for row in report["rows"]], [1])
         # macOS runs /bin/sh as bash.
         self.assertIn(report["rows"][0]["processes"][0].split(" › ")[0], ("sh", "bash"))
 
-    @unittest.skipIf(os.name == "nt", "Windows reports no failed attempts")
-    def test_a_command_that_exits_at_once_is_still_identified(self):
-        for _ in range(5):
-            self.cli("run", "-q", "--", "/usr/bin/nc", "-z", "127.0.0.1", str(self.listen()))
+    def test_a_connection_just_before_the_exit_is_recorded(self):
+        connect = [sys.executable, "-IBc", "import os, socket, sys\n"
+                   "socket.create_connection(('127.0.0.1', int(sys.argv[1]))).close()\nos._exit(0)"]
+        scan = connect if os.name == "nt" else ["/usr/bin/nc", "-z", "127.0.0.1"]
+        for command in [connect, scan] * 3:
+            self.cli("run", "-q", "--", *command, str(self.listen()))
             report = self.last()
             self.assertEqual([row["connections"] for row in report["rows"]], [1])
-            self.assertEqual(report["run"]["coverage"]["unknown"], 0)
+            coverage = report["run"]["coverage"]
+            self.assertEqual((coverage["unknown"], coverage["lost"]), (0, False))
 
     @unittest.skipIf(os.name == "nt", "UDP is not recorded on Windows")
     def test_datagrams_without_a_fixed_destination_are_counted(self):
@@ -161,11 +172,11 @@ class LiveRunTests(unittest.TestCase):
 
     def kill_and_run_again(self):
         def sessions():
-            for _ in range(10):
+            for _ in range(20):
                 listed = subprocess.run(["logman", "query", "-ets"], capture_output=True, text=True)
-                if listed.returncode != 0x80071068:  # A session ended while logman read the list.
+                if not listed.returncode:
                     break
-                time.sleep(0.2)
+                time.sleep(0.2)  # logman fails if any session ends while it reads the list.
             self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
             return {word for word in listed.stdout.split() if word.startswith("Sillage-TCP-")}
 
