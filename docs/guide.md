@@ -45,6 +45,8 @@ If you use Site Inspector, choose **Settings → Request sources → Set up agai
 
 Sillage judges an app once it has used the network on three earlier days, each watched for half an hour or more. Shorter days still count as contact. Until then, the app is under **Still learning**. Browsers and similar apps meet new companies on most days, so a new one there means little. They are under **New companies most days**, and only a large upload brings them to the top. **As usual** lists the rest.
 
+macOS runs many services of its own, and one can appear or reach a new network on any day. They share one line, **New in macOS services**, with the companies they contacted. A service that sends at least 50 MB is listed with the apps. Some services work for other apps, so a download that an app asked for can appear under a service such as `nsurlsessiond`. Windows services are judged like any other app.
+
 The bars show how much the app sent to the internet on each of the last 14 days. They line up with the days at the top. After an upgrade, the record starts from your saved history. Those days show who was contacted and leave the amounts out. An orange bar after the first marks a day on which the app returned to the new contact. Select a day at the top to see what was new then. A day without a record says so.
 
 ### Changes after an update
@@ -61,7 +63,7 @@ Most new contacts have an ordinary reason, such as a new feature or a service th
 
 ### What the daily record holds
 
-The detailed history lasts at most seven days, which is too short to learn a habit. For Changes, Sillage keeps one line for each app, network and day. It holds the network’s registered owner, the first and last time of contact and the bytes received and sent. A second list holds each app’s product name, versions and when they were seen. A third holds how long Sillage ran each day. None of them contains addresses, ports, sites or process details.
+The detailed history lasts at most seven days, which is too short to learn a habit. For Changes, Sillage keeps one line for each app, network and day. It holds the network’s registered owner, the first and last time of contact and the bytes received and sent. A second list holds each app’s product name, versions and when they were seen. A third holds how long Sillage ran each day. On a Mac, a fourth notes which apps are part of macOS. None of them contains addresses, ports, sites or process details.
 
 The record stays on your computer for 90 days. It needs the seven-day history setting. A shorter setting turns Changes off and erases the record. **Settings → Clear history** erases it too.
 
