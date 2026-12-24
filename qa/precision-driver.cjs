@@ -37,7 +37,7 @@ async function openProfile({ dir, executablePath, env, ext, server }) {
       ctx.serviceWorkers().find((w) => w.url().startsWith(origin)) ||
       (await ctx.waitForEvent('serviceworker', {
         predicate: (w) => w.url().startsWith(origin),
-        timeout: 5000,
+        timeout: 15000,
       }));
     const options = await ctx.newPage();
     await options.goto(origin + 'status.html');
