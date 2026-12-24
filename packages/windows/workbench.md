@@ -20,7 +20,7 @@ Windows can restrict TCP counters and UDP tracing. Check the coverage notices fi
 
 Pin a point in **Site traffic** and choose **Investigate** to compare earlier peaks. In **Review**, select an alert and choose **Investigate** beside the assessment. Select a finding to open the process, destination or browser records behind it.
 
-For an explanation of an individual alert, [set up local AI](https://github.com/salmad3/sillage/blob/v2.15.0/docs/guide.md#use-the-local-investigator) and choose **Run local AI**. Ollama and Qwen3 8B are optional and installed separately. You can follow the original findings without either.
+For an explanation of an individual alert, [set up local AI](https://github.com/salmad3/sillage/blob/v2.16.0/docs/guide.md#use-the-local-investigator) and choose **Run local AI**. Ollama and Qwen3 8B are optional and installed separately. You can follow the original findings without either.
 
 ## Record a command
 
@@ -30,7 +30,7 @@ Open a terminal as administrator in this folder. Put `.\sillage run --` in front
 .\sillage run -- npm install
 ```
 
-Open **Runs** to compare it with earlier runs of the same command. Arguments and the working folder are never saved. UDP traffic, including HTTP/3, is not recorded. The [user guide](https://github.com/salmad3/sillage/blob/main/docs/guide.md#record-a-command) covers names, scripts, traces and agent access.
+Open **Runs** to compare it with earlier runs of the same command. Arguments and the working folder are never saved. UDP traffic, including HTTP/3, is not recorded. The [user guide](https://github.com/salmad3/sillage/blob/v2.16.0/docs/guide.md#record-a-command) covers names, scripts, traces and agent access.
 
 ## Packet Lab
 
@@ -58,6 +58,6 @@ To uninstall, turn off request sources, remove the extension from each browser a
 
 ## Packet Lab sources
 
-The full package includes [Zeek 9.0.2](https://github.com/zeek/zeek/releases/tag/v9.0.2) and [ZeroMQ 4.3.5](https://github.com/zeromq/libzmq/tree/v4.3.5). The [build script](https://github.com/salmad3/sillage/blob/v2.15.0/scripts/zeek.ps1) records the source hashes and the change to Zeek’s internal notification pipe. See `Packet Lab\Zeek` and `Packet Lab\Notices` for the third-party notices.
+The full package includes [Zeek 9.0.2](https://github.com/zeek/zeek/releases/tag/v9.0.2) and [ZeroMQ 4.3.5](https://github.com/zeromq/libzmq/tree/v4.3.5). The [build script](https://github.com/salmad3/sillage/blob/v2.16.0/scripts/zeek.ps1) records the source hashes and the change to Zeek’s internal notification pipe. See `Packet Lab\Zeek` and `Packet Lab\Notices` for the third-party notices.
 
-[User guide](https://github.com/salmad3/sillage/blob/v2.15.0/docs/guide.md) · [Build and test](https://github.com/salmad3/sillage/blob/v2.15.0/docs/development.md#windows)
+[User guide](https://github.com/salmad3/sillage/blob/v2.16.0/docs/guide.md) · [Build and test](https://github.com/salmad3/sillage/blob/v2.16.0/docs/development.md#windows)

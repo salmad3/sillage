@@ -15,15 +15,15 @@ Sillage is a local network monitor that shows where your apps connect and how mu
 
 ## Install
 
-[Sillage 2.15.0](https://github.com/salmad3/sillage/releases/tag/v2.15.0) includes the desktop app, Site Inspector and the optional Precision extension. You can investigate spikes and alerts on both platforms. Only [Run local AI](docs/guide.md#use-the-local-investigator) needs a separate model.
+[Sillage 2.16.0](https://github.com/salmad3/sillage/releases/tag/v2.16.0) includes the desktop app, Site Inspector and the optional Precision extension. On both platforms, you can investigate spikes and alerts or [record a command](docs/guide.md#record-a-command). Only [Run local AI](docs/guide.md#use-the-local-investigator) needs a separate model.
 
 | Download | System |
 | --- | --- |
-| [Mac · Universal](https://github.com/salmad3/sillage/releases/download/v2.15.0/Sillage-2.15.0-macos-universal.zip) | Apple silicon or Intel, macOS 13 or later |
-| [Windows · x64](https://github.com/salmad3/sillage/releases/download/v2.15.0/Sillage-2.15.0-windows-x64.zip) | Intel or AMD |
-| [Windows · ARM64](https://github.com/salmad3/sillage/releases/download/v2.15.0/Sillage-2.15.0-windows-arm64.zip) | Windows 11 on Arm |
+| [Mac · Universal](https://github.com/salmad3/sillage/releases/download/v2.16.0/Sillage-2.16.0-macos-universal.zip) | Apple silicon or Intel, macOS 13 or later |
+| [Windows · x64](https://github.com/salmad3/sillage/releases/download/v2.16.0/Sillage-2.16.0-windows-x64.zip) | Intel or AMD |
+| [Windows · ARM64](https://github.com/salmad3/sillage/releases/download/v2.16.0/Sillage-2.16.0-windows-arm64.zip) | Windows 11 on Arm |
 
-[Verify your ZIP](docs/guide.md#verify-a-download) against the [SHA-256 checksums](https://github.com/salmad3/sillage/releases/download/v2.15.0/SHA256SUMS). If you already use Sillage, follow the [upgrade instructions](docs/guide.md#upgrade-sillage).
+[Verify your ZIP](docs/guide.md#verify-a-download) against the [SHA-256 checksums](https://github.com/salmad3/sillage/releases/download/v2.16.0/SHA256SUMS). If you already use Sillage, follow the [upgrade instructions](docs/guide.md#upgrade-sillage).
 
 ### macOS
 
@@ -136,8 +136,6 @@ sillage run -- npm install
 </p>
 
 Run the same command again to compare it with earlier runs. In this example, an install script started `curl` and reached a network that the last three installs never contacted. [Runs](docs/guide.md#record-a-command) shows when each connection happened, which program made it and how much it moved. A script can stop on a new destination with `--fail-on-new`, and an agent can [read the records itself](docs/guide.md#let-an-agent-read-runs).
-
-Recorded runs are newer than the 2.15.0 download. Until the next release, [build from source](docs/development.md#platform-support).
 
 ## Monorepo
 

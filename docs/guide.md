@@ -1,8 +1,8 @@
 # Using Sillage
 
-[Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Local AI](#use-the-local-investigator) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Privacy](#coverage-and-privacy)
+[Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Local AI](#use-the-local-investigator) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Runs](#record-a-command) · [Privacy](#coverage-and-privacy)
 
-[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 2.15.0, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
+[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 2.16.0, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -321,7 +321,7 @@ The original file stays in place. The tools work locally on a temporary copy. Th
 
 `sillage run` records the network connections of one command and every program it starts, including programs that outlive their parent. The desktop app can be open or closed.
 
-On macOS, the command is inside the app. Add a short name to your shell profile.
+On macOS, the command is inside the app. Open Sillage once before you use it, because macOS holds a new download until you have approved the app. Then add a short name to your shell profile.
 
 ```sh
 alias sillage=~/Applications/Sillage.app/Contents/Resources/sillage
@@ -388,20 +388,20 @@ Sillage saves program names, addresses, ports, times and byte counts. It never s
 
 ## Verify a download
 
-Save [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v2.15.0/SHA256SUMS) alongside the ZIP and open a terminal in that folder. On a Mac, calculate the checksum with `shasum`.
+Save [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v2.16.0/SHA256SUMS) alongside the ZIP and open a terminal in that folder. On a Mac, calculate the checksum with `shasum`.
 
 ```sh
-shasum -a 256 Sillage-2.15.0-macos-universal.zip
+shasum -a 256 Sillage-2.16.0-macos-universal.zip
 ```
 
 On Windows, run the PowerShell command for the ZIP you downloaded.
 
 ```powershell
 # Intel or AMD
-Get-FileHash -Algorithm SHA256 .\Sillage-2.15.0-windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Sillage-2.16.0-windows-x64.zip
 
 # Windows on Arm
-Get-FileHash -Algorithm SHA256 .\Sillage-2.15.0-windows-arm64.zip
+Get-FileHash -Algorithm SHA256 .\Sillage-2.16.0-windows-arm64.zip
 ```
 
 Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignoring letter case. If the values differ, discard the ZIP. A match confirms that your file agrees with the published checksum. It cannot authenticate the publisher.
