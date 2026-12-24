@@ -10052,7 +10052,7 @@ function settings() {
       ) +
       pref(
         'History window',
-        'Older records expire while open and on the next launch. Limits of 200,000 sockets, 800,000 socket deltas, 100,000 processes, 250,000 app minutes and 10,000 alerts can shorten this window.',
+        'Older records expire while open and on the next launch. Limits of 500,000 sockets, 2,000,000 socket deltas, 100,000 processes, 250,000 app minutes and 10,000 alerts can shorten this window.',
         segments('retention', { 3600: '1 hour', 86400: '1 day', 604800: '7 days' }, S.retention),
       ) +
       pref(

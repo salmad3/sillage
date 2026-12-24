@@ -25,6 +25,9 @@ import platforms
 
 PERIOD = 3
 WEEK = 604800
+# Close events record connections that a poll never sees. On a busy computer
+# these outnumber the polled ones, so the limit leaves room for both.
+MAX_CONNECTIONS = 500000
 LATE_CLOSE = 15  # Seconds in which a close event can still finish a session
 
 
@@ -269,7 +272,7 @@ class Engine:
         classify.cache_clear()
         with self.db:
             for table, col, limit in [
-                ("connections", "last", 200000),
+                ("connections", "last", MAX_CONNECTIONS),
                 ("tasks", "last", 100000),
                 ("activity", "t", 250000),
                 ("readings", "t", 210000),
@@ -883,7 +886,7 @@ class Engine:
             params += [str(q["search"]).lower()[:150]] * len(cols)
         if mode == "signals" and q.get("onlyNew"):
             where += " AND reviewed=0"
-        off = bound(q.get("offset", 0), 0, 200000)
+        off = bound(q.get("offset", 0), 0, MAX_CONNECTIONS)
         total = self.val("SELECT COUNT(*) FROM " + table + " WHERE " + where, params)
         results = self.rows(
             "SELECT * FROM "
