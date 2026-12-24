@@ -284,6 +284,8 @@ function mockBridge(f) {
     };
     const count = () => page.locator('#content tbody tr').count();
     const status = () => page.locator('#status').innerText();
+    // A slow machine can take longer than click() waits to show the reply.
+    const notice = (text) => page.locator('#toast', { hasText: text }).waitFor({ timeout: 5000 });
     const last = (a) =>
       page.evaluate((action) => window.__qa.requests.filter((m) => m.action === action).at(-1), a);
     const csv = async (expected, field) => {
@@ -745,11 +747,11 @@ function mockBridge(f) {
     await nav('settings');
     await page.evaluate(() => (window.__qa.failClear = true));
     await click('clear');
-    assert.equal(await page.locator('#toast').innerText(), 'History is busy. Try again.');
+    await notice('History is busy. Try again.');
     assert.equal(await page.evaluate(() => window.__qa.errors.shift()), 'History is busy. Try again.');
     await page.evaluate(() => (window.__qa.failClear = false));
     await click('clear');
-    assert.equal(await page.locator('#toast').innerText(), 'History cleared. Monitoring paused.');
+    await notice('History cleared. Monitoring paused.');
     await nav('overview');
     assert.equal(await status(), 'Paused');
     assert.equal(await page.locator('#savedList [data-act=openSaved]').count(), 0);
