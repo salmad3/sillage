@@ -1,16 +1,26 @@
 """Watch the TCP connections of one command and everything it starts on Windows."""
 
 import os
+import socket
+import time
 
 from . import tcp_events
 
 _TICKS = 10_000_000
 _EPOCH = 11_644_473_600
 _MAX_KIN, _MAX_DEPTH = 65536, 64
+_DELIVERY = 10  # Seconds. Windows usually needs one to three.
 
 
 def _wall(ticks):
     return ticks / _TICKS - _EPOCH
+
+
+def _mark():
+    """Open and close one connection inside this process. Return its local port."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        with socket.create_connection(server.getsockname(), timeout=2) as peer, server.accept()[0]:
+            return peer.getsockname()[1]
 
 
 class _Tree(tcp_events.Connections):
@@ -52,6 +62,25 @@ class _Tree(tcp_events.Connections):
         owner = super()._owner(pid, stamp)
         return owner and dict(owner, lineage=self._kin.get(pid, (0, None))[1])
 
+    def catch_up(self):
+        """Wait for every event so far to arrive. Return whether that is certain.
+
+        Windows delivers events late but in order. The end of a connection made
+        now shows that everything before it has arrived.
+        """
+        try:
+            port = _mark()
+        except OSError:
+            return False
+        self._session.flush()
+        deadline = time.monotonic() + _DELIVERY
+        while time.monotonic() < deadline:
+            with self._lock:
+                if any(row["pid"] == self._root and row["lport"] == port for row in self._closed):
+                    return True
+            time.sleep(0.05)
+        return False
+
     def read(self):
         """Return closed and open connections of the tree, and any loss."""
         try:
@@ -82,7 +111,7 @@ def _row(row, closed):
 
 class Watcher:
     protocols = ("TCP",)
-    settle = 2.5  # Windows delivers events in batches.
+    settle = 0.5  # Time for the last sockets to close after the command exits
 
     def __init__(self, **options):
         self._tree = _Tree(os.getpid(), **options)
@@ -93,8 +122,9 @@ class Watcher:
         """Windows already reported the command as a child of this process."""
 
     def poll(self, last=False):
+        complete = not last or self._tree.catch_up()
         closed, live, lost = self._tree.read()
-        gaps = dict(lost=lost, surviving=self._tree.surviving() if last else 0)
+        gaps = dict(lost=lost or not complete, surviving=self._tree.surviving() if last else 0)
         return [_row(row, True) for row in closed], [_row(row, False) for row in live], gaps
 
     def close(self):

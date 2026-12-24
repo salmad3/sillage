@@ -20,7 +20,7 @@ _PROVIDER = uuid.UUID("7dd42a49-5329-4832-8dfd-43d979153a88").bytes_le
 _LENGTHS = {42: 20, 43: 20, 58: 44, 59: 44}
 _TRACE_REAL_TIME = 0x100
 _EVENT_RECORD = 0x10000000
-_CONTROL_QUERY, _CONTROL_STOP = 0, 1
+_CONTROL_QUERY, _CONTROL_STOP, _CONTROL_FLUSH = 0, 1, 3
 _FILTER_TYPE_EVENT_ID = 0x80000200
 _ALREADY_STOPPED = (234, 4201, 2402)  # MORE_DATA, WMI_INSTANCE_NOT_FOUND, ACTIVE_CONNECTIONS
 
@@ -248,6 +248,13 @@ class Session:
             props = _properties(self._guid)
             _check(self._api.ControlTraceW(self._trace, None, c.byref(props), _CONTROL_QUERY))
             return props.EventsLost, props.RealTimeBuffersLost, self._invalid
+
+    def flush(self):
+        """Ask for buffered events now. Without this they still arrive on a timer."""
+        with self._controller:
+            if self._trace.value:
+                props = _properties(self._guid)
+                self._api.ControlTraceW(self._trace, None, c.byref(props), _CONTROL_FLUSH)
 
     def close(self):
         with self._controller:

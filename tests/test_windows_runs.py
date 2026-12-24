@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import sys
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -13,6 +14,7 @@ from platforms.windows.process import Process
 from test_windows_closed import NOW, SHELL, connected, started, summary
 
 TICKS = 10_000_000
+_MARK = runs._mark
 NONE = dict(lost=False, surviving=0)
 
 
@@ -23,6 +25,14 @@ class TreeTests(unittest.TestCase):
         self.watcher = runs.Watcher(session=lambda sink: self.session, lookup=Mock(return_value=SHELL),
                                     drives=lambda: {r"\Device\HarddiskVolume3": "C:"})
         self.addCleanup(self.watcher.close)
+        # The connection that marks the end arrives only after a flush.
+        self.watcher._tree._lookup = lambda pid: Process(pid, NOW, "node.exe", "id")
+        self.marked = [(1033, 1, NOW + 8 * TICKS, connected(os.getpid(), 99, lport=6000)),
+                       (1477, 1, NOW + 8 * TICKS, summary(99, 0, 0))]
+        self.session.flush.side_effect = lambda: self.feed(*self.marked)
+        mark = patch.object(runs, "_mark", return_value=6000)
+        self.mark = mark.start()
+        self.addCleanup(mark.stop)
 
     def feed(self, *events):
         for event, version, stamp, data in events:
@@ -77,9 +87,29 @@ class TreeTests(unittest.TestCase):
     def test_programs_left_running_are_counted_at_the_end(self):
         self.start(41, os.getpid())
         self.start(42, 41)
-        self.running(42)
+        self.running(42, os.getpid())
         self.assertEqual(self.watcher.poll()[2]["surviving"], 0)
         self.assertEqual(self.watcher.poll(last=True)[2]["surviving"], 1)
+
+    def test_the_last_reading_waits_for_late_events(self):
+        self.start(41, os.getpid())
+        self.marked = [(1033, 1, NOW + 5, connected(41, 1)), (1477, 1, NOW + 9, summary(1, 900, 70)), *self.marked]
+        self.assertEqual(self.watcher.poll(), ([], [], NONE))
+        self.session.flush.assert_not_called()
+        self.running(os.getpid())
+        self.session.flush.side_effect = lambda: threading.Timer(0.2, self.feed, self.marked).start()
+        (closed,), live, gaps = self.watcher.poll(last=True)
+        self.assertEqual((closed["pid"], closed["rx"], live, gaps), (41, 900, [], NONE))
+
+    def test_a_run_is_incomplete_if_the_end_never_arrives(self):
+        self.marked = []
+        with patch.object(runs, "_DELIVERY", 0.1):
+            self.assertTrue(self.watcher.poll(last=True)[2]["lost"])
+        self.mark.side_effect = OSError
+        self.assertTrue(self.watcher.poll(last=True)[2]["lost"])
+
+    def test_the_mark_is_one_closed_local_connection(self):
+        self.assertIn(_MARK(), range(1, 65536))
 
     def test_a_long_chain_and_a_full_tree_are_bounded(self):
         for pid in range(1000, 1100):
