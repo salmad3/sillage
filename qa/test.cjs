@@ -207,6 +207,9 @@ function mockBridge(f) {
       case 'menuBar':
         s.menuBar = m.enabled;
         return s.menuBar;
+      case 'onClose':
+        s.onClose = m.mode;
+        return s.onClose;
       case 'layout':
         s.layout = m.layout;
         return s.layout;
@@ -724,6 +727,13 @@ function mockBridge(f) {
     await button('menu').click();
     await page.locator('[data-act="menu"]:not(.highlight)').waitFor();
     assert.equal((await last('menuBar')).enabled, false);
+    // Nothing is chosen until the first close, when the app asks.
+    assert.equal(await page.locator('[data-act="onClose"][aria-pressed="true"]').count(), 0);
+    for (const mode of ['keep', 'quit']) {
+      await click('onClose', mode);
+      await page.locator(`[data-act="onClose"][data-val="${mode}"][aria-pressed="true"]`).waitFor();
+      assert.equal((await last('onClose')).mode, mode);
+    }
     await page.fill('#cpu_threshold', '95');
     await page.uncheck('#first_enabled');
     await click('saveRules');

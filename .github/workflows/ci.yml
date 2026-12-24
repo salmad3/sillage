@@ -45,6 +45,8 @@ jobs:
         run: MAC_EVENTS_SMOKE=release/Sillage.app/Contents/MacOS/SillageEvents /usr/bin/python3 -IB tests/test_macos_events_live.py
       - name: Record a real process tree with the packaged command
         run: SILLAGE_CLI="$PWD/release/Sillage.app/Contents/Resources/sillage" /usr/bin/python3 -IB tests/test_run_live.py
+      - name: Close, reopen and quit the Mac app
+        run: SILLAGE_APP=release/Sillage.app /usr/bin/python3 -IB tests/test_closing_live.py
       - name: Verify the extracted universal Mac download
         run: |
           make macos-release OUT="$RUNNER_TEMP/Sillage desktop"

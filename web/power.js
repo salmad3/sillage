@@ -435,6 +435,11 @@ async function extraAction(a, v, b) {
         S.appearance,
       );
       break;
+    case 'onClose':
+      S.onClose = await request('onClose', { mode: v });
+      if (held) held.onClose = S.onClose;
+      b.parentElement.outerHTML = closeChoices(S.onClose);
+      break;
     case 'traceIP':
       launchExplore({ remote: v, start: S.now - S.retention });
       break;

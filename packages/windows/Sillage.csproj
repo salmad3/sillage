@@ -5,6 +5,7 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <LangVersion>latest</LangVersion>
+    <ApplicationIcon>Sillage.ico</ApplicationIcon>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
@@ -12,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Workbench.cs" />
+    <EmbeddedResource Include="Sillage.ico" LogicalName="Sillage.ico" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Web.Extensions" />

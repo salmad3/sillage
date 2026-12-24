@@ -8,5 +8,5 @@ if errorlevel 1 (
     if not defined CI pause
     exit /b 1
 )
-echo Reopen Sillage to use Wireshark and Zeek in Packet Lab.
+echo Quit and reopen Sillage to use Wireshark and Zeek in Packet Lab.
 if not defined CI pause

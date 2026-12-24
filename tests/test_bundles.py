@@ -40,6 +40,16 @@ class BundleTests(unittest.TestCase):
             text = (bundle.ROOT / path).read_text(encoding="utf-8").split(start, 1)[1]
             self.assertLessEqual(wanted, set(re.findall(r'"(\w+)"', re.split(r"[\]}]", text, maxsplit=1)[0])))
 
+    def test_both_desktop_shells_accept_the_same_answers_about_closing(self):
+        page = (bundle.ROOT / "web/main.js").read_text(encoding="utf-8")
+        offered = re.search(r"segments\('onClose', \{ (\w+): '[^']+', (\w+): '[^']+' \}", page).groups()
+        swift = (bundle.ROOT / "scope/Preferences.swift").read_text(encoding="utf-8")
+        windows = (bundle.ROOT / "packages/windows/Workbench.cs").read_text(encoding="utf-8")
+        cases = re.search(r"enum OnClose: String \{\s+case (\w+), (\w+)", swift).groups()
+        modes = re.search(r'CloseModes = \{ "(\w+)", "(\w+)" \}', windows).groups()
+        self.assertEqual(offered, cases)
+        self.assertEqual(offered, modes)
+
     def test_live_package_runs_without_the_workbench_or_private_history(self):
         with tempfile.TemporaryDirectory() as root:
             first = bundle.windows(Path(root) / "one")

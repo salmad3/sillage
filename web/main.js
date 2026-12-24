@@ -88,6 +88,7 @@ const segments = (act, names, value) =>
     .join('')}</div>`;
 const kv = (rows) =>
   rows.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span>${esc(v ?? '—')}</span></div>`).join('');
+const closeChoices = (value) => segments('onClose', { keep: 'Keep recording', quit: 'Quit' }, value);
 const pages = {
   overview: ['Monitor', 'layout-dashboard'],
   apps: ['Applications', 'app-window'],
@@ -146,13 +147,11 @@ if (windowsHost) {
     const reply = data.packet || data;
     if (data.settings && typeof reply.data?.live === 'boolean' && 'tick' in reply.data) {
       Object.assign(reply.data, data.settings);
-      if (reply.data.menuBar) {
-        const { live, sample } = reply.data;
-        const text = !live ? 'Paused' : sample?.sources.physicalRates
-          ? '↓ ' + rate(sample.down) + '   ↑ ' + rate(sample.up)
-          : 'Waiting for network counters';
-        postNative({ id: ++ticket, action: 'trayText', text: 'Sillage · ' + text });
-      }
+      const { live, sample, menuBar } = reply.data;
+      const text = !live ? 'Paused' : !menuBar ? 'Recording' : sample?.sources.physicalRates
+        ? '↓ ' + rate(sample.down) + '   ↑ ' + rate(sample.up)
+        : 'Waiting for network counters';
+      postNative({ id: ++ticket, action: 'trayText', text: 'Sillage · ' + text, live });
     }
     window.receive(reply);
   });
@@ -676,7 +675,7 @@ function labPage() {
         title('Built-in reader', 'Local processing only') +
           '<p class="bodycopy">TCP analysis starts at the opening handshake and covers 16 KiB in each direction.</p>' +
           (S.tools.zeek
-            ? '<p class="bodycopy">For stream reassembly and more protocols, run <b>Set up Packet Lab.cmd</b> beside Sillage.exe, then reopen Sillage. Setup downloads Wireshark once.</p>'
+            ? '<p class="bodycopy">For stream reassembly and more protocols, quit Sillage and run <b>Set up Packet Lab.cmd</b> beside Sillage.exe. Setup downloads Wireshark once.</p>'
             : ''),
       )
     : panel(
@@ -769,6 +768,11 @@ function settings() {
       braveSettings() +
       pref('Browser activity','Review request sources, certificate errors and insecure redirects. Choose which checks to record and when to flag a pattern.',
          btn('transportOpen','Browser activity','shield-check')) +
+      pref(
+        'When you close the window',
+        `Sillage can stay in the ${windowsHost ? 'notification area' : 'menu bar'} and keep recording until you quit.`,
+        closeChoices(S.onClose),
+      ) +
       pref(
         windowsHost ? 'Notification area' : 'Menu bar monitor',
         windowsHost ? 'Show current rates when you hover over the Sillage icon.' : 'Show throughput in the menu bar while this app is running.',

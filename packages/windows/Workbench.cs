@@ -7,7 +7,10 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Text;
+using System.Threading;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -15,12 +18,14 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Win32;
+using Timer = System.Windows.Forms.Timer;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
 sealed class Workbench : Form
 {
     const string Origin = "https://sillage.invalid/";
     const string PrefKey = @"Software\Sillage\Workbench";
+    const string ReopenSignal = @"Local\Sillage.Workbench.Reopen";
     const int MiB = 1024 * 1024;
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
     static readonly HashSet<string> Actions = new HashSet<string> {
@@ -29,18 +34,24 @@ sealed class Workbench : Form
         "siteTraffic", "spikeDetail", "tabTraffic", "transportReport", "transportOptions", "braveLink", "demoTrace", "pickTrace",
         "runs", "run", "removeRun", "changes"
     };
+    static readonly string[] CloseModes = { "keep", "quit" };
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, AllowExternalDrop = false };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 16 * MiB, RecursionLimit = 16 };
     readonly Timer tick = new Timer();
     readonly Timer deadline = new Timer { Interval = 75000 };
-    readonly NotifyIcon tray = new NotifyIcon { Text = "Sillage", Icon = SystemIcons.Application };
+    readonly NotifyIcon tray = new NotifyIcon { Text = "Sillage", Icon = Mark(SystemInformation.SmallIconSize) };
+    readonly ToolStripMenuItem pause = new ToolStripMenuItem("Pause monitoring");
+    // A hidden page stops its own refresh timer. This one keeps the rates current.
+    readonly Timer refresh = new Timer { Interval = 3000 };
+    EventWaitHandle reopen;
+    RegisteredWaitHandle listener;
     string folder;
     readonly bool verify;
     readonly Map settings = new Map();
     Process engine;
     StreamWriter requests;
     StreamReader replies;
-    bool exiting, dialog, navigated, connected, failed;
+    bool exiting, quitting, dialog, navigated, connected, failed;
     int ticket;
     int result = 1;
 
@@ -50,6 +61,7 @@ sealed class Workbench : Form
         Application.EnableVisualStyles();
         bool verify = args.Length == 1 && args[0] == "--verify";
         if (args.Length > 0 && !verify) return 1;
+        if (!verify && ShowRunning(ReopenSignal)) return 0;
         // Always use this app's private WebView profile and installed runtime.
         foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables()) {
             var key = (string)entry.Key;
@@ -71,27 +83,141 @@ sealed class Workbench : Form
     {
         this.verify = verify;
         Text = "Sillage";
+        Icon = Mark(SystemInformation.IconSize);
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(960, 620);
         var area = Screen.PrimaryScreen.WorkingArea;
         Size = new Size(Math.Min(area.Width, 1460), Math.Min(area.Height, 940));
         Controls.Add(view);
-        tray.Click += (_, __) => { Show(); WindowState = FormWindowState.Normal; Activate(); };
+        tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowWindow(); };
+        tray.ContextMenuStrip = TrayMenu();
+        refresh.Tick += (_, __) => Run("window.__macRefresh()");
         tick.Tick += (_, __) => {
             tick.Stop();
             view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { siteTrafficTick = ticket }));
         };
         deadline.Tick += (_, __) => Fail("The local dashboard did not become ready in time.");
-        FormClosing += (_, __) => {
+        FormClosing += (_, e) =>
+            e.Cancel = !quitting && !failed && connected && e.CloseReason == CloseReason.UserClosing && StaysOpen();
+        // Another app can still cancel a sign-out after FormClosing, so the
+        // session ends only here.
+        FormClosed += (_, e) => {
+            if (exiting) return;
             exiting = true;
             tick.Dispose();
+            refresh.Dispose();
             deadline.Dispose();
+            listener?.Unregister(null);
+            reopen?.Dispose();
+            tray.ContextMenuStrip.Dispose();
             tray.Dispose();
             view.Dispose();
             try { requests?.Close(); } catch (IOException) { }
+            // Windows ends this process once the handler returns. Let the engine
+            // close the history first.
+            if (e.CloseReason == CloseReason.WindowsShutDown) engine?.WaitForExit(4000);
         };
         Shown += Start;
     }
+
+    static Icon Mark(Size size)
+    {
+        using (var file = typeof(Workbench).Assembly.GetManifestResourceStream("Sillage.ico"))
+            return new Icon(file, size);
+    }
+
+    ContextMenuStrip TrayMenu()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Open Sillage", null, (_, __) => ShowWindow());
+        pause.Click += (_, __) => Run("window.__pause()");
+        menu.Items.Add(pause);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Quit Sillage", null, (_, __) => BeginInvoke(new Action(() => { if (!dialog) Quit(); })));
+        return menu;
+    }
+
+    void Quit()
+    {
+        quitting = true;
+        Close();
+    }
+
+    async void Run(string script)
+    {
+        if (!connected || failed || exiting) return;
+        try { await view.CoreWebView2.ExecuteScriptAsync(script); }
+        catch (Exception error) when (error is COMException || error is InvalidOperationException) {
+            /* The browser process ended. ProcessFailed reports it. */
+        }
+    }
+
+    // Closing hides the window when the account chose to keep recording. The
+    // first close asks. Signing out and shutting down always end the session.
+    bool StaysOpen()
+    {
+        if (!settings.ContainsKey("onClose")) {
+            if (dialog) return true;
+            dialog = true;
+            DialogResult answer;
+            try {
+                answer = MessageBox.Show(this, "Keep recording after you close the window?\n\n" +
+                    "Sillage can stay in the notification area and keep recording. To stop, right-click its icon " +
+                    "and choose Quit Sillage. You can change this in Settings.",
+                    Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            } finally { dialog = false; }
+            if (exiting || answer == DialogResult.Cancel) return true;
+            Store("onClose", answer == DialogResult.Yes ? "keep" : "quit");
+        }
+        if (!Equals(settings["onClose"], "keep")) return false;
+        Hide();
+        UpdateTray();
+        return true;
+    }
+
+    void ShowWindow()
+    {
+        if (exiting) return;
+        Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+        UpdateTray();
+    }
+
+    // A hidden window always leaves a visible sign that Sillage is recording.
+    void UpdateTray()
+    {
+        bool rates = settings.TryGetValue("menuBar", out var on) && Equals(on, true);
+        tray.Visible = rates || !Visible;
+        refresh.Enabled = rates && !Visible;
+    }
+
+    // Opening Sillage again shows the window that is already running.
+    void Listen()
+    {
+        try { reopen = new EventWaitHandle(false, EventResetMode.AutoReset, Signal); }
+        catch (UnauthorizedAccessException) { return; /* Another account in this session uses the name. */ }
+        listener = ThreadPool.RegisterWaitForSingleObject(reopen, (_, __) => {
+            try { BeginInvoke(new Action(ShowWindow)); }
+            catch (InvalidOperationException) { /* The window has just closed. */ }
+        }, null, Timeout.Infinite, false);
+    }
+
+    string Signal => verify ? ReopenSignal + ".Verify" : ReopenSignal;
+
+    static bool ShowRunning(string name)
+    {
+        try {
+            if (!EventWaitHandle.TryOpenExisting(name, EventWaitHandleRights.Modify, out var signal)) return false;
+            using (signal) {
+                AllowSetForegroundWindow(-1);
+                return signal.Set();
+            }
+        } catch (UnauthorizedAccessException) { return false; }
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool AllowSetForegroundWindow(int process);
 
     void Fail(string reason)
     {
@@ -104,7 +230,10 @@ sealed class Workbench : Form
         }
         result = 1;
         if (verify) Console.Error.WriteLine(reason);
-        else MessageBox.Show(this, reason, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        else {
+            if (!Visible) ShowWindow();
+            MessageBox.Show(this, reason, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
         Close();
     }
 
@@ -132,8 +261,11 @@ sealed class Workbench : Form
                 return;
             }
             folder = (string)json.Deserialize<Map>(ready)["folder"];
+            Listen();
             if (!verify) using (var key = Registry.CurrentUser.CreateSubKey(PrefKey)) {
-                settings["menuBar"] = tray.Visible = Equals(key.GetValue("menuBar"), 1);
+                settings["menuBar"] = Equals(key.GetValue("menuBar"), 1);
+                if (key.GetValue("onClose") is string choice && CloseModes.Contains(choice)) settings["onClose"] = choice;
+                UpdateTray();
                 settings["appearance"] = key.GetValue("appearance", "system");
                 var saved = key.GetValue("layout") as string;
                 if (saved != null && saved.Length <= 1024) {
@@ -235,9 +367,19 @@ sealed class Workbench : Form
             switch (action) {
                 case "verified":
                     if (verify) {
-                        if (Equals(q["passed"], true)) { result = 0; Close(); }
+                        if (Equals(q["passed"], true)) { result = 0; Quit(); }
                         else Fail("Dashboard check failed at step " + (int)q["step"]);
                     }
+                    return;
+                case "closing" when verify:
+                    deadline.Stop();
+                    deadline.Start();
+                    settings["onClose"] = "keep";
+                    Close();
+                    Reply(id, !Visible && tray.Visible);
+                    return;
+                case "reopening" when verify:
+                    Reply(id, ShowRunning(Signal));
                     return;
                 case "siteTrafficTick":
                     tick.Stop();
@@ -263,10 +405,15 @@ sealed class Workbench : Form
                     return;
                 case "menuBar":
                     Setting(id, action, (bool)q["enabled"]);
-                    tray.Visible = (bool)q["enabled"];
+                    UpdateTray();
+                    return;
+                case "onClose":
+                    if (!CloseModes.Contains(q["mode"])) throw new ArgumentException();
+                    Setting(id, action, q["mode"]);
                     return;
                 case "trayText":
-                    if (tray.Visible && q["text"] is string text && text.Length <= 63) tray.Text = text;
+                    if (q["text"] is string text && text.Length <= 63) tray.Text = text;
+                    pause.Text = Equals(q["live"], false) ? "Resume monitoring" : "Pause monitoring";
                     return;
                 case "showBrave":
                     string directory = Path.Combine(folder, "BraveSource");
@@ -354,12 +501,17 @@ sealed class Workbench : Form
 
     void Setting(int id, string key, object value)
     {
+        Store(key, value);
+        Reply(id, value);
+    }
+
+    void Store(string key, object value)
+    {
         if (!verify) using (var prefs = Registry.CurrentUser.CreateSubKey(PrefKey)) {
             if (value is bool flag) prefs.SetValue(key, flag ? 1 : 0);
             else prefs.SetValue(key, value as string ?? json.Serialize(value));
         }
         settings[key] = value;
-        Reply(id, value);
     }
 
     static Map LayoutValue(Map data)
@@ -457,6 +609,21 @@ sealed class Workbench : Form
           el('scroll').querySelector('[data-act=labTab][data-val=' + tab + ']').click();
           await until(() => labTab === tab && el('scroll').innerText.includes('hello.example'));
         }
+        // Closing hides the window and recording goes on. Opening Sillage
+        // again shows the same window.
+        step++;
+        if (!await request('closing')) throw Error();
+        await until(() => document.hidden);
+        const hidden = await request('snapshot');
+        if (hidden.onClose !== 'keep') throw Error();
+        let later = hidden;
+        for (let i = 0; i < 20 && later.sample.ts <= hidden.sample.ts; i++) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          later = await request('snapshot');
+        }
+        step++;
+        if (later.sample.ts <= hidden.sample.ts || !await request('reopening')) throw Error();
+        await until(() => !document.hidden);
         const paused = await request('pause');
         const cleared = await request('clear');
         const resumed = await request('resume');

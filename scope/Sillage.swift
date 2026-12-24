@@ -6,52 +6,7 @@ import WebKit
 import UniformTypeIdentifiers
 import Darwin
 
-private typealias Packet = [String: Any]
-
-private enum Theme: String {
-    case system, light, dark
-
-    static let preference = "MacScope.Appearance"
-
-    var overrideAppearance: NSAppearance? {
-        switch self {
-        case .system: return nil
-        case .light: return NSAppearance(named: .aqua)
-        case .dark: return NSAppearance(named: .darkAqua)
-        }
-    }
-}
-
-// Persist only display choices. Search terms, process names and samples never
-// belong in the app's UserDefaults layout.
-private enum DashboardLayout {
-    static let preference = "MacScope.Layout"
-    static let defaults: Packet = [
-        "tracks": ["down", "up"], "pane": "selection", "split": 34,
-        "height": 248, "project": "mesh", "dense": true
-    ]
-
-    static func validated(_ value: Any?) -> Packet? {
-        guard let layout = value as? Packet, layout.count == defaults.count,
-              let tracks = layout["tracks"] as? [String], (1...4).contains(tracks.count),
-              Set(tracks).count == tracks.count,
-              tracks.allSatisfy({ ["down", "up", "cpu", "peers"].contains($0) }),
-              let pane = layout["pane"] as? String, ["selection", "alerts", "system", "hidden"].contains(pane),
-              let split = layout["split"] as? NSNumber, CFGetTypeID(split) != CFBooleanGetTypeID(),
-              (23.0...52.0).contains(split.doubleValue), split.doubleValue.rounded() == split.doubleValue,
-              let height = layout["height"] as? NSNumber, CFGetTypeID(height) != CFBooleanGetTypeID(),
-              (120.0...620.0).contains(height.doubleValue),
-              let project = layout["project"] as? String, ["mesh", "flat"].contains(project),
-              let dense = layout["dense"] as? NSNumber, CFGetTypeID(dense) == CFBooleanGetTypeID()
-              else { return nil }
-        return ["tracks": tracks, "pane": pane, "split": split.intValue,
-                "height": height.doubleValue, "project": project, "dense": dense.boolValue]
-    }
-
-    static func load() -> Packet {
-        validated(UserDefaults.standard.dictionary(forKey: preference)) ?? defaults
-    }
-}
+typealias Packet = [String: Any]
 
 private enum ReportError: Error { case invalidDestination, writeFailed }
 
@@ -122,10 +77,11 @@ private func consumeLines(_ source: FileHandle, deliver: @escaping (Packet?) -> 
     deliver(nil)
 }
 
-private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                                  WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
-    private var window: NSWindow!
-    private var web: WKWebView!
+    private(set) var window: NSWindow!
+    private(set) var web: WKWebView!
+    private(set) var menuBar: MenuBarItem?
     private let engine = Process()
     private let input = Pipe()
     private let output = Pipe()
@@ -138,13 +94,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var theme = Theme(rawValue: UserDefaults.standard.string(forKey: Theme.preference) ?? "") ?? .system
     private var layout = DashboardLayout.load()
     private var appearanceObservation: NSKeyValueObservation?
-    private let statusPreference = "MacScope.ShowRates"
-    private var statusItem: NSStatusItem?
+    private static let ratesPreference = "MacScope.ShowRates"
+    private var showsRates = UserDefaults.standard.bool(forKey: AppDelegate.ratesPreference)
+    private var onClose = OnClose(rawValue: UserDefaults.standard.string(forKey: OnClose.preference) ?? "")
+    // Held while the window is closed, so macOS doesn't slow the recording.
+    private var resting: NSObjectProtocol?
     private var statusTimer: Timer?
     private var trafficTimer: Timer?
     private var deferredTrafficTick: NSNumber?
     private var pauseMenu: NSMenuItem?
-    private var statusPause: NSMenuItem?
     private var live = true
     private var statusTitle = "Sillage"
     private var statusDetail = "Sillage is starting"
@@ -204,7 +162,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         html.insert(contentsOf: csp, at: head?.upperBound ?? html.startIndex)
         do {
             try runEngine(resources)
-            setRatesVisible(UserDefaults.standard.bool(forKey: statusPreference))
+            updateMenuBar()
             web.loadHTMLString(html, baseURL: nil)
         } catch {
             fail("The local analysis engine could not start. Confirm Python 3 is available and reopen Sillage. " + error.localizedDescription)
@@ -280,39 +238,40 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             completionHandler: nil)
     }
 
-    @objc private func commands(_ sender: NSMenuItem) { invoke("palette") }
-    @objc private func go(_ sender: NSMenuItem) { invoke("go", page: sender.tag) }
-    @objc private func toggleFreeze(_ sender: NSMenuItem) { invoke("freeze") }
+    @objc private func commands(_ sender: NSMenuItem) { reopen(); invoke("palette") }
+    @objc private func go(_ sender: NSMenuItem) { reopen(); invoke("go", page: sender.tag) }
+    @objc private func toggleFreeze(_ sender: NSMenuItem) { reopen(); invoke("freeze") }
     @objc private func toggleMonitoring(_ sender: NSMenuItem) { invoke("pause") }
-    @objc private func showDashboard(_ sender: NSMenuItem) {
+    @objc private func showDashboard(_ sender: NSMenuItem) { showWindow() }
+
+    func showWindow() {
         NSApp.unhide(nil)
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        guard let activity = resting else { return }
+        ProcessInfo.processInfo.endActivity(activity)
+        resting = nil
+        updateMenuBar()
+        deliverTrafficTick()
     }
 
-    private func setRatesVisible(_ enabled: Bool) {
-        guard enabled != (statusItem != nil) else { return }
-        if !enabled {
-            statusTimer?.invalidate()
-            statusTimer = nil
-            if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
-            statusItem = nil
-            statusPause = nil
+    private func reopen() {
+        if resting != nil { showWindow() }
+    }
+
+    // A closed dashboard always leaves a visible sign that Sillage is recording.
+    private func updateMenuBar() {
+        statusTimer?.invalidate()
+        statusTimer = nil
+        guard showsRates || resting != nil else {
+            menuBar?.remove()
+            menuBar = nil
             return
         }
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let menu = NSMenu(title: "Sillage")
-        menu.addItem(withTitle: "Show Sillage", action: #selector(showDashboard(_:)), keyEquivalent: "").target = self
-        let pause = menu.addItem(withTitle: "Pause Monitoring", action: #selector(toggleMonitoring(_:)), keyEquivalent: "")
-        pause.target = self
-        statusPause = pause
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Sillage", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "").target = NSApp
-        item.menu = menu
-        item.button?.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
-        statusItem = item
+        menuBar = menuBar ?? MenuBarItem(target: self, show: #selector(showDashboard(_:)), toggle: #selector(toggleMonitoring(_:)))
         renderRates()
+        guard showsRates else { return }
         // Hidden web views stop their own refresh timer. Ask for one standard
         // snapshot only when the display is enabled and a reading is due.
         let timer = Timer(timeInterval: 3, target: self, selector: #selector(refreshHidden(_:)), userInfo: nil, repeats: true)
@@ -322,7 +281,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func refreshHidden(_ timer: Timer) {
-        guard statusItem != nil, live else { return }
+        guard showsRates, live else { return }
         // A suspended web view or busy engine must not leave a stale rate
         // displayed as current, even if the next request never returns.
         if let stamp = rateTimestamp, !Self.fresh(stamp) {
@@ -357,7 +316,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     private func deliverTrafficTick() {
-        guard let id = deferredTrafficTick, !closing, !failed, !window.isMiniaturized else { return }
+        guard let id = deferredTrafficTick, !closing, !failed,
+              !window.isMiniaturized, resting == nil else { return }
         deferredTrafficTick = nil
         web.callAsyncJavaScript("window.__siteTrafficTick?.(id); return true;", arguments: ["id": id],
                                 in: nil, in: .page, completionHandler: nil)
@@ -379,10 +339,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func renderRates() {
         pauseMenu?.title = live ? "Pause Monitoring" : "Resume Monitoring"
-        statusPause?.title = pauseMenu?.title ?? "Pause Monitoring"
-        statusItem?.button?.title = statusTitle
-        statusItem?.button?.toolTip = statusDetail
-        statusItem?.button?.setAccessibilityLabel(statusDetail)
+        let detail = showsRates || !live ? statusDetail : "Sillage is recording"
+        menuBar?.render(rates: showsRates ? statusTitle : nil, detail: detail, live: live)
     }
 
     private func observeSnapshot(_ data: Packet) {
@@ -472,7 +430,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         var packet = response
         if var data = packet["data"] as? Packet, data["live"] is Bool, data["tick"] != nil {
             observeSnapshot(data)
-            data["menuBar"] = statusItem != nil
+            data["menuBar"] = showsRates
+            data["onClose"] = onClose?.rawValue
             data["appearance"] = theme.rawValue
             data["layout"] = layout
             packet["data"] = data
@@ -529,10 +488,20 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                     sendToPage(["id": id, "ok": false, "error": "Choose whether to show the menu bar item."])
                     return
                 }
-                UserDefaults.standard.set(flag.boolValue, forKey: statusPreference)
-                setRatesVisible(flag.boolValue)
+                UserDefaults.standard.set(flag.boolValue, forKey: Self.ratesPreference)
+                showsRates = flag.boolValue
+                updateMenuBar()
             }
-            sendToPage(["id": id, "ok": true, "data": statusItem != nil])
+            sendToPage(["id": id, "ok": true, "data": showsRates])
+            return
+        }
+        if action == "onClose" {
+            guard let name = packet["mode"] as? String, let choice = OnClose(rawValue: name) else {
+                sendToPage(["id": id, "ok": false, "error": "Choose whether to keep recording or quit."])
+                return
+            }
+            remember(choice)
+            sendToPage(["id": id, "ok": true, "data": name])
             return
         }
         if action == "saveReport" || action == "copy" {
@@ -702,6 +671,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         guard !closing && !failed else { return }
         failed = true
         stopEngine()
+        if resting != nil { NSApp.activate(ignoringOtherApps: true) }
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = "Sillage stopped"
@@ -725,20 +695,58 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if engine.isRunning { Darwin.kill(engine.processIdentifier, SIGKILL) }
     }
 
-    // Removing an NSStatusItem also closes an AppKit window. Only closing the
-    // actual dashboard (our windowWillClose delegate) ends the session.
+    private func remember(_ choice: OnClose) {
+        onClose = choice
+        UserDefaults.standard.set(choice.rawValue, forKey: OnClose.preference)
+    }
+
+    private func askAboutClosing() {
+        let alert = NSAlert()
+        alert.messageText = "Keep recording after you close the window?"
+        alert.informativeText = "Sillage can stay in the menu bar and keep recording. To stop, choose Quit Sillage. You can change this in Settings."
+        alert.addButton(withTitle: "Keep Recording")
+        alert.addButton(withTitle: "Quit Sillage")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        // An unanswered question must not hold up Quit or a shutdown.
+        alert.window.preventsApplicationTerminationWhenModal = false
+        alert.beginSheetModal(for: window) { [weak self] result in
+            guard let self = self, result != .alertThirdButtonReturn, result != .cancel else { return }
+            self.remember(result == .alertFirstButtonReturn ? .keep : .quit)
+            self.window.close()
+        }
+    }
+
+    // Removing an NSStatusItem also closes an AppKit window, so windowWillClose
+    // decides whether the session ends.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
         closing = true
         appearanceObservation = nil
         trafficTimer?.invalidate()
-        setRatesVisible(false)
+        statusTimer?.invalidate()
+        menuBar?.remove()
+        menuBar = nil
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "bridge")
         stopEngine()
     }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !failed { reopen() }
+        return true
+    }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard onClose == nil, !closing, !failed, !loadingLocalPage else { return true }
+        askAboutClosing()
+        return false
+    }
     func windowWillClose(_ notification: Notification) {
         guard !closing, (notification.object as? NSWindow) === window else { return }
+        if onClose == .keep, !failed, !loadingLocalPage {
+            resting = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                                            reason: "Recording with the window closed")
+            updateMenuBar()
+            return
+        }
         closing = true
         DispatchQueue.main.async { NSApp.terminate(nil) }
     }
@@ -780,10 +788,3 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         alert.beginSheetModal(for: window) { response in completionHandler(response == .alertSecondButtonReturn) }
     }
 }
-
-signal(SIGPIPE, SIG_IGN)
-let app = NSApplication.shared
-private let delegate = AppDelegate()
-app.setActivationPolicy(.regular)
-app.delegate = delegate
-app.run()
