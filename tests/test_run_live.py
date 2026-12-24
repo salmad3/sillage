@@ -161,8 +161,13 @@ class LiveRunTests(unittest.TestCase):
 
     def kill_and_run_again(self):
         def sessions():
-            listed = subprocess.run(["logman", "query", "-ets"], capture_output=True, text=True, check=True).stdout
-            return {word for word in listed.split() if word.startswith("Sillage-TCP-")}
+            for _ in range(10):
+                listed = subprocess.run(["logman", "query", "-ets"], capture_output=True, text=True)
+                if listed.returncode != 0x80071068:  # A session ended while logman read the list.
+                    break
+                time.sleep(0.2)
+            self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+            return {word for word in listed.stdout.split() if word.startswith("Sillage-TCP-")}
 
         before = sessions()
         run = subprocess.Popen([LAUNCHER, "run", "-q", "--", sys.executable, "-IBc", "import time; time.sleep(60)"],
