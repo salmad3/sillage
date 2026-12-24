@@ -85,6 +85,20 @@ class ProcessTests(unittest.TestCase):
         self.assertIsNone(process.lookup(42))
         self.assertEqual(self.api.CloseHandle.call_count, 3)
 
+    def test_a_process_has_ended_only_if_that_is_certain(self):
+        self.assertFalse(process.ended(42, self.created))
+        self.assertFalse(process.ended(42, 0))  # Its creation time was never known.
+        self.assertTrue(process.ended(42, self.created - 1))  # Another process has the ID now.
+        self.api.GetProcessTimes.side_effect = lambda *args: False
+        self.assertFalse(process.ended(42, self.created))
+        self.api.WaitForSingleObject.return_value = 0  # Something still holds it open.
+        self.assertTrue(process.ended(42, self.created))
+        self.assertEqual(self.api.CloseHandle.call_count, 5)
+        self.api.OpenProcess.return_value = None
+        for error, expected in ((87, True), (5, False)):
+            with patch.object(process.c, "get_last_error", return_value=error, create=True):
+                self.assertEqual(process.ended(42, self.created), expected)
+
 
 @unittest.skipUnless(sys.platform == "win32", "Windows process identity")
 class WindowsProcessTests(unittest.TestCase):
@@ -100,6 +114,9 @@ class WindowsProcessTests(unittest.TestCase):
         with subprocess.Popen([sys.executable, "-IB", "-c", "raise SystemExit(259)"]) as child:
             self.assertEqual(child.wait(timeout=15), 259)
             self.assertIsNone(process.lookup(child.pid))
+            self.assertTrue(process.ended(child.pid, 1))  # This test still holds it open.
+        current = process.lookup(os.getpid())
+        self.assertFalse(process.ended(current.pid, current.created))
 
 
 if __name__ == "__main__":

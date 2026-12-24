@@ -14,7 +14,8 @@ from typing import NamedTuple
 _IMAGE_KEY = secrets.token_bytes(32)
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _SYNCHRONIZE = 0x00100000
-_WAIT_TIMEOUT = 0x102
+_WAIT_ENDED, _WAIT_TIMEOUT = 0, 0x102
+_ERROR_INVALID_PARAMETER = 87  # OpenProcess found no such process.
 _LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x00000800
 
 
@@ -33,7 +34,7 @@ class _FileTime(c.Structure):
 def _kernel():
     if sys.platform != "win32":
         return None
-    api = c.WinDLL("kernel32.dll", winmode=_LOAD_LIBRARY_SEARCH_SYSTEM32)
+    api = c.WinDLL("kernel32.dll", winmode=_LOAD_LIBRARY_SEARCH_SYSTEM32, use_last_error=True)
     api.OpenProcess.argtypes = [c.c_uint32, c.c_int, c.c_uint32]
     api.OpenProcess.restype = c.c_void_p
     api.GetProcessTimes.argtypes = [c.c_void_p] + [c.POINTER(_FileTime)] * 4
@@ -121,3 +122,26 @@ def query(pid, read):
 def lookup(pid):
     """Return a live process identity or None if ownership cannot be verified."""
     return query(pid, lambda owner, *_: owner)
+
+
+def ended(pid, created):
+    """Whether the process that began at this time is gone. Any doubt counts as no.
+
+    An ID alone cannot tell. Another program can hold a finished process open,
+    and Windows soon gives the ID to a new one.
+    """
+    api = _kernel()
+    if api is None:
+        return False
+    handle = api.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION | _SYNCHRONIZE, False, pid)
+    if not handle:
+        return c.get_last_error() == _ERROR_INVALID_PARAMETER
+    try:
+        if api.WaitForSingleObject(handle, 0) == _WAIT_ENDED:
+            return True
+        started, *others = (_FileTime() for _ in range(4))
+        if not created or not api.GetProcessTimes(handle, c.byref(started), *map(c.byref, others)):
+            return False
+        return (started.high << 32) | started.low != created
+    finally:
+        api.CloseHandle(handle)

@@ -122,9 +122,9 @@ class TraceTests(unittest.TestCase):
         api.CloseTrace.assert_not_called()
 
     def test_only_sessions_of_a_process_that_is_gone_are_stopped(self):
-        mine, gone, other = (f"Sillage-{kind}-{pid}-{'a' * 32}" for kind, pid in (("TCP", 7), ("UDP", 8), ("DNS", 8)))
-        names = [mine, gone, other, "Sillage-TCP-" + "a" * 32, gone + "x", "NT Kernel Logger"]
-        self.assertEqual(udp_etw.abandoned(names, lambda pid: pid == 7), [gone])
+        mine, gone, other = (f"Sillage-{kind}-{pid}-134-{'a' * 32}" for kind, pid in (("TCP", 7), ("UDP", 8), ("DNS", 8)))
+        names = [mine, gone, other, "Sillage-TCP-8-" + "a" * 32, gone + "x", "NT Kernel Logger"]
+        self.assertEqual(udp_etw.abandoned(names, lambda *owner: owner == (8, 134)), [gone])
         api = Mock()
 
         def query(found, size, count):
@@ -135,7 +135,7 @@ class TraceTests(unittest.TestCase):
             return 0
 
         api.QueryAllTracesW.side_effect = query
-        with patch.object(udp_etw, "_exists", lambda pid: pid == 7):
+        with patch.object(udp_etw.process, "ended", lambda *owner: owner == (8, 134)):
             udp_etw._sweep(api)
         self.assertEqual([call.args[1] for call in api.ControlTraceW.call_args_list], [gone])
         api.QueryAllTracesW.side_effect, api.QueryAllTracesW.return_value = None, 5

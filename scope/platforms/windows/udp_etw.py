@@ -11,6 +11,8 @@ import threading
 from typing import NamedTuple
 import uuid
 
+from . import process
+
 _U8, _U16, _U32, _U64 = c.c_ubyte, c.c_uint16, c.c_uint32, c.c_uint64
 _GUID = _U8 * 16
 _PROVIDER = uuid.UUID("7dd42a49-5329-4832-8dfd-43d979153a88").bytes_le
@@ -129,19 +131,7 @@ def _check(status):
         raise OSError(status, "Windows trace operation failed")
 
 
-_NAME = re.compile(r"Sillage-(?:TCP|UDP)-([0-9]{1,10})-[0-9a-f]{32}")
-
-
-def _exists(pid):
-    """Whether the ID is in use. Any doubt counts as yes."""
-    kernel = c.WinDLL("kernel32.dll", winmode=0x800, use_last_error=True)
-    kernel.OpenProcess.argtypes, kernel.OpenProcess.restype = [_U32, c.c_int, _U32], c.c_void_p
-    kernel.CloseHandle.argtypes = [c.c_void_p]
-    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if handle:
-        kernel.CloseHandle(handle)
-        return True
-    return c.get_last_error() != 87  # ERROR_INVALID_PARAMETER means no such process.
+_NAME = re.compile(r"Sillage-(?:TCP|UDP)-([0-9]{1,10})-([0-9]{1,20})-[0-9a-f]{32}")
 
 
 def _names(api):
@@ -155,17 +145,17 @@ def _names(api):
     return [c.wstring_at(c.addressof(props) + props.LoggerNameOffset) for props in found[:count.value]]
 
 
-def abandoned(names, exists):
+def abandoned(names, ended):
     """Pick the sessions of a Sillage process that is gone.
 
     Windows keeps a session after its owner is killed and allows only a few.
     """
     owners = ((name, _NAME.fullmatch(name)) for name in names)
-    return [name for name, match in owners if match and not exists(int(match[1]))]
+    return [name for name, match in owners if match and ended(int(match[1]), int(match[2]))]
 
 
 def _sweep(api):
-    for name in abandoned(_names(api), _exists):
+    for name in abandoned(_names(api), process.ended):
         api.ControlTraceW(0, name, c.byref(_properties(_GUID())), _CONTROL_STOP)
 
 
@@ -185,7 +175,8 @@ class Session:
         self._invalid = 0
         self._status = None
         identity = uuid.uuid4()
-        name = f"Sillage-{self.label}-{os.getpid()}-{identity.hex}"
+        owner = process.lookup(os.getpid())
+        name = f"Sillage-{self.label}-{os.getpid()}-{owner.created if owner else 0}-{identity.hex}"
         _sweep(self._api)
         self._guid = _GUID.from_buffer_copy(identity.bytes_le)
         props = _properties(self._guid)

@@ -154,7 +154,12 @@ class LiveRunTests(unittest.TestCase):
         self.assertEqual(self.last()["run"]["coverage"]["unaddressed"], 1)
 
     @unittest.skipUnless(os.name == "nt", "Windows trace sessions")
-    def test_a_killed_run_leaves_no_trace_session_behind(self):
+    def test_killed_runs_leave_no_trace_session_behind(self):
+        for attempt in range(4):
+            with self.subTest(attempt):
+                self.kill_and_run_again()
+
+    def kill_and_run_again(self):
         def sessions():
             listed = subprocess.run(["logman", "query", "-ets"], capture_output=True, text=True, check=True).stdout
             return {word for word in listed.split() if word.startswith("Sillage-TCP-")}
