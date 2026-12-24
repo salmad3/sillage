@@ -15,9 +15,9 @@ TESTS = ROOT / "tests"
 # Import only the shared analysis and fixture suites. Some Mac tests load
 # platform libraries at module scope, before unittest could skip a test.
 PORTABLE = (
-    "test_browserlink.EnvelopeTests", "test_bundles", "test_capture_summary", "test_casefile",
+    "test_browserlink.EnvelopeTests", "test_bundles", "test_capture_summary", "test_casefile", "test_closures",
     "test_deep_captures", "test_documentation",
-    "test_engine.EngineTest", "test_evidence", "test_insights", "test_platforms",
+    "test_engine.EngineTest", "test_engine_closures", "test_evidence", "test_insights", "test_platforms",
     "test_popup_site", "test_precision", "test_routing", "test_sign_macos", "test_sign_windows",
     "test_alert_findings", "test_alert_tools", "test_investigations", "test_investigator", "test_local_model",
     "test_spike", "test_tabtraffic.MeasurementTests",

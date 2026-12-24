@@ -15,7 +15,7 @@ from components import SITE_INSPECTOR
 # Never copy a directory recursively. A checkout may contain caches, local
 # history, test output or an optional extension with broader permissions.
 SHARED = (
-    "engine.py", "browserlink.py", "casefile.py", "evidence.py", "insights.py",
+    "engine.py", "browserlink.py", "casefile.py", "closures.py", "evidence.py", "insights.py",
     "investigations.py", "alert_findings.py", "spike.py",
     "alert_tools.py", "investigator.py", "local_model.py",
     "routing.py", "routes.bin", "tabtraffic.py", "traffic.py", "transport.py",

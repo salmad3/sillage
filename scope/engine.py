@@ -25,6 +25,7 @@ import platforms
 
 PERIOD = 3
 WEEK = 604800
+LATE_CLOSE = 15  # Seconds in which a close event can still finish a session
 
 
 def now():
@@ -123,10 +124,10 @@ def aggregate(sample):
                 a["partial"] = True
         if f["listen"]:
             a["listeners"] += 1
-        if f["peer"]:
+        # A closed socket adds its last bytes but is no longer a connection.
+        if f["peer"] and not f.get("closed"):
             a["connections"] += 1
-        if f["scope"] == "Internet":
-            a["public"] += 1
+            a["public"] += f["scope"] == "Internet"
         for k in ("rx", "tx", "down", "up"):
             a[k] += f[k]
     for a in apps.values():
@@ -216,6 +217,7 @@ class Engine:
         self.current = None
         self.apps = {}
         self.opened = {}
+        self.departed = {}  # Recent sessions that a late close event can finish
         self.tasks = {}
         self.task_conflicts = {}
         self.first = True
@@ -563,7 +565,7 @@ class Engine:
             s["warnings"].append("No physical network interface counters available.")
         s["up"] = round(tx / max(0.1, s["elapsed"]))
         s["down"] = round(rx / max(0.1, s["elapsed"]))
-        s["peers"] = sum(f["peer"] for f in s["flows"])
+        s["peers"] = sum(f["peer"] and not f.get("closed") for f in s["flows"])
         s["listeners"] = sum(f["listen"] for f in s["flows"])
         s["online"] = sum(bool(a["connections"]) for a in apps.values())
         self.health.update(s, apps, physical)
@@ -605,6 +607,8 @@ class Engine:
             for f in s["flows"]:
                 k = keyflow(f)
                 old = self.opened.get(k)
+                if old is None and f.get("closed"):
+                    old = self.departed.get(k)
                 if not network_ok or not process_ok:
                     f["since"] = old[1] if old else t
                     f["seenRx"], f["seenTx"] = old[14:16] if old else (0, 0)
@@ -663,6 +667,8 @@ class Engine:
                         transport.observe(self,t,self.browser.drain_signals(t))
                 except (OSError, ValueError, sqlite3.Error):
                     self.browser.error = "A browser sample was skipped."
+            self.departed = {k: v for k, v in {**self.departed, **self.opened}.items()
+                             if k not in fresh and v[2] >= t - LATE_CLOSE}
             self.opened = fresh
             tasks = {} if process_ok else self.tasks.copy()
             writes = []
@@ -908,6 +914,8 @@ class Engine:
         if not live:
             return
         for flow in sample["flows"]:
+            if flow.get("closed"):
+                continue  # Its owner can exit before this poll.
             p = live.get(flow["pid"])
             if (p and flow.get("lifetime") != p["lifetime"]
                     and flow["app"] == p["app"] and flow["name"] == p["name"]):
