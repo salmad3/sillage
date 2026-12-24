@@ -5,6 +5,7 @@ from functools import lru_cache
 from hashlib import blake2b
 import ntpath
 import secrets
+from string import ascii_uppercase
 import sys
 from typing import NamedTuple
 
@@ -41,11 +42,36 @@ def _kernel():
         c.c_void_p, c.c_uint32, c.POINTER(c.c_wchar), c.POINTER(c.c_uint32),
     ]
     api.QueryFullProcessImageNameW.restype = c.c_int
+    api.QueryDosDeviceW.argtypes = [c.c_wchar_p, c.POINTER(c.c_wchar), c.c_uint32]
+    api.QueryDosDeviceW.restype = c.c_uint32
     api.WaitForSingleObject.argtypes = [c.c_void_p, c.c_uint32]
     api.WaitForSingleObject.restype = c.c_uint32
     api.CloseHandle.argtypes = [c.c_void_p]
     api.CloseHandle.restype = c.c_int
     return api
+
+
+def image_id(path):
+    """Return a private token for one exact image path."""
+    return blake2b(path.encode("utf-16-le", errors="surrogatepass"),
+                   key=_IMAGE_KEY, digest_size=16).hexdigest()
+
+
+def drives():
+    """Map each native volume name to its drive letter."""
+    api = _kernel()
+    result = {}
+    target = c.create_unicode_buffer(1024)
+    for letter in ascii_uppercase if api else ():
+        if api.QueryDosDeviceW(letter + ":", target, len(target)):
+            result[target.value] = letter + ":"
+    return result
+
+
+def dos_path(native, volumes):
+    """Convert a native event path so it matches the path of a live process."""
+    root = "\\".join(native.split("\\", 3)[:3])
+    return volumes[root] + native[len(root):] if root in volumes else native
 
 
 def query(pid, read):
@@ -80,10 +106,8 @@ def query(pid, read):
         if not name or not name.isprintable():
             return None
 
-        image_id = blake2b(image.value.encode("utf-16-le", errors="surrogatepass"),
-                           key=_IMAGE_KEY, digest_size=16).hexdigest()
         ticks = ((kernel.high << 32) | kernel.low) + ((user.high << 32) | user.low)
-        result = read(Process(pid, created, name, image_id), handle, image.value, ticks)
+        result = read(Process(pid, created, name, image_id(image.value)), handle, image.value, ticks)
 
         # Check this same handle last. An exit code of STILL_ACTIVE is also a
         # legal application exit code and cannot establish liveness by itself.

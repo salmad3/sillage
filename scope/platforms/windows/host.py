@@ -68,8 +68,9 @@ def open_history(folder):
 
 def collector():
     from .collector import Collector
+    from .tcp_events import Connections
     from .udp import Datagrams
-    return Collector(datagrams=Datagrams())
+    return Collector(datagrams=Datagrams(), connections=Connections())
 
 
 def browser(folder):

@@ -6,7 +6,7 @@ import threading
 import time
 
 import browserlink
-from . import system
+from . import closed, system
 from .monitor import Monitor
 
 _TICKS = 10_000_000
@@ -75,10 +75,26 @@ def _flow(owner, endpoint, proto, rates, previous):
     )
 
 
+def _closed_flow(credit):
+    """Finish a polled connection, or describe one that no poll saw."""
+    row, before = credit.event.detail, credit.row or {}
+    base = credit.row or dict(
+        _flow(row, dict(row, created=row["opened"], state="CLOSED", status="measured", rtt=None),
+              "TCP", True, {}), name=row["name"])
+    return dict(
+        base, state="CLOSED", closed=True, measured=True, observed=True, status="measured", rtt=None,
+        drx=credit.drx, dtx=credit.dtx, rx=before.get("rx", 0) + credit.drx,
+        tx=before.get("tx", 0) + credit.dtx, retrans=row["retrans"],
+        dretrans=max(0, row["retrans"] - (before.get("retrans") or 0)),
+    )
+
+
 class Collector:
-    def __init__(self, datagrams=None, *, monitor=None, sources=system,
+    def __init__(self, datagrams=None, *, connections=None, monitor=None, sources=system,
                  wall=time.time, clock=time.monotonic):
         self.datagrams = datagrams
+        self.connections = connections
+        self.closed = closed.Tracker()
         self._udp_lock = threading.Lock()
         try:
             self.monitor = Monitor(interval=3) if monitor is None else monitor
@@ -150,6 +166,7 @@ class Collector:
         return dict(cpu=round(min(100, max(0, cpu)), 2), cores=cores, ram=ram, usedRam=used)
 
     def sample(self):
+        start = int((self.wall() + _EPOCH) * _TICKS)
         # Always drain UDP, even if TCP fails, so a retry cannot replay two
         # intervals as one. A provider exception leaves the drain uncertain.
         try:
@@ -172,6 +189,8 @@ class Collector:
                     warnings.append("UDP counters unavailable.")
             else:
                 warnings.append("UDP counters unavailable. Showing TCP only.")
+            # Without administrator access, TCP falls back to polling alone.
+            ended, events = self.connections.drain() if self.connections else ([], False)
         ts, now = self.wall(), self.clock()
         elapsed = 0 if self.last is None else now - self.last
         gap = self.last is not None and (
@@ -204,7 +223,7 @@ class Collector:
         self.ready, self.tcp_ready, self.udp_drained = ready, tcp_ok, drained
         if not udp_rates:
             udp = []
-        self.labels = _labels(records + owners + udp, self.labels)
+        self.labels = _labels(records + owners + udp + ended, self.labels)
         processes = self._processes(records, elapsed)
         flows = []
 
@@ -224,6 +243,13 @@ class Collector:
                 add(owner, row, "TCP")
         for row in udp:
             add(row, row, "UDP")
+        for credit in self.closed.settle(ended, flows, start, tcp_interval):
+            flow = _closed_flow(credit)
+            task = processes.get(_key(credit.event.detail))
+            flows.append(dict(
+                flow, app=self.labels.get(credit.event.detail["image_id"], flow["name"]),
+                ppid=task["ppid"] if task else credit.event.detail["ppid"],
+            ))
         self.totals = {f["id"]: (f["rx"], f["tx"], f["retrans"]) for f in flows if f["observed"]}
         tcp_rates = any(f["measured"] and f["proto"] == "TCP" for f in flows)
         physical_rates = self._interfaces(links, elapsed)
@@ -239,12 +265,17 @@ class Collector:
                 networkRates=tcp_rates or udp_rates, physicalRates=physical_rates,
                 rtt=any(f["rtt"] is not None for f in flows),
                 retrans=any(f["dretrans"] is not None for f in flows),
-                gap=gap, partial=not valid or incomplete or bool(warnings),
+                events=events, gap=gap, partial=not valid or incomplete or bool(warnings),
             ),
         )
 
     def close(self):
         with self._udp_lock:
-            provider, self.datagrams = self.datagrams, None
-            if provider is not None:
-                provider.close()
+            providers = self.datagrams, self.connections
+            self.datagrams = self.connections = None
+            try:
+                if providers[0] is not None:
+                    providers[0].close()
+            finally:
+                if providers[1] is not None:
+                    providers[1].close()
