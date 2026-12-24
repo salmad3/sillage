@@ -170,6 +170,9 @@ sealed class Workbench : Form
             Store("onClose", answer == DialogResult.Yes ? "keep" : "quit");
         }
         if (!Equals(settings["onClose"], "keep")) return false;
+        // Hiding a form doesn't tell the web view inside it. Without this the
+        // page would keep drawing charts that nobody can see.
+        view.Visible = false;
         Hide();
         UpdateTray();
         return true;
@@ -179,8 +182,10 @@ sealed class Workbench : Form
     {
         if (exiting) return;
         Show();
+        view.Visible = true;
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
+        view.Focus();
         UpdateTray();
     }
 
