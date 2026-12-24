@@ -16,7 +16,7 @@ _CLIENT = """
 import socket, sys, time
 host, port, sent, received, wait = sys.argv[1], *map(int, sys.argv[2:])
 with socket.create_connection((host, port)) as peer:
-    peer.sendall(b"a" * sent)
+    peer.sendall(f"{sent:08}{received:08}".encode().ljust(sent, b"a"))
     while received:
         received -= len(peer.recv(min(received, 65536)))
     time.sleep(wait / 10)
@@ -31,17 +31,20 @@ class LiveSummaryTests(unittest.TestCase):
     def test_ipv6(self):
         self.exercise(socket.AF_INET6, "::1")
 
-    def serve(self, server, sizes):
-        def reply(peer, sent, received):
+    def serve(self, server, count):
+        def reply(peer):
+            # Clients can connect in any order, so each one names its sizes.
             with peer:
+                sizes = peer.recv(16, socket.MSG_WAITALL)
+                sent, received = int(sizes[:8]) - 16, int(sizes[8:])
                 while sent:
                     sent -= len(peer.recv(min(sent, 65536)))
                 peer.sendall(b"b" * received)
                 peer.recv(1)
 
-        for sent, received, _ in sizes:
+        for _ in range(count):
             peer, _ = server.accept()
-            threading.Thread(target=reply, args=(peer, sent, received), daemon=True).start()
+            threading.Thread(target=reply, args=(peer,), daemon=True).start()
 
     def exercise(self, family, host):
         from platforms.windows.collector import Collector
@@ -60,7 +63,7 @@ class LiveSummaryTests(unittest.TestCase):
         image = process.lookup(os.getpid()).name
         with socket.create_server((host, 0), family=family, backlog=64) as server:
             port = server.getsockname()[1]
-            threading.Thread(target=self.serve, args=(server, sizes), daemon=True).start()
+            threading.Thread(target=self.serve, args=(server, len(sizes)), daemon=True).start()
             clients = {}
             for size in sizes:
                 child = subprocess.Popen([sys.executable, "-IBc", _CLIENT, host, str(port), *map(str, size)])
