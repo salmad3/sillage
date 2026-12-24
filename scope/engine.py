@@ -1,7 +1,6 @@
 """Sillage local engine. Private dashboard pipe and optional local browser receiver."""
 
 import collections
-import ipaddress
 import json
 import sqlite3
 import sys
@@ -10,7 +9,6 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from functools import lru_cache
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import insights
@@ -22,6 +20,7 @@ import traffic
 import investigations
 import investigator
 import platforms
+from addresses import classify
 
 PERIOD = 3
 WEEK = 604800
@@ -37,27 +36,6 @@ def now():
 
 def bound(x, low, high):
     return max(low, min(int(x), high))
-
-
-@lru_cache(maxsize=12000)
-def classify(addr):
-    if not addr or addr in ("*", "0.0.0.0", "::", "::0"):
-        return "Any"
-    try:
-        a = ipaddress.ip_address(addr.split("%")[0].strip("[]"))
-        if getattr(a, "ipv4_mapped", None):
-            a = a.ipv4_mapped
-        if a.is_loopback:
-            return "Loopback"
-        if a.is_multicast:
-            return "Multicast"
-        if a.is_link_local:
-            return "Link-local"
-        if a.is_unspecified:
-            return "Any"
-        return "Internet" if a.is_global else "Private"
-    except ValueError:
-        return "Unknown"
 
 
 def keyflow(f):
