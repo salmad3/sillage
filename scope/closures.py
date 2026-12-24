@@ -8,8 +8,8 @@ in which the socket disappeared from the poll.
 from typing import NamedTuple
 
 # Polls to remember a socket after it disappears. Its close event can be late.
-# Callers accept unpolled sockets only if they opened within the last two
-# intervals, so a forgotten socket is always too old to be credited from zero.
+# Callers accept an unpolled socket only if it opened within this many polls,
+# so a forgotten socket is always too old to be credited from zero.
 KEEP = 4
 MAX_PENDING = 20000
 

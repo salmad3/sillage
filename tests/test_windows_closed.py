@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
+import closures
 from platforms.windows import closed, collector, process, tcp_etw, tcp_events, udp_etw
 from platforms.windows.process import Process
 
@@ -209,6 +210,31 @@ class TrackerTests(unittest.TestCase):
                 self.setUp()
                 self.settle(flows=[polled(300, 0, local=table)])
                 self.assertEqual(self.settle([event(local=trace)]), [(600, 70)])
+
+    def test_late_summary_counts_every_byte_once(self):
+        """Windows can deliver a summary several polls after the connection closed."""
+        for polls in range(4):
+            for delay in range(1, closures.KEEP):
+                with self.subTest(polls=polls, delay=delay):
+                    self.setUp()
+                    self.settle()
+                    opened = self.at - TICKS
+                    total = 0
+                    for index in range(polls):
+                        self.settle(flows=[polled(100 * index, 0, drx=100 if index else 0)])
+                        total += 100 if index else 0
+                    summary = event(opened=opened, closed=self.at - TICKS // 2)
+                    for _ in range(delay - 1):
+                        self.settle()
+                    total += sum(rx for rx, _ in self.settle([summary]))
+                    self.assertEqual(total, 900)
+
+    def test_summary_later_than_the_ledger_remembers_is_left_out(self):
+        self.settle(flows=[polled(300, 0)])
+        for _ in range(closures.KEEP):
+            self.settle()
+        # It opened just before the only poll that saw it.
+        self.assertEqual(self.settle([event(opened=NOW + 3 * TICKS - 1)]), [])
 
     def test_gap_starts_a_new_window(self):
         self.settle(rates=False)

@@ -44,5 +44,7 @@ class Tracker:
         events = [closures.Closed(_key(row), row["opened"], row["rx"], row["tx"], row) for row in rows
                   if row["opened"] >= self.baseline and row["closed"] - row["opened"] <= MAX_AGE]
         live = self._tally([f for f in flows if f["proto"] == "TCP" and f["remote"] != "*"])
-        since, self.starts = self.starts[0], (*self.starts, start)[-2:]
+        # Windows can deliver a summary more than one poll late. Look back as far
+        # as the ledger remembers, so a polled connection is never counted twice.
+        since, self.starts = self.starts[0], (*self.starts, start)[-closures.KEEP:]
         return self.ledger.settle(events, live, since, self.baseline)
