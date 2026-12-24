@@ -12,7 +12,8 @@ import subprocess
 import threading
 import time
 
-from collector import PS_ENV, app_label
+from collector import PS_ENV
+from procnames import app_label
 
 LIMIT = 20000
 LINE = 16384

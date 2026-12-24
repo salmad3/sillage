@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
 import collector as c
+import procnames
 
 PS = """
   47   1    15.2  2560 Sun Dec 20 15:48:42 2026 /Applications/My Browser.app/Contents/MacOS/My Browser
@@ -38,6 +39,16 @@ utun0*   1380 <Link#22>                          1   0       90    0     0      
 """
 
 
+class FakeMach:
+    ram = 1024
+
+    def ticks(self):
+        return 1, 2, 3, 4
+
+    def used_memory(self):
+        return 500
+
+
 class Parsers(unittest.TestCase):
     def test_process_grouping(self):
         ps = c._processes(PS)
@@ -52,6 +63,63 @@ class Parsers(unittest.TestCase):
         self.assertGreater(ps[54]["started"], 0)
         with self.assertRaises(ValueError):
             c._processes("malformed")
+
+    def named(self, comm, real=None, previous=None, pid=66):
+        line = f"{pid} 47 0.0 32 Sun Dec 20 15:49:25 2026 {comm}"
+        return c._processes(line, previous or {}, lambda pid: real)[pid]
+
+    def test_a_program_that_renames_itself_keeps_its_own_name(self):
+        node = "/opt/node/bin/node"
+        for comm, real, expected in (
+            ("npm exec @example/tool@1.2 --token=secret", node, "node"),
+            ("Contents/Helpers/Sky.app/Contents/MacOS/Sky", "/Applications/Kite.app/Contents/Helpers/Sky.app/Contents/MacOS/Sky", "Kite"),
+            # Some tools are installed under their version number.
+            ("agent --resume secret", "/opt/agent/versions/2.1.30", "agent"),
+            ("postgres: writer secret", None, "postgres"),
+            ("example-server", node, "example-server"),
+            ("/usr/local/bin/other tool", node, "other tool"),
+        ):
+            with self.subTest(comm=comm):
+                found = self.named(comm, real)
+                self.assertEqual(found["app"], expected)
+                self.assertNotIn("secret", str(found))
+
+    def test_a_closing_program_keeps_the_name_it_had(self):
+        browser = c._processes(PS)
+        for comm in ("(Renderer (A))", "<defunct>"):
+            line = PS.replace("/Applications/My Browser.app/Contents/Helpers/Renderer.app/Contents/MacOS/Renderer (A)", comm)
+            closing = c._processes(line, browser)[54]
+            self.assertEqual((closing["app"], closing["name"]), ("My Browser", "Renderer (A)"))
+            # A process that reuses the number is another program.
+            reused = c._processes(line.replace("15:48:45", "15:58:45"), browser)[54]
+            self.assertEqual(reused["app"], comm)
+
+    def test_only_a_confirmed_system_path_makes_a_service(self):
+        agent = "/System/Library/PrivateFrameworks/Example.framework/exampled"
+        for comm, real, expected in (
+            (agent, agent, True), ("/usr/libexec/exampled", "/usr/libexec/exampled", True),
+            ("/Library/Apple/System/Library/exampled", "/Library/Apple/System/Library/exampled", True),
+            (agent, "/System/Volumes/Preboot/Cryptexes/OS/System/Library/exampled", True),
+            # Any program can claim a path. Only macOS knows where it runs from.
+            ("/usr/libexec/exampled", "/Users/Shared/exampled", False),
+            ("/usr/bin/curl", "/usr/bin/curl", False),
+            ("/System/Applications/Mail.app/Contents/MacOS/Mail", "/System/Applications/Mail.app/Contents/MacOS/Mail", False),
+            ("/System/Library/../../Users/Shared/exampled", "/System/Library/../../Users/Shared/exampled", False),
+            (agent, None, None),
+        ):
+            with self.subTest(comm=comm, real=real):
+                self.assertIs(self.named(comm, real)["system"], expected)
+        known = {66: self.named(agent, agent)}
+        self.assertIs(self.named("(exampled)", None, known)["system"], True)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Needs macOS")
+    def test_macos_reports_the_program_behind_a_process(self):
+        with subprocess.Popen(["renamed --token=secret", "9"], executable="/bin/sleep") as child:
+            self.addCleanup(child.wait)
+            self.addCleanup(child.kill)
+            self.assertEqual(procnames.executable(child.pid), "/bin/sleep")
+            child.kill()
+        self.assertIsNone(procnames.executable(2**31 - 1))
 
     def test_mixed_sockets_and_no_double_counting(self):
         warnings = []
@@ -187,6 +255,17 @@ class Parsers(unittest.TestCase):
             self.assertFalse(sampler.sample()["sources"]["physicalRates"])
             self.assertTrue(sampler.sample()["sources"]["physicalRates"])
 
+    def test_a_closing_program_keeps_its_name_in_the_next_sample(self):
+        closing = PS.replace("/usr/local/bin/other-process", "(other-process)")
+        listed = iter((PS, closing, PS.replace("  66 ", "  67 "), closing))
+        table = {c._NETTOP: HEADER + UDP, c._NETSTAT: LINKS}
+        run = patch.object(c, "_run", lambda cmd: next(listed) if cmd == c._PS else table[cmd])
+        with run, patch.object(c, "_Mach", FakeMach):
+            sampler = c.Collector()
+            names = [{flow["app"] for flow in sampler.sample()["flows"]} for _ in range(4)]
+        # Once it is gone, a process with this number is no longer known.
+        self.assertEqual(names, [{"other-process"}] * 3 + [{"(other-process)"}])
+
     def test_wake_and_missing_sample(self):
         data = {c._PS: PS, c._NETTOP: HEADER + TCP, c._NETSTAT: LINKS}
 
@@ -194,15 +273,6 @@ class Parsers(unittest.TestCase):
             if not data[cmd]:
                 raise subprocess.TimeoutExpired(cmd, 2)
             return data[cmd]
-
-        class FakeMach:
-            ram = 1024
-
-            def ticks(self):
-                return 1, 2, 3, 4
-
-            def used_memory(self):
-                return 500
 
         with (
             patch.object(c, "_run", run),

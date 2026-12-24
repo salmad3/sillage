@@ -26,7 +26,7 @@ SHARED = (
 MACOS = (
     "components.py", "platforms/macos.py", "platforms/macos_browser.py", "platforms/macos_events.py",
     "platforms/macos_runs.py", "sillage",
-    "collector.py", "identity.py", "trace.py", "capture_summary.py", "Network-demo.pcapng",
+    "collector.py", "procnames.py", "identity.py", "trace.py", "capture_summary.py", "Network-demo.pcapng",
     "brave_host", "browsers.py", "popup_site.py",
 ) + tuple("BraveSource/" + name for name in SITE_INSPECTOR)
 EXECUTABLE = ("brave_host", "sillage")

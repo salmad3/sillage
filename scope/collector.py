@@ -18,6 +18,7 @@ import time
 from functools import lru_cache
 
 import closures
+import procnames
 
 
 _PS = ("/bin/ps", "-axww", "-o", "pid=,ppid=,pcpu=,rss=,lstart=,comm=")
@@ -37,8 +38,6 @@ _NETTOP = (
 _NETSTAT = ("/usr/sbin/netstat", "-ibn")
 _OWNER = re.compile(r"^(.+)\.(-?\d+)$")
 _SOCKET = re.compile(r"^(tcp|udp|quic)([46])\s+(.+?)<->(.+)$", re.I)
-_BUNDLE = re.compile(r"(?:^|/)([^/]+?)\.app/", re.I)
-_SPACES = re.compile(r"[\x00-\x1f\x7f]+")
 _STATES = {
     "LISTENING": "LISTEN",
     "CLOSEWAIT": "CLOSE_WAIT",
@@ -72,10 +71,6 @@ def _run(cmd):
     return result.stdout.decode("utf-8", "replace")
 
 
-def _label(value):
-    return _SPACES.sub(" ", value).strip()[:200] or "Unknown"
-
-
 @lru_cache(maxsize=4096)
 def process_start(month, day, clock, year):
     """Convert ps lstart fields produced with PS_ENV to kernel epoch seconds."""
@@ -83,17 +78,8 @@ def process_start(month, day, clock, year):
     return calendar.timegm((int(year), _MONTHS[month], int(day), hour, minute, second))
 
 
-def app_label(executable):
-    """Return the app and process names without keeping the path."""
-    name = _label(os.path.basename(executable))
-    # Preserve independent executables (including CLI children of a shell)
-    # while grouping nested helpers by their outermost macOS app bundle.
-    bundle = _BUNDLE.search(executable)
-    return (_label(bundle.group(1)) if bundle else name), name
-
-
-def _processes(raw):
-    result = {}
+def _processes(raw, former=None, find=procnames.executable):
+    result, former = {}, former or {}
     for line in raw.splitlines():
         fields = line.split(None, 9)
         if len(fields) != 10:
@@ -106,10 +92,9 @@ def _processes(raw):
         executable = fields[9].strip()
         if ppid == os.getpid() and executable == "/bin/ps":
             continue
-        app, name = app_label(executable)
+        last = former.get(pid)
         result[pid] = dict(
-            app=app,
-            name=name,
+            **procnames.identify(executable, pid, last if last and last["started"] == start else None, find),
             pid=pid,
             ppid=ppid,
             started=start,
@@ -206,7 +191,7 @@ def _flows(raw, processes, warnings):
                 pid = int(m.group(2))
                 owner = processes.get(pid)
                 if not owner:
-                    name = _label(m.group(1))
+                    name = procnames.label(m.group(1))
                     owner = dict(app=name, name=name, pid=pid, ppid=0, started=0, cpu=0.0, rss=0)
             elif "<->" in text:
                 skipped += 1
@@ -404,6 +389,7 @@ class Collector:
         self._baseline = 0.0
         self._ticks = self._flow_counts = self._link_counts = None
         self._recent = ()
+        self._processes = {}
         self._when = self._wall = None
         try:
             self._ticks = self._mach.ticks()
@@ -438,7 +424,7 @@ class Collector:
         start = self._events.clock() if self._events is not None else 0.0
         errors = (OSError, subprocess.SubprocessError, ValueError, csv.Error)
         try:
-            processes = _processes(_run(_PS))
+            processes = self._processes = _processes(_run(_PS), self._processes)
         except errors:
             processes = {}
             warnings.append("Process details unavailable. App labels may be truncated.")
