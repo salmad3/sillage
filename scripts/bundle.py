@@ -20,6 +20,7 @@ SHARED = (
     "alert_tools.py", "investigator.py", "local_model.py",
     "routing.py", "routes.bin", "tabtraffic.py", "traffic.py", "transport.py",
     "triage.py", "platforms/__init__.py", "index.html",
+    "changes.py", "companies.py", "habits.py", "versions.py",
     "runs.py", "run_compare.py", "run_trace.py", "run_mcp.py", "run_batch.py", "runner.py", "run_cli.py",
 )
 MACOS = (

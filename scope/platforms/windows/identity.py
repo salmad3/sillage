@@ -14,6 +14,9 @@ _CHANGED = "The process exited or changed. Select it again from the live list."
 _UNAVAILABLE = "Offline inspection is unavailable for this executable."
 _HASH_LIMIT = 32 * 1024 * 1024
 _DRIVE_FIXED = 3
+_VERSION_LIMIT = 1024 * 1024
+_VERSION_SIGNATURE = 0xFEEF04BD
+_PRODUCT_LIMIT = 256
 _WTD_UI_NONE = 2
 _WTD_CHOICE_FILE = 1
 _WTD_REVOCATION_CHECK_NONE = 0x10
@@ -76,6 +79,68 @@ def _check_local(path):
     for item in (*reversed(path.parents), path):
         if item.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             raise ValueError(_UNAVAILABLE)
+
+
+class _FixedVersion(c.Structure):
+    # The start of VS_FIXEDFILEINFO
+    _fields_ = [("signature", c.c_uint32), ("layout", c.c_uint32), ("high", c.c_uint32), ("low", c.c_uint32)]
+
+
+def _version_value(api, data, name):
+    """Return the address and length of one entry in a file's version details."""
+    found, length = c.c_void_p(), c.c_uint32()
+    if not api.VerQueryValueW(data, name, c.byref(found), c.byref(length)) or not found.value:
+        return None, 0
+    return found.value, length.value
+
+
+def _product(api, data):
+    where, length = _version_value(api, data, "\\VarFileInfo\\Translation")
+    if length < 4:
+        return ""
+    language, page = (c.c_uint16 * 2).from_address(where)
+    where, length = _version_value(api, data, f"\\StringFileInfo\\{language:04x}{page:04x}\\ProductName")
+    return c.wstring_at(where, length).split("\0")[0].strip()[:_PRODUCT_LIMIT] if length else ""
+
+
+def _file_version(path):
+    """Return the product name and version that a program file states."""
+    api = c.WinDLL("version.dll", winmode=0x800)
+    api.GetFileVersionInfoSizeW.argtypes = [c.c_wchar_p, c.c_void_p]
+    api.GetFileVersionInfoSizeW.restype = c.c_uint32
+    api.GetFileVersionInfoW.argtypes = [c.c_wchar_p, c.c_uint32, c.c_uint32, c.c_void_p]
+    api.VerQueryValueW.argtypes = [c.c_void_p, c.c_wchar_p, c.POINTER(c.c_void_p), c.POINTER(c.c_uint32)]
+    size = api.GetFileVersionInfoSizeW(str(path), None)
+    if not 0 < size <= _VERSION_LIMIT:
+        return None
+    data = c.create_string_buffer(size)
+    if not api.GetFileVersionInfoW(str(path), 0, size, data):
+        return None
+    where, length = _version_value(api, data, "\\")
+    if length < c.sizeof(_FixedVersion):
+        return None
+    fixed = _FixedVersion.from_address(where)
+    if fixed.signature != _VERSION_SIGNATURE or not (fixed.high or fixed.low):
+        return None
+    parts = fixed.high >> 16, fixed.high & 0xFFFF, fixed.low >> 16, fixed.low & 0xFFFF
+    return _product(api, data), ".".join(map(str, parts))
+
+
+def app_version(pid, lifetime):
+    """Return the (product, version) a process was started from, or None if that is uncertain."""
+    from . import process
+
+    def read(owner, handle, path, ticks):
+        path = Path(path)
+        _check_local(path)
+        info = path.stat()
+        # An update can put a new file in the place of one that is still running.
+        created = getattr(info, "st_birthtime", info.st_ctime)
+        if str(owner.created) != lifetime or created > owner.created / 10_000_000 - 11_644_473_600:
+            return None
+        return _file_version(path)
+
+    return process.query(pid, read)
 
 
 def _fingerprint(info):

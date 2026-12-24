@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import insights
 import triage
 import browserlink
+import changes
+import habits
 import tabtraffic
 import transport
 import traffic
@@ -22,6 +24,7 @@ import investigator
 import platforms
 import run_compare
 import runs
+import versions
 from addresses import classify
 
 PERIOD = 3
@@ -153,6 +156,7 @@ class Engine:
             "PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE; PRAGMA temp_store=MEMORY; PRAGMA synchronous=NORMAL;"
             + SCHEMA
             + insights.SCHEMA
+            + habits.SCHEMA
         )
         browserlink.initialize_schema(self.db)
         retention = self.val("SELECT val FROM prefs WHERE key='retention'")
@@ -179,6 +183,9 @@ class Engine:
         self.browser.enabled = self.val("SELECT val FROM prefs WHERE key='brave'") == 1
         try:
             self.clean(self.start)
+            if habits.kept(self.retention):
+                with self.db:
+                    habits.seed(self.db)
             if collector_factory is not None:
                 self.collector = collector_factory()
             self.browser.start()
@@ -195,6 +202,7 @@ class Engine:
         return row[0] if row else None
 
     def reset(self):
+        self.versions = versions.Reader(self.host.app_version)  # Running apps are noted again.
         self.graphs.clear()
         self.investigator.clear()
         self.coverage_cache = ()
@@ -298,6 +306,7 @@ class Engine:
             self.browser.prune(self.db, cutoff)
             tabtraffic.prune(self.db, cutoff)
             transport.cleanup(self,cutoff)
+            habits.prune(self.db, t, self.retention)
         self.last_prune = t
 
     def alert(self, t, kind, app, title, body, level="Review", cool=3600):
@@ -634,6 +643,8 @@ class Engine:
             write.extend(v for k, v in self.opened.items() if k not in fresh)
             self.write_flows(write)
             insights.record(self, t, s["flows"], sessions, socket_rates, physical_rates)
+            if network_ok and process_ok and habits.kept(self.retention):
+                habits.observe(self.db, t, s["elapsed"], s["flows"])
             if self.browser.enabled:
                 # A completed request can be measured even if the sampler missed
                 # its socket. Never feed these counts into socket estimates.
@@ -726,6 +737,19 @@ class Engine:
             except (sqlite3.Error, OSError):
                 self.error = "Local history unavailable. Retrying cleanup."
 
+    def note_versions(self, epoch):
+        """Read app files between samples, so a slow disk never blocks the dashboard."""
+        with self.lock:
+            if not self.live or epoch != self.epoch or not self.current or not habits.kept(self.retention):
+                return
+            waiting = self.versions.pending(self.current)
+        found = self.versions.read(waiting)
+        with self.lock:
+            if found and self.live and epoch == self.epoch and habits.kept(self.retention):
+                with self.db:
+                    for row in found:
+                        habits.observe_version(self.db, *row)
+
     def loop(self):
         while not self.done.is_set():
             began = time.monotonic()
@@ -744,6 +768,7 @@ class Engine:
                         if self.live and epoch == self.epoch:
                             self.ingest(s)
                             self.error = ""
+                    self.note_versions(epoch)
                 except Exception as e:
                     with self.lock:
                         if self.live and epoch == self.epoch:
@@ -1023,6 +1048,8 @@ class Engine:
                 return insights.configure(self, q)
             if action == "history":
                 return self.query(q)
+            if action == "changes":
+                return dict(changes.report(self.db, habits.day_of(t), q.get("day")), kept=habits.kept(self.retention))
             if action == "triage":
                 return triage.queue(self, t, q)
             if action == "ackGroup":
@@ -1068,6 +1095,7 @@ class Engine:
                         "browser_clips",
                         "tab_requests",
                         "tab_request_gaps",
+                        *habits.TABLES,
                     ):
                         self.db.execute("DELETE FROM " + table)
                     transport.erase(self)
@@ -1088,6 +1116,7 @@ class Engine:
                     # Lengthening a policy must not resurrect stale rows.
                     self.clean(now())
                 self.retention = r
+                self.versions = versions.Reader(self.host.app_version)
                 self.graphs.clear()
                 self.investigator.clear()
                 self.coverage_cache = ()

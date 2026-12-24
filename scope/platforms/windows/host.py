@@ -83,6 +83,11 @@ def inspect_process(pid, started, lifetime):
     return inspect_process(pid, started, lifetime)
 
 
+def app_version(process):
+    from .identity import app_version
+    return app_version(process["pid"], process["lifetime"])
+
+
 def tools():
     from . import analyzers
     return dict(packetLab=True, **analyzers.available())

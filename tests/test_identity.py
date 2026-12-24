@@ -3,8 +3,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -105,6 +108,28 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(result["teamID"], "1234567890")
         self.assertEqual(result["developer"], "Example Org")
         self.assertEqual(result["signing"], "Developer ID")
+
+    def test_version_is_the_one_the_app_was_started_from(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = Path(folder).resolve() / "Notes.app"
+            main = app / "Contents" / "MacOS" / "Notes"
+            helper = app / "Contents" / "Frameworks" / "Help.app" / "Contents" / "MacOS" / "Help"
+            for path in (main, helper):
+                path.parent.mkdir(parents=True)
+                (path.parents[1] / "Info.plist").write_bytes(plistlib.dumps(
+                    dict(CFBundleIdentifier="example.notes", CFBundleShortVersionString="1.2")))
+            started = int(time.time()) + 1
+
+            def version(path, stamp, asked=started):
+                with patch.object(identity, "_proc", return_value=(path, stamp)):
+                    return identity.app_version(42, asked)
+
+            self.assertEqual(version(main, (started, 5)), ("example.notes", "1.2"))
+            for name, args in dict(helper=(helper, (started, 5)), tool=(app / "Contents" / "tool", (started, 5)),
+                                   plain=(Path("/bin/sh"), (started, 5)), unknown=(main, None), reused=(main, (started + 1, 5)),
+                                   updated=(main, (started - 60, 5), started - 60)).items():
+                with self.subTest(name):
+                    self.assertIsNone(version(*args))
 
     def test_nonlocal_path_rejected_before_open(self):
         with patch.object(identity, "_proc", return_value=(Path("/bin/sleep"), (100, 1))), \

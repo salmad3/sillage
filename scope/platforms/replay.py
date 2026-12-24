@@ -20,6 +20,10 @@ def inspect_process(pid, started):
     raise ValueError("Process inspection is unavailable during replay.")
 
 
+def app_version(process):
+    return None
+
+
 def analyze(path):
     raise ValueError("Packet import is unavailable during replay.")
 

@@ -42,6 +42,7 @@ def flow(
         app=app,
         name=app,
         pid=pid,
+        started=CLOCK - 10,
         proto="TCP",
         local=local,
         lport=port if listen else 23004,
@@ -102,6 +103,92 @@ class EngineTest(unittest.TestCase):
 
     def history(self, view="connections", **kwargs):
         return self.act("history", view=view, **kwargs)
+
+    @patch.object(engine.changes, "FULL", 3)
+    def test_changes_are_learned_kept_and_cleared(self):
+        day = 86400
+        for ago in (4, 3, 2, 1):
+            for second in (0, 3):
+                self.put(second - ago * day, processes=[process(started=CLOCK - 5 * day)])
+        self.put(0, processes=[process(started=CLOCK - 5 * day)], flows=[flow(), flow(ip="1.1.1.1")])
+        self.put(3, processes=[process(started=CLOCK - 5 * day)], flows=[flow(), flow(ip="1.1.1.1", delta=7000)])
+        report = self.act("changes")
+        self.assertTrue(report["kept"])
+        (found,) = report["changed"]
+        self.assertEqual((found["app"], [p["name"] for p in found["places"]]), ("Example", ["Cloudflare"]))
+        self.assertEqual(found["places"][0]["tx"], 7000)
+        self.assertEqual([row["app"] for row in self.act("changes", day=report["day"] - 1)["usual"]], ["Example"])
+        # The record outlives the detailed history but not a shorter setting.
+        self.t = CLOCK + 9 * day
+        self.act("snapshot")
+        self.assertEqual(sum(bool(row["watched"]) for row in self.act("changes")["days"]), 5)
+        self.act("retention", seconds=day)
+        self.put(9 * day + 3)
+        self.assertEqual((self.act("changes")["since"], self.act("changes")["kept"]), (None, False))
+        self.act("retention", seconds=7 * day)
+        self.put(9 * day + 6)
+        self.assertEqual(self.act("changes")["since"], self.act("changes")["today"])
+        self.act("clear")
+        self.assertEqual([self.e.val("SELECT COUNT(*) FROM " + table) for table in engine.habits.TABLES], [0, 0, 0])
+
+    def test_changes_start_from_the_saved_history(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        first = replay_engine(folder.name)
+        for second in (0, 3):
+            self.t = CLOCK + second
+            first.ingest(sample(self.t))
+        with first.db:
+            engine.habits.erase(first.db)
+        first.stop()
+        again = replay_engine(folder.name)
+        self.addCleanup(again.stop)
+        self.assertEqual(again.rows("SELECT app,name,rx FROM habits"), [dict(app="Example", name="Google LLC", rx=0)])
+
+    def test_a_version_is_noted_outside_the_lock(self):
+        def read(row):
+            taken = threading.Thread(target=lambda: free.append(self.e.lock.acquire(timeout=1) and not self.e.lock.release()))
+            taken.start()
+            taken.join()
+            return "example.app", "1.2"
+
+        free = []
+        self.e.versions = engine.versions.Reader(read)
+        self.put(0)
+        self.e.note_versions(self.e.epoch)
+        self.assertEqual(self.e.rows("SELECT * FROM habit_versions"),
+                         [dict(app="Example", product="example.app", version="1.2", first=CLOCK - 10, last=CLOCK - 10)])
+        self.assertEqual(free, [True])
+        with patch.object(self.e.versions, "pending", side_effect=AssertionError):
+            self.e.note_versions(self.e.epoch - 1)
+        # A running app is noted again after its record is erased.
+        with patch.object(engine.versions, "Reader", lambda _, make=engine.versions.Reader: make(read)):
+            for action in (dict(action="clear"), dict(action="retention", seconds=86400)):
+                with self.subTest(**action):
+                    self.act(**action)
+                    self.act("retention", seconds=604800)
+                    self.act("resume")
+                    self.put(3)
+                    self.e.note_versions(self.e.epoch)
+                    self.assertEqual(self.e.val("SELECT COUNT(*) FROM habit_versions"), 1)
+
+    def test_a_version_read_before_history_was_cleared_is_dropped(self):
+        for action in (dict(action="clear"), dict(action="retention", seconds=86400)):
+            with self.subTest(**action):
+                self.act("retention", seconds=604800)
+                self.act("resume")
+                self.e.versions = engine.versions.Reader(lambda row: self.act(**action) and ("example.app", "1.2"))
+                self.put(0)
+                self.e.note_versions(self.e.epoch)
+                self.assertEqual(self.e.val("SELECT COUNT(*) FROM habit_versions"), 0)
+
+    def test_a_partial_sample_adds_nothing_to_the_daily_record(self):
+        for source in ("network", "processes"):
+            with self.subTest(source=source):
+                item = sample(self.t)
+                item["sources"] = {**dict(network=True, processes=True, interfaces=True), source: False}
+                self.e.ingest(item)
+                self.assertEqual(self.e.val("SELECT COUNT(*) FROM habits"), 0)
 
     def test_saved_runs_can_be_listed_read_and_cleared(self):
         folder = tempfile.TemporaryDirectory()

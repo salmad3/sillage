@@ -123,6 +123,20 @@ def _bundle(path, result):
         result["warnings"].append("Bundle metadata could not be read.")
 
 
+def app_version(pid, started):
+    """Return the (product, version) an app was started from, or None if that is uncertain."""
+    path, stamp = _proc(pid)
+    app = next((folder for folder in reversed(path.parents) if folder.suffix.lower() == ".app"), None)
+    if stamp is None or stamp[0] != started or app is None or path.parent != app / "Contents" / "MacOS":
+        return None  # Only the app's own process speaks for it, not a bundled tool.
+    # An update can replace the files while the old version is still running.
+    if (app / "Contents" / "Info.plist").lstat().st_ctime > started + 1:
+        return None
+    found = dict(warnings=[])
+    _bundle(path, found)
+    return found.get("bundleID", ""), found.get("version", "")
+
+
 def _architectures(header):
     # Fallback for unsigned binaries whose codesign output omits Format.
     if len(header) < 12:

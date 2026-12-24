@@ -64,6 +64,11 @@ def inspect_process(pid, started):
     return identity.inspect_process(pid, started)
 
 
+def app_version(process):
+    import identity
+    return identity.app_version(process["pid"], process["started"])
+
+
 def analyze(path):
     import trace
     return trace.analyze(path)

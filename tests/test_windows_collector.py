@@ -5,6 +5,7 @@ import ctypes as c
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -357,6 +358,32 @@ class SampleTests(unittest.TestCase):
                 identity.inspect_process(41, collector._started(_CREATED), str(_CREATED + 1))
             run.assert_not_called()
 
+    def test_version_is_the_one_the_process_was_started_from(self):
+        with tempfile.NamedTemporaryFile() as file, patch.object(identity, "_check_local"), \
+                patch.object(identity, "_file_version", return_value=("Notes", "1.2.0.0")) as read:
+            info = os.stat(file.name)
+            ticks = int((getattr(info, "st_birthtime", info.st_ctime) + 11_644_473_600) * 10_000_000)
+            for start, lifetime, expected in ((ticks + 10_000_000, None, ("Notes", "1.2.0.0")), (ticks - 10_000_000, None, None),
+                                              (ticks + 10_000_000, "1", None)):
+                owner = self.owner._replace(created=start)
+                with self.subTest(start=start - ticks, lifetime=lifetime), \
+                        patch.object(process, "query", side_effect=lambda _, call: call(owner, 1, file.name, 0)):
+                    self.assertEqual(identity.app_version(41, lifetime or str(start)), expected)
+            read.assert_called_once()
+        with patch.object(process, "query", return_value=None):
+            self.assertIsNone(identity.app_version(41, "1"))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows file versions")
+    def test_version_of_a_live_windows_program(self):
+        shell = Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe"
+        with subprocess.Popen([str(shell), "/d", "/q"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as child:
+            owner = process.lookup(child.pid)
+            product, version = identity.app_version(child.pid, str(owner.created))
+            self.assertIn("Windows", product)
+            self.assertRegex(version, r"^10\.0\.\d+\.\d+$")
+            self.assertIsNone(identity.app_version(child.pid, str(owner.created - 1)))
+            child.stdin.close()
+
 
 class WindowsLayoutTests(unittest.TestCase):
     def test_x64_and_arm64_sdk_layout(self):
@@ -367,6 +394,7 @@ class WindowsLayoutTests(unittest.TestCase):
         self.assertEqual(system._Table.rows.offset, 8)
         self.assertEqual((system._Interface.rx.offset, system._Interface.tx.offset), (1208, 1280))
         self.assertEqual(c.sizeof(identity._Data), 88)
+        self.assertEqual(c.sizeof(identity._FixedVersion), 16)
 
     def test_no_virtual_adapter_double_counting_or_private_fields(self):
         for kind, flags, label in ((24, 1, "loopback"), (131, 1, "tunnel"),
