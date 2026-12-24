@@ -121,6 +121,26 @@ class TraceTests(unittest.TestCase):
         api.ControlTraceW.assert_not_called()
         api.CloseTrace.assert_not_called()
 
+    def test_only_sessions_of_a_process_that_is_gone_are_stopped(self):
+        mine, gone, other = (f"Sillage-{kind}-{pid}-{'a' * 32}" for kind, pid in (("TCP", 7), ("UDP", 8), ("DNS", 8)))
+        names = [mine, gone, other, "Sillage-TCP-" + "a" * 32, gone + "x", "NT Kernel Logger"]
+        self.assertEqual(udp_etw.abandoned(names, lambda pid: pid == 7), [gone])
+        api = Mock()
+
+        def query(found, size, count):
+            for props, name in zip(found, names):
+                data = (name + "\0").encode("utf-16-le" if c.sizeof(c.c_wchar) == 2 else "utf-32-le")
+                c.memmove(c.addressof(props.contents) + props.contents.LoggerNameOffset, data, len(data))
+            c.cast(count, c.POINTER(c.c_uint32))[0] = len(names)
+            return 0
+
+        api.QueryAllTracesW.side_effect = query
+        with patch.object(udp_etw, "_exists", lambda pid: pid == 7):
+            udp_etw._sweep(api)
+        self.assertEqual([call.args[1] for call in api.ControlTraceW.call_args_list], [gone])
+        api.QueryAllTracesW.side_effect, api.QueryAllTracesW.return_value = None, 5
+        self.assertEqual(udp_etw._names(api), [])
+
     def test_udp_only_no_log_file_and_cleanup_on_enable_failure(self):
         for enable_status in (0, 5):
             api = Mock()

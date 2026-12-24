@@ -3,6 +3,8 @@
 import atexit
 import ctypes as c
 from functools import lru_cache
+import os
+import re
 import struct
 import sys
 import threading
@@ -85,6 +87,8 @@ def _api():
     api.StartTraceW.restype = _U32
     api.ControlTraceW.argtypes = [_U64, c.c_wchar_p, c.POINTER(_Properties), _U32]
     api.ControlTraceW.restype = _U32
+    api.QueryAllTracesW.argtypes = [c.POINTER(c.POINTER(_Properties)), _U32, c.POINTER(_U32)]
+    api.QueryAllTracesW.restype = _U32
     api.EnableTraceEx2.argtypes = [_U64, c.POINTER(_GUID), _U32, _U8, _U64, _U64, _U32, c.POINTER(_Parameters)]
     api.EnableTraceEx2.restype = _U32
     api.OpenTraceW.argtypes = [c.POINTER(_Logfile)]
@@ -125,8 +129,48 @@ def _check(status):
         raise OSError(status, "Windows trace operation failed")
 
 
+_NAME = re.compile(r"Sillage-(?:TCP|UDP)-([0-9]{1,10})-[0-9a-f]{32}")
+
+
+def _exists(pid):
+    """Whether the ID is in use. Any doubt counts as yes."""
+    kernel = c.WinDLL("kernel32.dll", winmode=0x800, use_last_error=True)
+    kernel.OpenProcess.argtypes, kernel.OpenProcess.restype = [_U32, c.c_int, _U32], c.c_void_p
+    kernel.CloseHandle.argtypes = [c.c_void_p]
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if handle:
+        kernel.CloseHandle(handle)
+        return True
+    return c.get_last_error() != 87  # ERROR_INVALID_PARAMETER means no such process.
+
+
+def _names(api):
+    """Return the names of the running trace sessions."""
+    found, count = [_properties(_GUID()) for _ in range(64)], _U32()
+    for props in found:
+        props.LogFileNameOffset = props.LoggerNameOffset + 2048
+    pointers = (c.POINTER(_Properties) * len(found))(*map(c.pointer, found))
+    if api.QueryAllTracesW(pointers, len(found), c.byref(count)) not in (0, 234):  # MORE_DATA
+        return []
+    return [c.wstring_at(c.addressof(props) + props.LoggerNameOffset) for props in found[:count.value]]
+
+
+def abandoned(names, exists):
+    """Pick the sessions of a Sillage process that is gone.
+
+    Windows keeps a session after its owner is killed and allows only a few.
+    """
+    owners = ((name, _NAME.fullmatch(name)) for name in names)
+    return [name for name, match in owners if match and not exists(int(match[1]))]
+
+
+def _sweep(api):
+    for name in abandoned(_names(api), _exists):
+        api.ControlTraceW(0, name, c.byref(_properties(_GUID())), _CONTROL_STOP)
+
+
 class Session:
-    """Own a unique ETW session. Never join, stop or change an existing logger."""
+    """Own a unique ETW session. Never join or change a logger that is in use."""
 
     label = "UDP"
     providers = {_PROVIDER: Provider(0x30, _LENGTHS, frozenset((0,)))}
@@ -141,7 +185,8 @@ class Session:
         self._invalid = 0
         self._status = None
         identity = uuid.uuid4()
-        name = f"Sillage-{self.label}-{identity.hex}"
+        name = f"Sillage-{self.label}-{os.getpid()}-{identity.hex}"
+        _sweep(self._api)
         self._guid = _GUID.from_buffer_copy(identity.bytes_le)
         props = _properties(self._guid)
         props.Wnode.ClientContext = 1  # QPC, converted to FILETIME by ProcessTrace
