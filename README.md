@@ -2,7 +2,7 @@
 
 Sillage is a local network monitor that shows where your apps connect and how much they send and receive. You can trace a spike back to the connections that carried the traffic, even after the app has quit.
 
-[Download and install](#install) · [Investigations](#investigate-a-spike-or-alert) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [User guide](docs/guide.md) · [Build from source](docs/development.md#platform-support)
+[Download and install](#install) · [Investigations](#investigate-a-spike-or-alert) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [Runs](#record-a-command) · [User guide](docs/guide.md) · [Build from source](docs/development.md#platform-support)
 
 <p>
   <picture>
@@ -119,6 +119,25 @@ The investigator uses Qwen3 8B in Ollama on your computer. It runs only on alert
 </p>
 
 Here, Precision started two minutes into the seven-minute interval. The 47.7 MiB shown for `atlas.example` covers completed downloads in three tabs over the last five minutes. Uploads and connection overhead stay outside that total. When Chromium reports HTTP/3, the destination row shows how much of its download used QUIC.
+
+## Record a command
+
+A build script or a coding agent can start dozens of programs that connect and exit within a second. Put `sillage run --` in front of the command to record the connections of every program it starts. The command keeps its terminal, input and exit status.
+
+```sh
+sillage run -- npm install
+```
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="figures/runs-dark.png">
+    <img src="figures/runs-light.png" alt="A recorded npm run reached two destinations that three earlier runs never contacted. The first is expanded to show that node started a shell, which started curl.">
+  </picture>
+</p>
+
+Run the same command again to compare it with earlier runs. In this example, an install script started `curl` and reached a network that the last three installs never contacted. [Runs](docs/guide.md#record-a-command) shows when each connection happened, which program made it and how much it moved. A script can stop on a new destination with `--fail-on-new`, and an agent can [read the records itself](docs/guide.md#let-an-agent-read-runs).
+
+Recorded runs are newer than the 2.15.0 download. Until the next release, [build from source](docs/development.md#platform-support).
 
 ## Monorepo
 

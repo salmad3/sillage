@@ -317,6 +317,75 @@ Before setup, Windows shows **Built-in reader**. It counts TCP and UDP conversat
 
 The original file stays in place. The tools work locally on a temporary copy. Their temporary logs can contain more detail than the workbench shows. Sillage removes the working files after processing and keeps the results out of monitoring history.
 
+## Record a command
+
+`sillage run` records the network connections of one command and every program it starts, including programs that outlive their parent. The desktop app can be open or closed.
+
+On macOS, the command is inside the app. Add a short name to your shell profile.
+
+```sh
+alias sillage=~/Applications/Sillage.app/Contents/Resources/sillage
+```
+
+On Windows, open a terminal as administrator in the extracted folder and use `.\sillage`. Add the folder to `PATH` to use `sillage` anywhere. Windows reports connections only to administrators, so without that access the command stops before it runs anything.
+
+```sh
+sillage run -- npm install
+```
+
+The command uses your terminal as usual. Afterward, Sillage prints the destinations and saves the run. Use `--quiet` to skip the summary.
+
+### Compare runs
+
+Sillage recognizes a command by its arguments and working folder. If an argument changes each time, such as a version number, give the runs a shared name with `--name`.
+
+Open **Runs** to see each destination on the run’s own timeline. The **Earlier** column counts how many of the last ten runs reached it. Expand a destination to see the chain of programs that led to the connection, the addresses and the typical volume.
+
+- Only earlier runs that Sillage followed to the end are compared.
+- A destination is a network operator, a protocol and a port. Large services answer from many addresses, so a different address in the same network does not count as new. An operator can host unrelated services. Check the addresses and the program before drawing a conclusion.
+- **New program** marks a known destination that a different program reached this time.
+- **Usually reached, absent this time** lists destinations that most earlier runs contacted. A cached download is a common reason.
+
+Use the same comparison in a script. With `--fail-on-new`, Sillage exits with status 3 when a run reaches a new destination. If the command itself fails, its own status is kept. The first run has nothing to compare with and passes. If Sillage could not see or compare every connection, it exits with status 125 instead of passing.
+
+```sh
+sillage run --name install --fail-on-new -- npm ci
+sillage list
+sillage show last
+sillage compare last 7e61b9
+```
+
+### Link a run to a trace
+
+If a build tool or agent sets the standard `TRACEPARENT` variable, Sillage saves its trace ID with the run. `sillage export last` prints the run and its connections as OpenTelemetry spans in OTLP JSON under that trace. Sillage never sends them. Import the output into the tracing tool of your choice.
+
+### Let an agent read runs
+
+`sillage mcp` gives an agent read access to saved runs over the [Model Context Protocol](https://modelcontextprotocol.io/). It can list runs, read one and compare two. It cannot start commands, change records or read the rest of your history. Add it to an agent’s configuration with the full path to the command.
+
+```json
+{
+  "mcpServers": {
+    "sillage": {
+      "command": "/Users/you/Applications/Sillage.app/Contents/Resources/sillage",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+An agent that uses a hosted model can include what it reads in its requests, such as program names and addresses.
+
+### What a run can miss
+
+- Work handed to a program that was already running belongs to that program. Docker, an open SSH connection and a package manager’s background service are common examples. Name lookups usually go through the system’s own resolver.
+- On Windows, runs cover TCP. UDP traffic, including HTTP/3, and failed connection attempts are absent.
+- Recording stops when the command ends. If it leaves a program running, the run says so. Connections still open keep the byte counts they had at that moment. Windows supplies byte counts only after a connection closes.
+- A UDP socket can choose a destination for each packet. macOS then reports no address, so the run only counts those sockets.
+- If Sillage loses reports or cannot identify a process in time, the run says so next to its result.
+
+Sillage saves program names, addresses, ports, times and byte counts. It never saves arguments or the working folder. A digest made with a private key on your computer lets it recognize the same command. It keeps the latest 500 runs. Delete one from **Runs**, or remove them all with **Settings → Clear history**.
+
 ## Verify a download
 
 Save [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v2.15.0/SHA256SUMS) alongside the ZIP and open a terminal in that folder. On a Mac, calculate the checksum with `shasum`.
@@ -344,5 +413,5 @@ Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignor
 - Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. It does not change the VPN, firewall, DNS or proxy settings.
 - The optional [local investigator](#use-the-local-investigator) uses a separate loopback connection to Ollama. The model receives a limited description of the chosen alert.
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 2,000,000 nonzero socket changes, 500,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
-- Sillage keeps history in a [local database](development.md#desktop-build). Windows stores it in `%LOCALAPPDATA%\Sillage` with access for the account, administrators and SYSTEM. It has no separate database encryption. **Settings → Clear history** deletes activity, pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
+- Sillage keeps history in a [local database](development.md#desktop-build). Windows stores it in `%LOCALAPPDATA%\Sillage` with access for the account, administrators and SYSTEM. It has no separate database encryption. **Settings → Clear history** deletes activity, [recorded runs](#record-a-command), pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
 - To remove Sillage, first turn off the extension link and remove its extension if installed. Quit the app, then remove the application and its data folder. The Windows packet tools live inside the extracted application folder. On macOS, Wireshark and Zeek remain separate.

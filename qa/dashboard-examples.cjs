@@ -52,6 +52,12 @@ function syntheticBridge(f) {
           data = report;
         break;
       }
+      case 'runs':
+        data = f.runs.listing;
+        break;
+      case 'run':
+        data = f.runs.details[m.run + m.against];
+        break;
       case 'investigate':
         data = m.app
           ? Object.values(m.scope ? f.publicEvidence : f.reviewEvidence).find(
@@ -169,6 +175,14 @@ async function render(browser, f, colorScheme) {
       fourth.y + fourth.height - pane.y - pane.height,
     ) });
     await shot('destinations');
+
+    await page.setViewportSize({ width: viewport.width, height: 720 });
+    await page.locator('#pages [data-val="runs"]').click();
+    await page.locator('.rnTable').waitFor();
+    const run = f.runs.details[f.runs.listing.runs[0].id];
+    assert.deepEqual(await all('.rnTable .rnName'), run.rows.map((row) => row.name));
+    await page.locator('.rnTable button').first().click();
+    await shot('runs');
 
     // Leave room for both tables and the engine's accounting notes.
     await page.setViewportSize({ width: 1440, height: 1140 });

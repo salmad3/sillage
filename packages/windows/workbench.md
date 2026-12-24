@@ -22,6 +22,16 @@ Pin a point in **Site traffic** and choose **Investigate** to compare earlier pe
 
 For an explanation of an individual alert, [set up local AI](https://github.com/salmad3/sillage/blob/v2.15.0/docs/guide.md#use-the-local-investigator) and choose **Run local AI**. Ollama and Qwen3 8B are optional and installed separately. You can follow the original findings without either.
 
+## Record a command
+
+Open a terminal as administrator in this folder. Put `.\sillage run --` in front of a command to record the TCP connections of every program it starts.
+
+```powershell
+.\sillage run -- npm install
+```
+
+Open **Runs** to compare it with earlier runs of the same command. Arguments and the working folder are never saved. UDP traffic, including HTTP/3, is not recorded. The [user guide](https://github.com/salmad3/sillage/blob/main/docs/guide.md#record-a-command) covers names, scripts, traces and agent access.
+
 ## Packet Lab
 
 For full analysis, close Sillage and run **Set up Packet Lab.cmd** beside **Sillage.exe** as your regular user. Reopen Sillage and choose **Packet Lab → Try synthetic sample**. Look for **Wireshark and Zeek** beside the packet count. Follow the DNS answer for `hello.example` to the HTTP request that came next.

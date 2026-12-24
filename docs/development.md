@@ -117,7 +117,7 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | `make test-portable` | Exercises the shared engine, process attribution, TCP counters and viewer. Windows also runs native checks |
 | `make check-pack` | Rebuilds the dashboard in a temporary directory and compares it byte for byte with the bundled page |
 | `make test-companion` | Renders the standard and Precision popups and the options page with synthetic responses in both themes |
-| `make test-traffic` | Exercises Site traffic, Measured, linked investigations and local AI controls with offline fixtures through both desktop message formats. Requires Chromium and the QA dependencies |
+| `make test-traffic` | Exercises Site traffic, Measured, linked investigations, local AI controls and Runs with offline fixtures through both desktop message formats. Requires Chromium and the QA dependencies |
 | `make figures` | Checks the [displayed measurements](#screenshots) and renders both themes in `figures/` |
 | `make test-import` | Exercises Wireshark and Zeek with the bundled examples and generated protocol and reassembly tests |
 | `make test-ui` | Regenerates the ignored `qa/fixture.json` and tests the dashboard and companion. Requires the packet tools |
@@ -174,6 +174,18 @@ On macOS, the [Swift shell](../scope/Sillage.swift) owns the native window, file
 The collector and [executable inspector](../scope/identity.py) both ask `ps` for process start times in UTC. A local timestamp can occur twice when clocks go back. Comparing UTC seconds lets the inspector distinguish those processes and reject a reused process ID. The dashboard still displays local time.
 
 [Review](../scope/triage.py) groups events by app and time. [Evidence](../scope/evidence.py) reconstructs the individual windows from socket sessions and counter changes. The [case report](../scope/casefile.py) combines them with nearby events and network operators. Keep missing polls distinct from measured zeroes. An interval without usable detail can change whether a comparison is justified.
+
+## Recorded runs
+
+[`sillage run`](../scope/run_cli.py) works without the app and shares no process or port with it. The [runner](../scope/runner.py) starts capture first, then runs the command in the same terminal and process group. It leaves keyboard interrupts to the command, which also receives them, and forwards other signals. If a signal ends the command, Sillage ends itself the same way, so a shell loop stops. The [Mac launcher](../scope/sillage) calls the installed Python interpreter directly. Apple’s `python3` shim adds SDK variables that the command would inherit, which can change a build.
+
+On macOS, the [helper](../scope/SillageEvents.m) receives the runner’s process ID with `--tree` and follows each fork through a dispatch process source. It identifies processes by the unique ID in XNU’s `proc_uniqidentifierinfo`. macOS never reuses that number, and an orphan keeps the number of its original parent. A socket can then be assigned after its process and parent have exited, while the next command in a shell pipeline stays outside the tree. Each reading ends with a numbered marker that also counts what the helper could not place. On Windows, the [watcher](../scope/platforms/windows/runs.py) builds the same tree from process starts in the [close event trace](../scope/platforms/windows/tcp_events.py). The [`sillage` command](../packages/windows/Launcher.cs) there is a small program, because a batch file would interpret characters such as `&` in the arguments. Commands that are batch files themselves get the [quoting](../scope/run_batch.py) that `cmd.exe` needs.
+
+The [store](../scope/runs.py) writes one file per run in a `runs` folder beside the history. Its first line is a summary, so a list never reads the connections. The runner checks every five seconds and replaces the file when something changed. A record that stops changing for a minute is shown as interrupted. Every field is checked again when a record is read. The [comparison](../scope/run_compare.py) resolves operators from the current [routing snapshot](#bundled-assets), so an update applies to old and new runs alike.
+
+The [trace export](../scope/run_trace.py) follows the [W3C trace context](https://www.w3.org/TR/trace-context/) and the OTLP JSON encoding. The [agent server](../scope/run_mcp.py) speaks MCP over standard input and output with the Python standard library.
+
+To check a build, set `SILLAGE_CLI` to `Sillage.app/Contents/Resources/sillage` or `sillage.com` and run `python3 -IB tests/test_run_live.py`. The [test](../tests/test_run_live.py) records short local transfers from a process tree in which half the clients outlive their parent, then compares every byte count.
 
 ## Estimating traffic by hostname
 
