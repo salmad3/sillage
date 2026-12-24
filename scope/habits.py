@@ -33,14 +33,18 @@ CREATE TABLE IF NOT EXISTS habits(day INTEGER NOT NULL, app TEXT NOT NULL, place
 CREATE TABLE IF NOT EXISTS habit_days(day INTEGER PRIMARY KEY, seconds REAL NOT NULL, exact INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS habit_versions(app TEXT NOT NULL, product TEXT NOT NULL, version TEXT NOT NULL,
   first INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY(app,product,version)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS habit_services(app TEXT PRIMARY KEY, service INTEGER NOT NULL) WITHOUT ROWID;
 """
-TABLES = ("habits", "habit_days", "habit_versions")
+TABLES = ("habits", "habit_days", "habit_versions", "habit_services")
 _ADD = """INSERT INTO habits VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(day,app,place) DO UPDATE SET
   name=excluded.name, first=MIN(first,excluded.first), last=MAX(last,excluded.last),
   rx=rx+excluded.rx, tx=tx+excluded.tx"""
 # A day is exact while every byte was counted as it moved.
 _WATCH = """INSERT INTO habit_days VALUES(?,?,?) ON CONFLICT(day) DO UPDATE SET
   seconds=seconds+excluded.seconds, exact=MIN(exact,excluded.exact)"""
+# One other program with this name is enough to treat it as an app from then on.
+_SERVICE = """INSERT INTO habit_services VALUES(?,?) ON CONFLICT(app) DO UPDATE SET
+  service=0 WHERE service AND NOT excluded.service"""
 
 
 def kept(retention):
@@ -74,10 +78,18 @@ def place(address):
     return companies.UNLISTED if any(found in network for network in _SHARED) else None
 
 
+def _named(app):
+    """Tell whether this is the name of an app.
+
+    Without a verified process, it can be a number that no app will have again.
+    macOS puts a cut-off name in brackets while a process is closing.
+    """
+    return not (app.startswith(_UNOWNED) or app == "<defunct>" or (app.startswith("(") and app.endswith(")")))
+
+
 def _used(flow):
-    # An idle or half-open socket is not contact. Without a verified process,
-    # its label can be a cut-off name or a number that no app will have again.
-    return (flow.get("started", 0) > 0 and not flow["app"].startswith(_UNOWNED)
+    # An idle or half-open socket is not contact.
+    return (flow.get("started", 0) > 0 and _named(flow["app"])
             and (flow["drx"] or flow["dtx"] or flow["state"] in ("ESTABLISHED", "CONNECTED")))
 
 
@@ -103,6 +115,13 @@ def observe_version(db, started, app, product, version):
                (app_name(app), product, version, started, started))
 
 
+def observe_services(db, processes, flows):
+    """Note which connected apps are part of the operating system."""
+    online = {flow["app"] for flow in flows if _used(flow)}
+    db.executemany(_SERVICE, [(app_name(process["app"]), int(process["system"])) for process in processes
+                              if process.get("system") is not None and process["app"] in online])
+
+
 def seed(db):
     """Start from the detailed history, so the first day is not a blank one.
 
@@ -117,7 +136,7 @@ def seed(db):
             GROUP BY remote,app,first/?,last/?""", (_QUARTER, _QUARTER)).fetchall():
         if address not in places:
             places[address] = place(address)
-        if places[address]:
+        if places[address] and _named(app):
             _seed_session(db, app_name(app), places[address], first, last)
     # Old connections can be dropped before old readings. Such a day is unknown.
     begins = db.execute("SELECT MIN(day) FROM habits").fetchone()[0]
@@ -149,6 +168,7 @@ def prune(db, t, retention):
     db.execute("DELETE FROM habit_versions WHERE last<?", (t - KEEP * 86400,))
     db.execute("""DELETE FROM habit_versions WHERE (app,product,version) NOT IN
                   (SELECT app,product,version FROM habit_versions ORDER BY last DESC LIMIT ?)""", (MAX_VERSIONS,))
+    db.execute("DELETE FROM habit_services WHERE app NOT IN (SELECT app FROM habits)")
 
 
 def erase(db):

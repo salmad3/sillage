@@ -118,6 +118,8 @@ class EngineTest(unittest.TestCase):
         self.assertEqual((found["app"], [p["name"] for p in found["places"]]), ("Example", ["Cloudflare"]))
         self.assertEqual(found["places"][0]["tx"], 7000)
         self.assertEqual([row["app"] for row in self.act("changes", day=report["day"] - 1)["usual"]], ["Example"])
+        self.put(6, processes=[dict(process(started=CLOCK - 5 * day), system=True)])
+        self.assertEqual([row["places"] for row in self.act("changes")["system"]], [["Cloudflare"]])
         # The record outlives the detailed history but not a shorter setting.
         self.t = CLOCK + 9 * day
         self.act("snapshot")
@@ -129,7 +131,7 @@ class EngineTest(unittest.TestCase):
         self.put(9 * day + 6)
         self.assertEqual(self.act("changes")["since"], self.act("changes")["today"])
         self.act("clear")
-        self.assertEqual([self.e.val("SELECT COUNT(*) FROM " + table) for table in engine.habits.TABLES], [0, 0, 0])
+        self.assertEqual([self.e.val("SELECT COUNT(*) FROM " + table) for table in engine.habits.TABLES], [0] * len(engine.habits.TABLES))
 
     def test_changes_start_from_the_saved_history(self):
         folder = tempfile.TemporaryDirectory()

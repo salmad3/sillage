@@ -19,24 +19,42 @@ UPLOAD, TIMES = 50_000_000, 3  # Bytes, and how far above a typical day
 SHORTER = 2  # A typical day was monitored for at least half as long as this one.
 AFTER_UPDATE = 3  # Days in which a change is shown next to an update
 MAX_PLACES = 8
+# Some programs carry their version in their name.
+_VERSION = re.compile(r"[-_ ]?v?\d+(?:\.\d+){2,}")
 
 
-def _load(db):
-    """Read the record and put the networks of one company together."""
-    rows = db.execute("SELECT day,app,place,name,first,last,rx,tx FROM habits ORDER BY day").fetchall()
+class _Record:
+    """The whole record, with each app under one name and each company as one place."""
+
+    def __init__(self, db):
+        self.days = {day: dict(watched=seconds, exact=bool(exact))
+                     for day, seconds, exact in db.execute("SELECT day,seconds,exact FROM habit_days")}
+        self.apps, self.shown = _apps(db)
+        self.versions = defaultdict(list)
+        for app, *step in db.execute("SELECT app,first,last,product,version FROM habit_versions ORDER BY first,last"):
+            self.versions[_family(app)].append(tuple(step))
+        flags = defaultdict(list)
+        for app, service in db.execute("SELECT app,service FROM habit_services"):
+            flags[_family(app)].append(service)
+        self.services = {app for app, found in flags.items() if all(found)}
+
+
+def _family(app):
+    return _VERSION.sub("", app) or app
+
+
+def _apps(db):
+    """Return what each app contacted on each day, and its name on that day."""
+    rows = db.execute("SELECT day,app,place,name,first,last,rx,tx FROM habits ORDER BY day,last").fetchall()
     # A network can be renamed. Its latest name applies to every day.
     names = {row[2]: row[3] for row in rows}
-    apps = defaultdict(lambda: defaultdict(dict))
+    apps, shown = defaultdict(lambda: defaultdict(dict)), {}
     for day, app, place, _, *values in rows:
-        found = companies.company(place, names[place])
-        known = apps[app][day]
+        found, family = companies.company(place, names[place]), _family(app)
+        known = apps[family][day]
         known[found.key] = _merge(known.get(found.key), found.name, *values)
-    versions = defaultdict(list)
-    for app, *step in db.execute("SELECT app,first,last,product,version FROM habit_versions ORDER BY first,last"):
-        versions[app].append(tuple(step))
-    days = {day: dict(watched=seconds, exact=bool(exact))
-            for day, seconds, exact in db.execute("SELECT day,seconds,exact FROM habit_days")}
-    return apps, versions, days
+        shown[family, day] = app
+    return apps, shown
 
 
 def _merge(row, name, first, last, rx, tx):
@@ -158,12 +176,26 @@ def _weight(finding):
     return ("place", "upload", "app").index(finding["kind"]), -moved, finding["app"].casefold()
 
 
+def _quiet(app, finding, fresh):
+    """Return a service of the operating system on one line, with whom it contacted."""
+    places = sorted(row["name"] for row in fresh.values())
+    return "system", dict(app=app, days=finding["days"], update=finding["update"], places=places), {}
+
+
 def _day(record, day):
-    apps, versions, calendar = record
     # A day on which nothing was recorded cannot show that an app is new.
-    active = {when for days in apps.values() for when in days if when < day}
-    known = sum(_watched(calendar, when) >= FULL for when in active)
-    return known, [_judge(app, days, versions[app], calendar, known, day) for app, days in apps.items() if day in days]
+    active = {when for days in record.apps.values() for when in days if when < day}
+    known, results = sum(_watched(record.days, when) >= FULL for when in active), []
+    for app, days in record.apps.items():
+        if day not in days:
+            continue
+        found = _judge(app, days, record.versions[app], record.days, known, day)
+        group, finding, fresh = found
+        # A new service says little about what someone uses. A large upload still does.
+        if group == "changed" and app in record.services and _sent(days[day]) < UPLOAD:
+            found = _quiet(app, finding, fresh)
+        results.append(found)
+    return known, results
 
 
 def _summary(calendar, day, results):
@@ -172,21 +204,26 @@ def _summary(calendar, day, results):
                 judged=len(groups) > groups.count("learning"))
 
 
+def _changed(record, today, day, finding, fresh):
+    app, calendar = finding["app"], record.days
+    return dict(finding, app=record.shown[app, day], **_places(fresh, finding["update"], _exact(calendar, day)),
+                strip=_strip(record.apps[app], calendar, today, day, fresh))
+
+
 def report(db, today, day=None):
     """Compare one of the last two weeks' days with everything before it."""
     day = today if day is None else day
     if type(day) is not int or day not in _span(today):
         raise ValueError("Choose a day from the last two weeks.")
-    record = apps, _, calendar = _load(db)
+    record = _Record(db)
     judged = {when: _day(record, when) for when in _span(today)}
     known, results = judged[day]
-    changed = [dict(row, **_places(fresh, row["update"], _exact(calendar, day)),
-                    strip=_strip(apps[row["app"]], calendar, today, day, fresh))
-               for group, row, fresh in results if group == "changed"]
-    quiet = {name: sorted((row for group, row, _ in results if group == name), key=lambda row: row["app"].casefold())
-             for name in ("usual", "roaming", "learning")}
+    changed = [_changed(record, today, day, finding, fresh) for group, finding, fresh in results if group == "changed"]
+    quiet = {name: sorted((dict(row, app=record.shown[row["app"], day]) for group, row, _ in results if group == name),
+                          key=lambda row: row["app"].casefold())
+             for name in ("usual", "roaming", "learning", "system")}
     return dict(
-        quiet, day=day, today=today, learn=LEARN, history=known, since=min(calendar, default=None),
-        watched=round(_watched(calendar, day)), changed=sorted(changed, key=_weight),
-        days=[_summary(calendar, when, judged[when][1]) for when in _span(today)],
+        quiet, day=day, today=today, learn=LEARN, history=known, since=min(record.days, default=None),
+        watched=round(_watched(record.days, day)), changed=sorted(changed, key=_weight),
+        days=[_summary(record.days, when, judged[when][1]) for when in _span(today)],
     )

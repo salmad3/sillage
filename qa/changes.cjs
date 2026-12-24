@@ -84,7 +84,7 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   const bars = await row('Rook Sync').locator('.chStrip i').evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().height));
   assert.ok(bars.at(-1) > 3 * Math.max(...bars.slice(0, -1)), 'A bar is as tall as the amount sent');
   const rest = await page.locator('.chRest').innerText();
-  assert.match(rest, /Updated, nothing new[\s\S]*Cedar Edit 2\.9\.1 → 2\.10[\s\S]*New companies most days[\s\S]*Loam Browser[\s\S]*Quill Notes · 2 earlier days/);
+  assert.match(rest, /Updated, nothing new[\s\S]*Cedar Edit 2\.9\.1 → 2\.10[\s\S]*New in macOS services[\s\S]*weathersyncd · Pages Edge[\s\S]*New companies most days[\s\S]*Loam Browser[\s\S]*Quill Notes · 2 earlier days/);
   // Marks line up with the day above them.
   const centers = (selector) => page.locator(selector).evaluateAll((nodes) =>
     nodes.map((n) => { const b = n.getBoundingClientRect(); return b.x + b.width / 2; }));
@@ -151,7 +151,10 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   await page.evaluate(() => { test.reply = null; changeRead = 0; return fetchChanges(); });
   assert.equal(await page.locator('.chRow').count(), 3);
   // A monitored day without any app is not a day of learning.
-  await show({ ...today, changed: [], usual: [], roaming: [], learning: [] });
+  await show({ ...today, changed: [], system: [], usual: [], roaming: [], learning: [] });
+  assert.equal(await title(), 'Nothing new today');
+  // A new system service alone is not news about an app.
+  await show({ ...today, changed: [], usual: [], roaming: [] });
   assert.equal(await title(), 'Nothing new today');
   // Saved sessions show who was contacted and never how much moved.
   const [prism] = today.changed;

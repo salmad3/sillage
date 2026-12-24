@@ -67,7 +67,7 @@ function dailyChanges() {
     <p class="chNote">Names show who runs each network. A site or app on it can belong to someone else.</p></section>`;
 }
 const changeLearning = (d) =>
-  !d.changed.length && !d.usual.length && !d.roaming.length && (d.learning.length > 0 || d.history < d.learn);
+  !d.changed.length && !d.system.length && !d.usual.length && !d.roaming.length && (d.learning.length > 0 || d.history < d.learn);
 function changeHeadline(d) {
   const when = changeWhen(d);
   if (d.changed.length)
@@ -172,6 +172,7 @@ function changeRest(d) {
   const roaming = d.roaming.filter((row) => !updated.includes(row));
   const groups = [
     ['updated', 'Updated, nothing new', updated, (row) => `${row.app} ${row.update.before} → ${row.update.after}`],
+    ['system', 'New in macOS services', d.system, (row) => `${row.app} · ${row.places.join(', ')}`],
     ['usual', 'As usual', rest],
     ['roaming', 'New companies most days', roaming],
     ['learning', 'Still learning', d.learning, (row) => row.app + (row.days ? ' · ' + plural(row.days, 'earlier day') : '')],

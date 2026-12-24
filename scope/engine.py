@@ -645,6 +645,7 @@ class Engine:
             insights.record(self, t, s["flows"], sessions, socket_rates, physical_rates)
             if network_ok and process_ok and habits.kept(self.retention):
                 habits.observe(self.db, t, s["elapsed"], s["flows"])
+                habits.observe_services(self.db, s["processes"], s["flows"])
             if self.browser.enabled:
                 # A completed request can be measured even if the sampler missed
                 # its socket. Never feed these counts into socket estimates.

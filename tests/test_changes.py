@@ -265,6 +265,64 @@ class ChangeTests(unittest.TestCase):
         self.on(0, flow("Google Chrome He", started=0), flow("Unverified PID 4242"))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM habits").fetchone()[0], 0)
 
+    def test_a_name_seen_only_while_closing_is_no_app(self):
+        self.on(0, flow("(node)"), flow("<defunct>"), flow("Notes (beta)"))
+        self.assertEqual(self.db.execute("SELECT app FROM habits").fetchall(), [("Notes (beta)",)])
+
+    def service(self, app, system=True):
+        habits.observe_services(self.db, [dict(app=app, system=system)], [flow(app)])
+
+    def test_a_system_service_is_listed_apart_from_apps(self):
+        for ago in (3, 2, 1):
+            self.on(ago, flow("synced"), flow("Mail"))
+        self.on(0, flow("synced", remote=CLOUDFLARE), flow("agentd"), flow("Notes"), flow("Mail"))
+        for app in ("synced", "agentd"):
+            self.service(app)
+        report = self.report()
+        self.assertEqual([row["app"] for row in report["changed"]], ["Notes"])
+        self.assertEqual([(row["app"], row["places"]) for row in report["system"]], [("agentd", ["Google"]), ("synced", ["Cloudflare"])])
+        self.assertEqual((report["days"][-1]["changed"], self.names("usual")), (1, ["Mail"]))
+        self.assertTrue(report["days"][-1]["judged"])
+
+    def test_a_service_is_judged_like_an_app_once_it_sends_a_lot(self):
+        for ago in (3, 2, 1):
+            self.on(ago, flow("synced"))
+        self.on(0, flow("synced", remote=CLOUDFLARE, tx=60_000_000), flow("agentd", tx=60_000_000))
+        self.service("synced")
+        self.service("agentd")
+        self.assertEqual((self.names("changed"), self.names("system")), (["synced", "agentd"], []))
+
+    def test_a_name_shared_with_another_program_is_no_service(self):
+        for ago in (3, 2, 1):
+            self.on(ago, flow("Mail"))
+        self.on(0, flow("agentd"))
+        for system, expected in ((None, []), (True, ["agentd"]), (None, ["agentd"]), (False, []), (True, [])):
+            self.service("agentd", system)
+            self.assertEqual(self.names("system"), expected)
+        # Two programs in one sample, or a program that is not online.
+        running = [dict(app="twin", system=True), dict(app="twin", system=False), dict(app="idle", system=True), dict(app="old")]
+        habits.observe_services(self.db, running, [flow("twin"), flow("old")])
+        self.assertEqual(self.db.execute("SELECT app,service FROM habit_services ORDER BY app").fetchall(), [("agentd", 0), ("twin", 0)])
+
+    def test_a_version_in_a_name_does_not_make_a_new_app(self):
+        for ago, version in ((3, "0.4.8.1"), (2, "0.4.8.1"), (1, "0.4.9")):
+            self.on(ago, flow(f"relay-{version}-mac"))
+        self.on(0, flow("relay-0.4.9.17-mac"))
+        self.assertEqual((self.names("changed"), self.names("usual")), ([], ["relay-0.4.9.17-mac"]))
+        self.on(0, flow("relay-0.4.9.17-mac", remote=CLOUDFLARE))
+        self.assertEqual(self.names("changed"), ["relay-0.4.9.17-mac"])
+        # Every version has to be a service.
+        self.service("relay-0.4.8.1-mac", False)
+        self.service("relay-0.4.9.17-mac")
+        self.assertEqual(self.names("system"), [])
+        self.assertEqual(self.names("learning", ago=1), ["relay-0.4.9-mac"])
+
+    def test_names_that_differ_in_more_than_a_version_stay_apart(self):
+        for ago in (3, 2, 1):
+            self.on(ago, flow("python3.9"), flow("2.1.30"))
+        self.on(0, flow("python3.14"), flow("2.1.31"))
+        self.assertEqual(self.names("changed"), ["2.1.31", "python3.14"])
+
     def test_networks_of_one_company_become_one_place_when_read(self):
         for ago in (3, 2, 1):
             self.on(ago, flow(remote="9.7.0.1"), flow(remote="9.8.0.1"))
@@ -310,11 +368,14 @@ class ChangeTests(unittest.TestCase):
             self.on(ago, flow())
         self.version(NOON, "1")
         self.version(NOON - (habits.KEEP + 1) * DAY, "0")
+        for app in ("Notes", "forgotten"):
+            self.service(app)
         habits.prune(self.db, NOON, 604800)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM habits").fetchone()[0], 2)
         self.assertEqual(self.db.execute("SELECT version FROM habit_versions").fetchall(), [("1",)])
+        self.assertEqual(self.db.execute("SELECT app FROM habit_services").fetchall(), [("Notes",)])
         habits.prune(self.db, NOON, 86400)
-        self.assertEqual([self.db.execute("SELECT COUNT(*) FROM " + t).fetchone()[0] for t in habits.TABLES], [0, 0, 0])
+        self.assertEqual([self.db.execute("SELECT COUNT(*) FROM " + t).fetchone()[0] for t in habits.TABLES], [0] * len(habits.TABLES))
 
     def test_a_full_record_loses_whole_days(self):
         for ago in (2, 1, 0):
@@ -327,8 +388,9 @@ class ChangeTests(unittest.TestCase):
     def test_the_record_starts_from_saved_history_once(self):
         self.saved([
             (GOOGLE, "Notes", NOON - 2 * DAY, NOON, 500, 60, "CLOSED"), (GOOGLE, "Google Chrome He", NOON, NOON, 5, 6, "CLOSED"),
+            (GOOGLE, "(node)", NOON, NOON, 5, 6, "CLOSED"),
             (CLOUDFLARE, "Notes", NOON, NOON, 0, 0, "SYN_SENT"), ("127.0.0.1", "Notes", NOON, NOON, 9, 9, "CLOSED"),
-        ], [(NOON - DAY, 3), (NOON, 3), (NOON + 3, 900)])
+        ], [(NOON - DAY, 3), (NOON, 3), (NOON + 3, 900)], owners=("Notes", "(node)"))
         habits.seed(self.db)
         rows = self.db.execute("SELECT day,app,place,first,last,rx,tx FROM habits").fetchall()
         self.assertEqual([row[:3] + row[5:] for row in rows], [(TODAY - ago, "Notes", "as15169", 0, 0) for ago in (2, 1, 0)])

@@ -59,6 +59,9 @@ def _record(db, now):
         _add(db, now - ago * DAY, "Fieldnote FM", habits.LOCAL, 52_000, 1_900_000)
     _add(db, now - 3 * 3600, "Rook Sync", PARCEL, 4_000_000, 171_000_000)
     _add(db, now - 2 * 3600, "Hollow Paint", LATTICE, 8_200_000, 61_000)
+    _add(db, now - 3600, "weathersyncd", PAGES, 40_000, 3_000)
+    habits.observe_services(db, [dict(app="weathersyncd", system=True)],
+                            [dict(app="weathersyncd", started=1, drx=1, dtx=1, state="ESTABLISHED")])
     habits.observe_version(db, morning - 12 * DAY, "Cedar Edit", "example.cedar", "2.9.1")
     habits.observe_version(db, morning, "Cedar Edit", "example.cedar", "2.10")
 
