@@ -78,6 +78,31 @@ The detailed history lasts at most seven days, which is too short to learn a hab
 
 The record stays on your computer for 90 days. It needs the seven-day history setting. A shorter setting turns Changes off and erases the record. **Settings → Clear history** erases it too.
 
+## See where your traffic goes
+
+*Map will ship in the release after 2.16.0. [Build from source](development.md#platform-support) to use it now.*
+
+**Map** draws the traffic of the last five minutes, or the last hour. Your apps are on the left and the companies they reached are on the right. A thicker line carried more data. Dots move along a line that is in use, toward the company when most of the traffic is going out.
+
+Select an app, a company or a network to follow its lines. The details below the map list its connections.
+
+### Trace the routes
+
+Your own traffic doesn’t show which networks carry it, so Sillage has to ask. **Trace the routes** sends test messages to one address of each company on the map, up to 24 of them. They are the kind that `ping` sends, at most 48 for each address, and hold no information about you. Each router on the way can reply that a message stopped there. Its address shows who runs it.
+
+Sillage traces only when you choose the button, and only to addresses that an app has already contacted. The routes stay in memory. Sillage forgets them when you quit, clear the history or change networks, and also after a pause or sleep. Pausing stops a trace that is still running.
+
+### What a route can tell you
+
+- **Your ISP** is the network that most routes enter after your own router. When the routes disagree or too few of them answer, Sillage names no provider. On a shared connection, at work or in a hotel, it can be the provider of that place.
+- A dashed line means that a router didn’t answer, has no listed owner or hasn’t been traced. Many routers never answer, and a firewall can block the replies.
+- The route belongs to the one address shown. Another address of the same company, or the same one tomorrow, can take a different way. Replies can also return by another path.
+- Times cover the round trip from your computer to that point. A router often answers slowly when it is busy, so a high time in the middle means little if the next stop is faster.
+- A VPN hides your provider and everything before its exit. Sillage marks routes that it recognizes as a VPN or tunnel. Some VPNs look like an ordinary network adapter, and their operator can then appear as the provider.
+- The map shows networks, not places. The registered owner of an address says little about where a router stands.
+
+Sillage sees the traffic of this computer only. Other devices on your network don’t appear. On Windows, byte counts need administrator access. Without it, a dash replaces the amount and the lines still show who is in touch with whom.
+
 ## Work with linked panes
 
 - Select a row in **Applications**, **Connections**, **Processes** or **Interfaces**. The right pane follows the selected row. Use **↑** and **↓** to move, then **Return**, double-click or the expand button for more detail. **Esc** closes the inspector drawer.
@@ -455,7 +480,7 @@ Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignor
 
 - Every three seconds, Sillage samples the processes and sockets visible to your account. Between samples, macOS and Windows report connections as they close, with their owner and final byte counts. A command that connects for a fraction of a second appears as **Closed** in the next sample. On Windows these reports need administrator access and cover TCP. **Settings → Visibility limits** shows whether they are active. Without them, a short connection can start and end between samples. Protected processes and some UDP peers may be missing.
 - **Monitor** measures physical network interfaces. **Interfaces** separates tunnels, loopback and other links. An app's socket activity can include local traffic and VPN layers, so the totals can differ. Avoid adding physical and VPN totals together.
-- Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. It does not change the VPN, firewall, DNS or proxy settings.
+- Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. Sillage sends nothing to the internet unless you choose [Trace the routes](#trace-the-routes). It does not change the VPN, firewall, DNS or proxy settings.
 - The optional [local investigator](#use-the-local-investigator) uses a separate loopback connection to Ollama. The model receives a limited description of the chosen alert.
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 2,000,000 nonzero socket changes, 500,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
 - [Changes](#see-what-changed) keeps a separate daily record for 90 days. It holds app and product names, network owners, times, byte counts and versions, without addresses. [Clearing history or choosing a shorter setting](#what-the-daily-record-holds) erases it.

@@ -185,6 +185,14 @@ The [comparison](../scope/changes.py) reads the record when the page asks and st
 
 The [tests](../tests/test_changes.py) cover both sides of each threshold, days without a record, side-by-side versions and clock changes. The [example](../qa/change_examples.py) writes two synthetic weeks through the same functions, and the [page test](../qa/changes.cjs) replays them in both desktop message formats.
 
+## Live map
+
+The [map](../scope/pathmap.py) joins the byte changes of recent samples by app and company when the page asks. It stores nothing. The [tracer](../scope/tracer.py) decides which distances to probe and stops when the destination answers, a router refuses the message or a group of eight stays silent. Public addresses in the same range as this computer are left out, because IPv6 gives nearby devices one too. One module per platform sends the probes. On macOS it uses the [datagram ICMP socket](../scope/platforms/macos_route.py), which needs no administrator access. That socket also receives answers meant for other programs, so each one is matched by identifier, sequence number and destination. On Windows, [IP Helper](../scope/platforms/windows/route.py) owns the socket and returns one reply for each call.
+
+A silent router between two routers of one company is counted as part of it. Every other gap stays unknown. The provider needs two routes and a majority. A route has no vote if a router before the first public network stays silent, or if private addresses beyond a second home router come first, because the provider could be hidden there. Routes are traced outside the engine lock and belong to the local address they started from.
+
+The [packet tests](../tests/test_route_packets.py) read answers from raw bytes and send real probes to the loopback address. The [example](../qa/map_examples.py) puts fictional routes through the same functions, and the [page test](../qa/map.cjs) replays them in both desktop message formats.
+
 ## Recorded runs
 
 [`sillage run`](../scope/run_cli.py) works without the app and shares no process or port with it. The [runner](../scope/runner.py) starts capture first, then runs the command in the same terminal and process group. It leaves keyboard interrupts to the command, which also receives them, and forwards other signals. If a signal ends the command, Sillage ends itself the same way, so a shell loop stops. The [Mac launcher](../scope/sillage) calls the installed Python interpreter directly. Apple’s `python3` shim adds SDK variables that the command would inherit, which can change a build.

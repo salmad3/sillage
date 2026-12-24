@@ -2,7 +2,7 @@
 
 Sillage is a local network monitor that shows where your apps connect and how much they send and receive. You can trace a spike back to the connections that carried the traffic, even after the app has quit.
 
-[Download and install](#install) · [Investigations](#investigate-a-spike-or-alert) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [Changes](#what-changed-today) · [Runs](#record-a-command) · [User guide](docs/guide.md) · [Build from source](docs/development.md#platform-support)
+[Download and install](#install) · [Investigations](#investigate-a-spike-or-alert) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [Changes](#what-changed-today) · [Map](#where-your-traffic-goes) · [Runs](#record-a-command) · [User guide](docs/guide.md) · [Build from source](docs/development.md#platform-support)
 
 <p>
   <picture>
@@ -70,6 +70,19 @@ Open [Changes](docs/guide.md#see-what-changed) for a plain account of the day. S
 </p>
 
 In this example, Prism Roll began contacting `Meridian Audience Network` half an hour after an update and sent it 39.9 MiB. Its earlier days show how little it usually sends. Choose **Connections** to see the records, or another day to see what was new then.
+
+## Where your traffic goes
+
+Open [Map](docs/guide.md#see-where-your-traffic-goes) to see which companies your apps are in touch with right now. Choose **Trace the routes** to find your internet provider and the networks in between. Map will ship in the release after 2.16.0. Until then, [build Sillage from source](docs/development.md#platform-support) to use it.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="figures/map-dark.png">
+    <img src="figures/map-light.png" alt="Seven fictional apps reach eight companies through a router and the provider Maple Cable. The line from Rook Sync to Parcel Cloud is selected and passes Long Haul Transit.">
+  </picture>
+</p>
+
+In this example, most of what goes to `Parcel Cloud` comes from Rook Sync. It passes the provider and `Long Haul Transit`. The dashed part marks a router that did not answer.
 
 ## Site Inspector
 

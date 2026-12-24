@@ -55,6 +55,9 @@ function syntheticBridge(f) {
       case 'changes':
         data = f.changes.days[f.changes.today];
         break;
+      case 'map':
+        data = { ...f.map.traced, connections: f.map.chosen['company:' + m.company] || null };
+        break;
       case 'runs':
         data = f.runs.listing;
         break;
@@ -186,6 +189,15 @@ async function render(browser, f, colorScheme) {
     assert.deepEqual(await all('.chWhat > h2'), today.changed.map((row) => row.app));
     assert.deepEqual(await all('.chPlaces tbody .clip'), today.changed.flatMap((row) => row.places.map((p) => p.name)));
     await shot('changes');
+    await page.setViewportSize({ width: viewport.width, height: 960 });
+    await page.locator('#pages [data-val="map"]').click();
+    await page.locator('.mpNode.provider').waitFor();
+    assert.deepEqual((await all('.mpApps .mpRow .clip')).sort(), f.map.traced.apps.map((row) => row.name).sort());
+    await page.locator('.mpRow[title="Parcel Cloud"]').click();
+    await page.locator('.mpDetail .mpTable').waitFor();
+    await page.mouse.move(0, 0);
+    await shot('map');
+    await page.setViewportSize({ width: viewport.width, height: 720 });
     await page.locator('#pages [data-val="runs"]').click();
     await page.locator('.rnTable').waitFor();
     const run = f.runs.details[f.runs.listing.runs[0].id];
