@@ -20,6 +20,8 @@ import traffic
 import investigations
 import investigator
 import platforms
+import run_compare
+import runs
 from addresses import classify
 
 PERIOD = 3
@@ -162,6 +164,7 @@ class Engine:
             self, "preferences", insights.EMPTY_PREFS, insights.validate_prefs
         )
         self.identity_slots = threading.BoundedSemaphore(2)
+        self.runs = runs.Store(self.base)
         self.live = True
         self.active = threading.Event()
         self.done = threading.Event()
@@ -968,6 +971,13 @@ class Engine:
                 if action == "pickTrace"
                 else str(Path(__file__).resolve().with_name("Network-demo.pcapng"))
             )
+        if action == "runs":
+            return self.runs.listing()
+        if action == "run":
+            return run_compare.load(self.runs, q.get("run"), q.get("against") or None)
+        if action == "removeRun":
+            self.runs.remove(q.get("run"))
+            return self.runs.listing()
         with self.lock:
             t = now()
             if action in ("pause", "clear"):
@@ -1040,6 +1050,7 @@ class Engine:
                 self.browser.start()
                 self.active.set()
             elif action == "clear":
+                self.runs.clear()
                 self.reset()
                 self.error = ""
                 self.start = now()

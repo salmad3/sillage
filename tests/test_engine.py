@@ -13,7 +13,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engine
+import run_samples
 from platforms import replay
 
 CLOCK = 1800000000
@@ -100,6 +102,23 @@ class EngineTest(unittest.TestCase):
 
     def history(self, view="connections", **kwargs):
         return self.act("history", view=view, **kwargs)
+
+    def test_saved_runs_can_be_listed_read_and_cleared(self):
+        with tempfile.TemporaryDirectory() as folder:
+            e = replay_engine(folder)
+            self.addCleanup(e.db.close)
+            for index in (1, 2):
+                e.runs.save(run_samples.summary(index), [run_samples.connection()])
+            listed = e.handle(dict(action="runs"))
+            self.assertEqual(len(listed["runs"]), 2)
+            newest, oldest = (run["id"] for run in listed["runs"])
+            self.assertEqual(e.handle(dict(action="run", run=newest))["rows"][0]["seen"], 1)
+            self.assertEqual(len(e.handle(dict(action="run", run=newest, against=oldest))["earlier"]), 1)
+            with self.assertRaises(ValueError):
+                e.handle(dict(action="run", run="../history"))
+            self.assertEqual(len(e.handle(dict(action="removeRun", run=oldest))["runs"]), 1)
+            e.handle(dict(action="clear"))
+            self.assertEqual(e.handle(dict(action="runs"))["runs"], [])
 
     def test_app_time_totals_and_burst(self):
         for second in range(0, 181, 3):

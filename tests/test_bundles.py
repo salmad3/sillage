@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -29,6 +30,15 @@ class BundleTests(unittest.TestCase):
             self.assertFalse((target / "Precision").exists())
             with self.assertRaises(FileExistsError):
                 bundle.stage_macos(target)
+
+    def test_both_desktop_shells_accept_the_requests_from_runs(self):
+        page = (bundle.ROOT / "web/runs.js").read_text(encoding="utf-8")
+        wanted = set(re.findall(r"request\('(\w+)'", page))
+        self.assertEqual(wanted, {"runs", "run", "removeRun"})
+        for path, start in (("scope/Sillage.swift", "let allowed = ["),
+                            ("packages/windows/Workbench.cs", "Actions = new HashSet<string> {")):
+            text = (bundle.ROOT / path).read_text(encoding="utf-8").split(start, 1)[1]
+            self.assertLessEqual(wanted, set(re.findall(r'"(\w+)"', re.split(r"[\]}]", text, maxsplit=1)[0])))
 
     def test_live_package_runs_without_the_workbench_or_private_history(self):
         with tempfile.TemporaryDirectory() as root:

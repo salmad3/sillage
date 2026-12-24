@@ -1,0 +1,347 @@
+/* Recorded commands share the Review list and its dark data table. */
+.rnState {
+  font: 10.5px/1.4 var(--mono);
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.rnState.warn {
+  color: var(--accent);
+}
+.rnState.live {
+  color: var(--live);
+}
+.rnState.live::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.rnItem {
+  display: block;
+  padding-inline: 18px;
+}
+.rnBytes {
+  display: flex;
+  gap: 14px;
+  font: 12px/1.35 var(--mono);
+  color: var(--ink2);
+}
+#rnDetail {
+  overflow: auto;
+  min-width: 0;
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding: clamp(17px, 1.65vw, 28px) clamp(18px, 2.4vw, 46px);
+}
+#rnDetail > * {
+  max-width: 1050px;
+  margin-inline: auto;
+}
+#rnDetail .rvHeader > div {
+  min-width: 0;
+}
+#rnDetail .rvHeader h1 {
+  padding-bottom: 0.12em;
+}
+.rnVerdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  margin-bottom: 14px;
+}
+.rnVerdict h2 {
+  font-size: 19px;
+  font-weight: 535;
+  letter-spacing: -0.025em;
+}
+.rnVerdict h2.hot {
+  color: var(--accent);
+}
+.rnAgainst {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.rnGaps {
+  list-style: none;
+  margin-block: 0 14px;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink2);
+}
+.rnGaps li {
+  display: flex;
+  gap: 8px;
+  padding-block: 3px;
+}
+.rnGaps .i {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  color: var(--amber);
+}
+.rnTable {
+  background: var(--screen);
+  color: var(--readout);
+  border-radius: var(--r-panel);
+  overflow: hidden;
+}
+.rnTable table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.rnTable :is(th, td) {
+  padding: 9px 10px;
+  text-align: right;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 465;
+  color: var(--readout);
+  background: none;
+  border: 0;
+  vertical-align: middle;
+}
+.rnTable tbody tr:not(.rnMore) > * {
+  border-top: 1px solid var(--cal);
+}
+.rnTable tbody tr:not(.rnMore):is(:hover, .open) {
+  background: #2a302d;
+}
+.rnTable thead th {
+  font: 10.5px/1.4 var(--mono);
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+  color: var(--phosphor);
+}
+.rnTable :is(th, td):first-child {
+  width: 31%;
+  text-align: left;
+  padding-left: 0;
+}
+.rnTable thead th:first-child {
+  padding-left: 34px;
+}
+.rnTable :is(th, td):nth-child(2) {
+  width: 78px;
+  text-align: left;
+}
+.rnTable :is(th, td):nth-child(n + 4) {
+  width: 92px;
+}
+.rnTable :is(th, td):last-child {
+  padding-right: 18px;
+}
+.rnTable .mono {
+  font: 12px/1.4 var(--mono);
+}
+.rnTable tbody button {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 0;
+  margin: -9px 0;
+  padding: 9px 4px 9px 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--readout);
+  text-align: left;
+  font-size: 14px;
+}
+.rnTable tbody button:focus-visible {
+  outline: 2px solid var(--hot);
+  outline-offset: -3px;
+}
+.rnTable tbody button .i {
+  width: 14px;
+  height: 14px;
+  color: var(--phosphor);
+}
+.rnTable .open button .i {
+  transform: rotate(90deg);
+}
+.rnTable button > span,
+.rnName,
+.rnTable small {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rnTable small {
+  font-size: 12px;
+  font-weight: 430;
+  color: var(--phosphor);
+}
+.rnTable .rnPort {
+  display: none;
+  font: 11.5px/1.4 var(--mono);
+}
+.rnTable thead .rnLane {
+  text-transform: none;
+}
+.rnTable thead .rnLane span:last-child {
+  float: right;
+}
+.rnTable thead .rnLane span:first-child {
+  float: left;
+}
+.rnLane svg {
+  display: block;
+  width: 100%;
+  height: 10px;
+  background: #ffffff0f;
+  fill: var(--phosphor);
+}
+.rnTable .rnDown {
+  color: #83cabe;
+}
+.rnTable .rnUp {
+  color: #ffb86b;
+}
+.rnTable :is(.rnDown, .rnUp) span {
+  margin-left: 4px;
+  font: 11px/1 var(--mono);
+  color: var(--phosphor);
+}
+.rnTable .rnNew {
+  font-weight: 600;
+  color: #ff8961;
+}
+.rnMore td:first-child {
+  width: auto;
+  padding: 2px 18px 14px 34px;
+  background: #2a302d;
+}
+.rnMore dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 34px;
+  margin: 0;
+}
+.rnMore dt {
+  margin-bottom: 3px;
+  font-size: 12px;
+  color: var(--phosphor);
+}
+.rnMore dd {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font: 12px/1.55 var(--mono);
+}
+.rnAbsent {
+  margin-top: 22px;
+}
+.rnAbsent h3 {
+  font-size: 14px;
+  font-weight: 535;
+  margin-bottom: 4px;
+}
+.rnAbsent > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 80px;
+  padding-block: 9px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+  color: var(--ink2);
+}
+.rnAbsent .mono {
+  font: 12px/1.6 var(--mono);
+}
+.rnAbsent .mono:last-child {
+  text-align: right;
+}
+.rnTrace {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.rnTrace code {
+  font: 12px/1.4 var(--mono);
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+.rnNote {
+  font-size: 13px;
+  color: var(--dim);
+  margin-top: 12px;
+}
+.rnEmpty {
+  display: grid;
+  place-items: center;
+  min-height: min(560px, 70vh);
+}
+.rnEmpty > div {
+  max-width: 700px;
+  text-align: center;
+}
+.rnEmpty > div > .i {
+  width: 28px;
+  height: 28px;
+  color: var(--dim);
+}
+.rnEmpty h2 {
+  margin: 14px 0 6px;
+  font-size: 25px;
+  font-weight: 535;
+  letter-spacing: -0.04em;
+}
+.rnEmpty p {
+  font-size: 14.5px;
+  color: var(--ink2);
+}
+.rnCommand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+  padding: 9px 9px 9px 18px;
+  border-radius: var(--r-panel);
+  background: var(--screen);
+}
+.rnCommand code {
+  flex: 1;
+  text-align: left;
+  font: 13px/1.5 var(--mono);
+  color: var(--readout);
+  overflow-wrap: anywhere;
+}
+.rnCommand button.primary {
+  flex: none;
+  border: 0;
+  border-radius: var(--r);
+  color: #1c201e;
+  background: var(--readout);
+}
+@media (max-width: 1080px) {
+  .rnTable :is(th, td):nth-child(n + 4) {
+    width: 82px;
+  }
+  .rnTable :is(th, td) {
+    padding-inline: 6px;
+  }
+  .rnTable :is(thead th, tbody tr:not(.rnMore) td):nth-child(2) {
+    display: none;
+  }
+  .rnTable .rnPort {
+    display: inline;
+  }
+}

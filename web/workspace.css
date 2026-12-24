@@ -784,6 +784,9 @@ nav sup {
   #tape #chart {
     grid-template-columns: 110px minmax(0, 1fr) 124px;
   }
+  .topnav {
+    gap: 12px;
+  }
   .topnav .brand {
     font-size: 18px;
   }

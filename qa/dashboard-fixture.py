@@ -24,6 +24,7 @@ def offline(event, args):
 sys.addaudithook(offline)
 import fixture
 import routing
+import run_examples
 from platforms import replay
 import traffic_examples
 
@@ -148,4 +149,5 @@ if __name__ == "__main__":
     result = public_example(read_synthetic())
     check(result)
     result["traffic"] = traffic_examples.reports(NOW)
+    result["runs"] = run_examples.reports(NOW)
     print(json.dumps(result, allow_nan=False, separators=(",", ":")))

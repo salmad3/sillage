@@ -26,7 +26,8 @@ sealed class Workbench : Form
     static readonly HashSet<string> Actions = new HashSet<string> {
         "snapshot", "pause", "resume", "clear", "retention", "history", "identity",
         "preferences", "rules", "triage", "review", "ackGroup", "investigate", "eventDetail", "investigator",
-        "siteTraffic", "spikeDetail", "tabTraffic", "transportReport", "transportOptions", "braveLink", "demoTrace", "pickTrace"
+        "siteTraffic", "spikeDetail", "tabTraffic", "transportReport", "transportOptions", "braveLink", "demoTrace", "pickTrace",
+        "runs", "run", "removeRun"
     };
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, AllowExternalDrop = false };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 16 * MiB, RecursionLimit = 16 };

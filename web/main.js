@@ -98,6 +98,7 @@ const pages = {
   signals: ['Review', 'flag'],
   lab: ['Packet Lab', 'layers'],
   settings: ['Settings', 'settings-2'],
+  runs: ['Runs', 'square-terminal'],
 };
 const rangeLabels = { 300: '5m', 900: '15m', 3600: '1h', 86400: '24h', 604800: '7d' };
 let traceGen = 0;
@@ -153,7 +154,7 @@ if (windowsHost) {
   document.querySelector('.command').title = 'Search everything (Ctrl K)';
   document.addEventListener('keydown', (e) => {
     if (!e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog[open]')) return;
-    if (!e.shiftKey && /^[1-9]$/.test(e.key)) window.__go(+e.key);
+    if (!e.shiftKey && /^[0-9]$/.test(e.key)) window.__go(+e.key || 10);
     else if (e.shiftKey && e.key.toLowerCase() === 'p') window.__pause();
     else if (e.shiftKey && e.key.toLowerCase() === 'f') window.__freeze();
     else return;
@@ -230,7 +231,7 @@ function mountNavigation() {
   for (const [i, key] of Object.keys(pages).entries()) {
     if (['apps', 'flows', 'links'].includes(key)) continue;
     const [label, symbol] = pages[key];
-    const title = `title="${esc(label)} (${windowsHost ? 'Ctrl ' : '⌘'}${i + 1})"`;
+    const title = `title="${esc(label)} (${windowsHost ? 'Ctrl ' : '⌘'}${(i + 1) % 10})"`;
     if (key === 'settings') {
       el('preferences').innerHTML = btn('nav', '', symbol, '', key, title + ' aria-label="Settings"');
     } else {
@@ -1001,6 +1002,7 @@ function render() {
     signals: inQueue() ? reviewPage : historyTable,
     settings,
     lab: labPage,
+    runs: runsPage,
   };
   if (!S.sample && ['overview', 'apps', 'flows', 'links'].includes(view)) {
     content.innerHTML = panel(
@@ -1093,6 +1095,7 @@ function go(next, sub = 'all', app = '', query = '') {
   if (view === 'explore') fetchExplore();
   if (view === 'settings') getRules();
   if (view === 'history' || view === 'signals') history();
+  if (view === 'runs') fetchRuns(true);
 }
 let reading = false,
   mutating = false;
@@ -1145,6 +1148,7 @@ async function refresh(action = 'snapshot', params = {}) {
       ['history', 'signals'].includes(view)
     )
       history();
+    if (view === 'runs') fetchRuns(!read);
     return true;
   } catch (e) {
     if (seq === latest) {
@@ -1202,6 +1206,7 @@ async function dispatch(b) {
     v = decode(b.dataset.val || '');
   if (S && a?.startsWith('transport')) return transportAction(a, v, b);
   if (S && (a === 'incident' || a?.startsWith('case'))) return caseAction(a,v,b);
+  if (S && runActions.has(a)) return runAction(a, v);
   if (S && reviewActions.has(a)) return reviewAction(a, v, b);
   if (S && studioAction(a, v, b)) return;
   if (S && (await extraAction(a, v, b))) return;
@@ -1340,7 +1345,7 @@ async function dispatch(b) {
       }
       if (
         !confirm(
-          'Permanently delete all Sillage history, alerts, pins and saved views, discard the open trace and pause monitoring? The original capture file stays unchanged.',
+          'Permanently delete all Sillage history, alerts, recorded runs, pins and saved views, discard the open trace and pause monitoring? The original capture file stays unchanged.',
         )
       )
         return;

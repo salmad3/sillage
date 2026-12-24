@@ -22,7 +22,7 @@ help:
 	  'make fixture      Regenerate qa/fixture.json with the real packet importers' \
 	  'make test-ui      Generate a fresh fixture and test the dashboard and popup' \
 	  'make test-dashboard  Generate the fixture and test only the dashboard' \
-	  'make test-traffic    Test Site traffic, Measured, linked investigations and the local AI interface' \
+	  'make test-traffic    Test Site traffic, Measured, linked investigations, the local AI interface and Runs' \
 	  'make test-companion  Test the popup and options page without packet tools' \
 	  'make figures      Render the README examples offline in both themes' \
 	  'make check-assets Verify the bundled sample and routing checksums' \
@@ -92,6 +92,7 @@ test-traffic:
 	PYTHON="$(PYTHON)" "$(NODE)" qa/site-traffic.cjs
 	PYTHON="$(PYTHON)" "$(NODE)" qa/investigations.cjs
 	PYTHON="$(PYTHON)" "$(NODE)" qa/advisor.cjs
+	PYTHON="$(PYTHON)" "$(NODE)" qa/runs.cjs
 
 test-companion:
 	"$(NODE)" qa/companion-view.cjs
