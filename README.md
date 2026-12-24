@@ -2,7 +2,7 @@
 
 Sillage is a local network monitor that shows where your apps connect and how much they send and receive. You can trace a spike back to the connections that carried the traffic, even after the app has quit.
 
-[Download and install](#install) · [Investigations](#investigate-a-spike-or-alert) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [Runs](#record-a-command) · [User guide](docs/guide.md) · [Build from source](docs/development.md#platform-support)
+[Download and install](#install) · [Investigations](#investigate-a-spike-or-alert) · [Site Inspector](#site-inspector) · [Site traffic](#live-site-traffic) · [Measured](#measured-downloads) · [Changes](#what-changed-today) · [Runs](#record-a-command) · [User guide](docs/guide.md) · [Build from source](docs/development.md#platform-support)
 
 <p>
   <picture>
@@ -40,7 +40,7 @@ Python is included. The desktop uses .NET Framework 4.8 or later and the [WebVie
 
 ### First launch
 
-Opening Sillage starts monitoring. Rates appear after the second sample, about three seconds later. Sillage keeps up to seven days of metadata on your device. You can pause collection, [shorten retention or clear history](docs/guide.md#coverage-and-privacy).
+Opening Sillage starts monitoring. Rates appear after the second sample, about three seconds later. Sillage keeps up to seven days of detailed metadata on your device. [Changes](#what-changed-today) adds a [smaller daily record](docs/guide.md#what-the-daily-record-holds) that lasts 90 days. You can pause collection, [shorten retention or clear history](docs/guide.md#coverage-and-privacy).
 
 - To see which sites initiate requests, choose **Settings → Request sources → Set up**, then [load Site Inspector](docs/guide.md#set-up-site-inspector) in your browser.
 - To inspect a saved capture, open [Packet Lab](docs/guide.md#analyze-a-capture). On Windows, run **Set up Packet Lab.cmd** once for full analysis. On macOS, [install Wireshark and Zeek separately](docs/development.md#macos-tools). The live monitor records no packet contents.
@@ -57,6 +57,19 @@ Drag across the traffic graph to open [Investigate](docs/guide.md#start-with-an-
     <img src="figures/review-light.png" alt="Review shows two related alerts for the same app and compares its traffic before, during and after the upload.">
   </picture>
 </p>
+
+## What changed today
+
+Open [Changes](docs/guide.md#see-what-changed) for a plain account of the day. Sillage learns which companies each app usually contacts and how much it sends. Once it knows an app, it points out a new company, an unusually large upload or an app it has never seen online. Changes will ship in the release after 2.16.0. Until then, [build Sillage from source](docs/development.md#platform-support) to use it.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="figures/changes-dark.png">
+    <img src="figures/changes-light.png" alt="Three fictional apps did something new today. Prism Roll contacted two new companies after an update from 4.1 to 4.2.">
+  </picture>
+</p>
+
+In this example, Prism Roll began contacting `Meridian Audience Network` half an hour after an update and sent it 39.9 MiB. Its earlier days show how little it usually sends. Choose **Connections** to see the records, or another day to see what was new then.
 
 ## Site Inspector
 

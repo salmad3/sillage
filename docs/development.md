@@ -117,7 +117,7 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | `make test-portable` | Exercises the shared engine, process attribution, TCP counters and viewer. Windows also runs native checks |
 | `make check-pack` | Rebuilds the dashboard in a temporary directory and compares it byte for byte with the bundled page |
 | `make test-companion` | Renders the standard and Precision popups and the options page with synthetic responses in both themes |
-| `make test-traffic` | Exercises Site traffic, Measured, linked investigations, local AI controls and Runs with offline fixtures through both desktop message formats. Requires Chromium and the QA dependencies |
+| `make test-traffic` | Exercises Site traffic, Measured, linked investigations, local AI controls, Runs and Changes with offline fixtures through both desktop message formats. Requires Chromium and the QA dependencies |
 | `make figures` | Checks the [displayed measurements](#screenshots) and renders both themes in `figures/` |
 | `make test-import` | Exercises Wireshark and Zeek with the bundled examples and generated protocol and reassembly tests |
 | `make test-ui` | Regenerates the ignored `qa/fixture.json` and tests the dashboard and companion. Requires the packet tools |
@@ -174,6 +174,16 @@ On macOS, the [Swift shell](../scope/Sillage.swift) owns the native window, file
 The collector and [executable inspector](../scope/identity.py) both ask `ps` for process start times in UTC. A local timestamp can occur twice when clocks go back. Comparing UTC seconds lets the inspector distinguish those processes and reject a reused process ID. The dashboard still displays local time.
 
 [Review](../scope/triage.py) groups events by app and time. [Evidence](../scope/evidence.py) reconstructs the individual windows from socket sessions and counter changes. The [case report](../scope/casefile.py) combines them with nearby events and network operators. Keep missing polls distinct from measured zeroes. An interval without usable detail can change whether a comparison is justified.
+
+## Daily record
+
+Seven days of socket records are too few to learn what an app normally does, and keeping more of them would store far more than the question needs. The [daily record](../scope/habits.py) holds one row per app, network and day. The engine adds to it in the same transaction as each sample. A socket whose process could not be verified is left out, because its label can be a truncated name or a PID. On the first launch after an upgrade the record starts from the sessions already in the history. A session has one total for its whole life, so those days are marked inexact and their byte counts are never shown or compared.
+
+The [company list](../scope/companies.py) groups the networks of one operator under a single name. Large operators answer from several, and treating each as a separate place reported moves between them as news. Grouping happens when the record is read, so a correction applies to days already stored. Networks outside the list are grouped only if they are registered under the same name. The [version reader](../scope/versions.py) runs between samples and outside the engine lock, once per process. It uses the process start time, and returns nothing if the file changed after the process started. A bundle identifier or product name is stored with each version, because unrelated programs can share a file name.
+
+The [comparison](../scope/changes.py) reads the record when the page asks and stores no findings. A changed rule therefore applies to past days as well. Days are local calendar days numbered from year 1, which the page formats without a time zone.
+
+The [tests](../tests/test_changes.py) cover both sides of each threshold, days without a record, side-by-side versions and clock changes. The [example](../qa/change_examples.py) writes two synthetic weeks through the same functions, and the [page test](../qa/changes.cjs) replays them in both desktop message formats.
 
 ## Recorded runs
 

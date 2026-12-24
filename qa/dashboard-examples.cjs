@@ -52,6 +52,9 @@ function syntheticBridge(f) {
           data = report;
         break;
       }
+      case 'changes':
+        data = f.changes.days[f.changes.today];
+        break;
       case 'runs':
         data = f.runs.listing;
         break;
@@ -177,6 +180,12 @@ async function render(browser, f, colorScheme) {
     await shot('destinations');
 
     await page.setViewportSize({ width: viewport.width, height: 720 });
+    await page.locator('#pages [data-val="changes"]').click();
+    await page.locator('.chRow').first().waitFor();
+    const today = f.changes.days[f.changes.today];
+    assert.deepEqual(await all('.chWhat > h2'), today.changed.map((row) => row.app));
+    assert.deepEqual(await all('.chPlaces tbody .clip'), today.changed.flatMap((row) => row.places.map((p) => p.name)));
+    await shot('changes');
     await page.locator('#pages [data-val="runs"]').click();
     await page.locator('.rnTable').waitFor();
     const run = f.runs.details[f.runs.listing.runs[0].id];

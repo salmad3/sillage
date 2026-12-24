@@ -52,7 +52,7 @@ For per-tab downloads, load **Sillage Precision** from this package in place of 
 
 ## Local data
 
-**Ctrl Shift P** pauses monitoring. **Ctrl Shift F** freezes the display while collection continues. Close the window to stop. The database at `%LOCALAPPDATA%\Sillage\history.sqlite` contains sensitive metadata. Choose an hour, a day or seven days of retention in Settings. **Clear history** also pauses sampling.
+**Ctrl Shift P** pauses monitoring. **Ctrl Shift F** freezes the display while collection continues. Close the window to stop. The database at `%LOCALAPPDATA%\Sillage\history.sqlite` contains sensitive metadata. Choose an hour, a day or seven days of retention in Settings. With seven days, a [smaller daily record](../../docs/guide.md#what-the-daily-record-holds) for Changes stays for 90. **Clear history** also pauses sampling.
 
 To uninstall, turn off request sources, remove the extension from each browser and close Sillage. You can then remove the application folder. Removing `%LOCALAPPDATA%\Sillage` deletes the local history and helper files. Display preferences live under `HKEY_CURRENT_USER\Software\Sillage\Workbench`.
 

@@ -1,6 +1,6 @@
 # Using Sillage
 
-[Monitor](#start-with-an-unexpected-transfer) · [Review](#review-unusual-activity) · [Local AI](#use-the-local-investigator) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Runs](#record-a-command) · [Privacy](#coverage-and-privacy)
+[Monitor](#start-with-an-unexpected-transfer) · [Changes](#see-what-changed) · [Review](#review-unusual-activity) · [Local AI](#use-the-local-investigator) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Runs](#record-a-command) · [Privacy](#coverage-and-privacy)
 
 [Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 2.16.0, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
 
@@ -22,7 +22,7 @@ If you use Site Inspector, choose **Settings → Request sources → Set up agai
 1. In **Monitor**, move across either time track. Both readouts follow the same instant. The copper edge represents measured values. The gray lines show increasingly smoothed versions of the same data. Each track has its own vertical scale. Compare rates using the numbers on the right.
 2. Drag horizontally across a spike to open **Investigate**. Selecting a track label opens its peak. Clicking an alert marker opens the event investigation. With keyboard focus on the timeline, use **←** and **→** to scrub, hold **Shift** to extend and press **Return** to inspect.
 3. Compare the selected window with the immediately preceding window of equal length. Check both coverage figures. Gaps, pauses and short sessions can distort percentage changes. Sillage withholds relative changes when either window has under 90% coverage for that measurement. The date button accepts exact local times.
-4. Open **Changes** to rank applications by the absolute change in bytes transferred. **New IPs** means addresses absent in the preceding window. A new address may be a different host for a familiar service. Both windows need at least 90% socket coverage for Changes and New IPs. A change in direction or destination count can matter even when the total byte count stays the same.
+4. In **Investigate**, open the **Changes** tab to rank applications by the absolute change in bytes transferred. **New IPs** means addresses absent in the preceding window. A new address may be a different host for a familiar service. Both windows need at least 90% socket coverage for that tab and New IPs. A change in direction or destination count can matter even when the total byte count stays the same.
 5. Select an application or IP to narrow the results. **Map** connects the busiest app and IP pairs. Select a band to focus on those sockets. Band width scales with the square root of traffic volume. The map uses the returned socket list and shows up to nine applications, nine addresses and eighteen pairs. Use the back arrow to reverse a selection.
 6. The **Sockets**, **Processes** and **Alerts** tabs show related records. Each list can include up to 150 results. With an IP filter, process and alert matches are associated by application. A single process may span both sides of the selected window, so a process peak can come from outside it.
 
@@ -32,6 +32,38 @@ If you use Site Inspector, choose **Settings → Request sources → Set up agai
     <img src="../figures/investigate-light.png" alt="Investigate compares two adjacent intervals and lists the apps and destinations that contributed to the selected interval.">
   </picture>
 </p>
+
+## See what changed
+
+*Changes will ship in the release after 2.16.0. [Build from source](development.md#platform-support) to use it now.*
+
+**Changes** compares each app with its own past and lists what it did for the first time that day.
+
+- **A new company.** The app contacted a company that it had not contacted on any recorded day. The table shows the time of the first contact and how much moved.
+- **A large upload.** The app sent at least 50 MB to the internet and at least three times as much as on a typical day. Only days that Sillage watched for about as long are compared.
+- **A new app.** The app is absent from the whole record, which starts on the date under the heading. An app that you use twice a year can appear here again.
+
+Sillage judges an app once it has used the network on three earlier days, each watched for half an hour or more. Shorter days still count as contact. Until then, the app is under **Still learning**. Browsers and similar apps meet new companies on most days, so a new one there means little. They are under **New companies most days**, and only a large upload brings them to the top. **As usual** lists the rest.
+
+The bars show how much the app sent to the internet on each of the last 14 days. They line up with the days at the top. After an upgrade, the record starts from your saved history. Those days show who was contacted and leave the amounts out. An orange bar after the first marks a day on which the app returned to the new contact. Select a day at the top to see what was new then. A day without a record says so.
+
+### Changes after an update
+
+Sillage notes the version of an app the first time it sees one of its processes connect. When a new contact follows an update by no more than three days, the row shows both versions and the time the new one first started. That establishes the order of events. An app can also change what it does without an update, so the update may be a coincidence.
+
+On a Mac, the product and version come from the app itself. On Windows, they come from the program file. Sillage shows an update only when the product stays the same and the version number rises. Some programs leave these details out, so an update can go unnoticed.
+
+### Company names
+
+A name comes from the owner of the network behind an address. Networks that belong to one large company count as one place, so a move between Google’s networks is not a new contact. A site or app can run on a network that someone else owns. `Amazon` often means a service hosted at Amazon. **Unlisted network** means Sillage has no owner for the address. Ranges shared by VPNs and proxies, including Tailscale’s, are listed there too. **Local network** covers every device near you.
+
+Most new contacts have an ordinary reason, such as a new feature or a service that moved. Choose **Connections** to see the addresses, times and processes behind it while the detailed history lasts.
+
+### What the daily record holds
+
+The detailed history lasts at most seven days, which is too short to learn a habit. For Changes, Sillage keeps one line for each app, network and day. It holds the network’s registered owner, the first and last time of contact and the bytes received and sent. A second list holds each app’s product name, versions and when they were seen. A third holds how long Sillage ran each day. None of them contains addresses, ports, sites or process details.
+
+The record stays on your computer for 90 days. It needs the seven-day history setting. A shorter setting turns Changes off and erases the record. **Settings → Clear history** erases it too.
 
 ## Work with linked panes
 
@@ -413,5 +445,6 @@ Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignor
 - Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. It does not change the VPN, firewall, DNS or proxy settings.
 - The optional [local investigator](#use-the-local-investigator) uses a separate loopback connection to Ollama. The model receives a limited description of the chosen alert.
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 2,000,000 nonzero socket changes, 500,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
-- Sillage keeps history in a [local database](development.md#desktop-build). Windows stores it in `%LOCALAPPDATA%\Sillage` with access for the account, administrators and SYSTEM. It has no separate database encryption. **Settings → Clear history** deletes activity, [recorded runs](#record-a-command), pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
+- [Changes](#see-what-changed) keeps a separate daily record for 90 days. It holds app and product names, network owners, times, byte counts and versions, without addresses. [Clearing history or choosing a shorter setting](#what-the-daily-record-holds) erases it.
+- Sillage keeps history in a [local database](development.md#desktop-build). Windows stores it in `%LOCALAPPDATA%\Sillage` with access for the account, administrators and SYSTEM. It has no separate database encryption. **Settings → Clear history** deletes activity, the daily record, [recorded runs](#record-a-command), pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
 - To remove Sillage, first turn off the extension link and remove its extension if installed. Quit the app, then remove the application and its data folder. The Windows packet tools live inside the extracted application folder. On macOS, Wireshark and Zeek remain separate.
