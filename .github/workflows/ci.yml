@@ -41,6 +41,8 @@ jobs:
         run: make test
       - name: Build the Mac app and the opt-in Precision extension
         run: make build precision
+      - name: Check that closed connections keep their owner and bytes
+        run: MAC_EVENTS_SMOKE=release/Sillage.app/Contents/MacOS/SillageEvents /usr/bin/python3 -IB tests/test_macos_events_live.py
       - name: Verify the extracted universal Mac download
         run: |
           make macos-release OUT="$RUNNER_TEMP/Sillage desktop"
@@ -180,6 +182,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           python -X utf8 -IB tests/test_windows_udp.py
+          python -X utf8 -IB tests/test_windows_closed_live.py
           python -X utf8 -IB tests/test_windows_history.py
       - name: Download the tested Zeek runtime
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
