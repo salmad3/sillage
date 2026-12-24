@@ -1,0 +1,106 @@
+"""Follow one Windows process tree from synthetic events, without native calls."""
+
+import os
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "scope"), str(ROOT / "tests")]
+from platforms.windows import runs
+from platforms.windows.process import Process
+from test_windows_closed import NOW, SHELL, connected, started, summary
+
+TICKS = 10_000_000
+NONE = dict(lost=False, surviving=0)
+
+
+class TreeTests(unittest.TestCase):
+    def setUp(self):
+        self.session = Mock()
+        self.session.losses.return_value = (0, 0, 0)
+        self.watcher = runs.Watcher(session=lambda sink: self.session, lookup=Mock(return_value=SHELL),
+                                    drives=lambda: {r"\Device\HarddiskVolume3": "C:"})
+        self.addCleanup(self.watcher.close)
+
+    def feed(self, *events):
+        for event, version, stamp, data in events:
+            self.watcher._tree._record(event, version, stamp, data)
+
+    def start(self, pid, ppid, name="curl.exe"):
+        self.feed((1, 3, NOW, started(pid, NOW, "\\Device\\HarddiskVolume3\\" + name, ppid)))
+
+    def test_descendants_are_kept_after_their_parents_exit(self):
+        self.start(41, os.getpid(), "npm.cmd.exe")
+        self.start(42, 41, "node.exe")
+        self.start(43, 42)
+        self.start(90, 20, "other.exe")
+        self.feed(*((1033, 1, NOW + TICKS, connected(pid, pid)) for pid in (41, 43, 90, 20)),
+                  *((1477, 1, NOW + 2 * TICKS, summary(pid, 900, 70, 3)) for pid in (43, 90, 20)))
+        (closed,), (live,), gaps = self.watcher.poll()
+        self.assertEqual((closed["process"], closed["parents"]), ("curl.exe", ["npm.cmd.exe", "node.exe"]))
+        self.assertEqual((closed["rx"], closed["tx"], closed["retrans"], closed["measured"]), (900, 70, 3, True))
+        self.assertAlmostEqual(closed["closed"] - closed["opened"], 1, places=3)
+        self.assertEqual((live["pid"], live["closed"], live["measured"]), (41, None, False))
+        self.assertEqual(gaps, NONE)
+        self.assertEqual(self.watcher.poll()[0], [])
+
+    def test_a_reused_process_id_leaves_the_tree(self):
+        self.start(41, os.getpid())
+        self.start(41, 20)
+        self.start(42, 41)
+        self.feed((1033, 1, NOW + 5, connected(41, 1)), (1033, 1, NOW + 5, connected(42, 2)))
+        self.assertEqual(self.watcher.poll(), ([], [], NONE))
+
+    def test_loss_is_reported_once_and_unmatched_rows_are_dropped(self):
+        self.start(41, os.getpid())
+        self.feed((1033, 1, NOW + 5, connected(41, 1)))
+        self.session.losses.return_value = (1, 0, 0)
+        self.assertTrue(self.watcher.poll()[2]["lost"])
+        self.feed((1477, 1, NOW + 9, summary(1, 5, 5)))
+        self.assertEqual(self.watcher.poll(), ([], [], NONE))
+
+    def running(self, *pids):
+        self.watcher._tree._lookup = lambda pid: Process(pid, NOW, "node.exe", "id") if pid in pids else None
+
+    def test_loss_keeps_only_members_that_verifiably_still_run(self):
+        self.start(41, os.getpid(), "node.exe")
+        self.start(42, os.getpid(), "node.exe")
+        self.session.losses.return_value = (1, 0, 0)
+        self.running(41)
+        self.assertTrue(self.watcher.poll()[2]["lost"])
+        self.running(41, 42)  # Another process took the second ID meanwhile.
+        self.feed((1033, 1, NOW + 5, connected(41, 1)), (1033, 1, NOW + 5, connected(42, 2)))
+        self.assertEqual([row["pid"] for row in self.watcher.poll()[1]], [41])
+
+    def test_programs_left_running_are_counted_at_the_end(self):
+        self.start(41, os.getpid())
+        self.start(42, 41)
+        self.running(42)
+        self.assertEqual(self.watcher.poll()[2]["surviving"], 0)
+        self.assertEqual(self.watcher.poll(last=True)[2]["surviving"], 1)
+
+    def test_a_long_chain_and_a_full_tree_are_bounded(self):
+        for pid in range(1000, 1100):
+            self.start(pid, os.getpid() if pid == 1000 else pid - 1)
+        self.feed((1033, 1, NOW + 5, connected(1099, 1)))
+        self.assertEqual(len(self.watcher.poll()[1][0]["parents"]), runs._MAX_DEPTH - 1)
+        self.running(*range(1000, 1100))
+        with patch.object(runs, "_MAX_KIN", 100):
+            self.start(2000, 1099)
+        self.assertTrue(self.watcher.poll()[2]["lost"])
+
+    def test_wall_clock(self):
+        self.assertEqual(runs._wall(116_444_736_000_000_000), 0)
+
+    def test_missing_access_is_explained_before_anything_runs(self):
+        def refused(_):
+            raise OSError(5, "Access denied")
+
+        with self.assertRaisesRegex(RuntimeError, "administrator"):
+            runs.Watcher(session=refused, drives=dict)
+
+
+if __name__ == "__main__":
+    unittest.main()
