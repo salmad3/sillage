@@ -99,6 +99,12 @@ const pages = {
   lab: ['Packet Lab', 'layers'],
   settings: ['Settings', 'settings-2'],
   runs: ['Runs', 'square-terminal'],
+  changes: ['Changes', 'calendar-days'],
+};
+// Ten pages have a number key. Later ones open from the menu or the search.
+const pageKey = (key) => {
+  const n = Object.keys(pages).indexOf(key) + 1;
+  return n > 10 ? '' : (windowsHost ? 'Ctrl ' : '⌘') + (n % 10);
 };
 const rangeLabels = { 300: '5m', 900: '15m', 3600: '1h', 86400: '24h', 604800: '7d' };
 let traceGen = 0;
@@ -228,10 +234,12 @@ async function getIcons() {
   }
 }
 function mountNavigation() {
-  for (const [i, key] of Object.keys(pages).entries()) {
+  const { overview: home, ...others } = pages;
+  for (const key of Object.keys({ overview: home, changes: 0, ...others })) {
     if (['apps', 'flows', 'links'].includes(key)) continue;
     const [label, symbol] = pages[key];
-    const title = `title="${esc(label)} (${windowsHost ? 'Ctrl ' : '⌘'}${(i + 1) % 10})"`;
+    const shortcut = pageKey(key);
+    const title = `title="${esc(label)}${shortcut && ` (${shortcut})`}"`;
     if (key === 'settings') {
       el('preferences').innerHTML = btn('nav', '', symbol, '', key, title + ' aria-label="Settings"');
     } else {
@@ -778,7 +786,7 @@ function settings() {
       ) +
       pref(
         'Local database · ' + byte(S.size),
-        'Clearing history removes all recorded activity, pinned apps and saved views. It also closes the open trace and pauses collection.',
+        'Clearing history removes all recorded activity, the daily record for Changes, pinned apps and saved views. It also closes the open trace and pauses collection.',
         btn('clear', 'Clear history', 'trash-2', 'danger'),
       ),
   )}${rulesPage()}${panel(
@@ -1003,6 +1011,7 @@ function render() {
     settings,
     lab: labPage,
     runs: runsPage,
+    changes: dailyChanges,
   };
   if (!S.sample && ['overview', 'apps', 'flows', 'links'].includes(view)) {
     content.innerHTML = panel(
@@ -1096,6 +1105,10 @@ function go(next, sub = 'all', app = '', query = '') {
   if (view === 'settings') getRules();
   if (view === 'history' || view === 'signals') history();
   if (view === 'runs') fetchRuns(true);
+  if (view === 'changes') {
+    changeDay = null;
+    fetchChanges(true);
+  }
 }
 let reading = false,
   mutating = false;
@@ -1149,6 +1162,7 @@ async function refresh(action = 'snapshot', params = {}) {
     )
       history();
     if (view === 'runs') fetchRuns(!read);
+    if (view === 'changes') fetchChanges(!read);
     return true;
   } catch (e) {
     if (seq === latest) {
@@ -1207,6 +1221,7 @@ async function dispatch(b) {
   if (S && a?.startsWith('transport')) return transportAction(a, v, b);
   if (S && (a === 'incident' || a?.startsWith('case'))) return caseAction(a,v,b);
   if (S && runActions.has(a)) return runAction(a, v);
+  if (S && changeActions.has(a)) return changeAction(a, v);
   if (S && reviewActions.has(a)) return reviewAction(a, v, b);
   if (S && studioAction(a, v, b)) return;
   if (S && (await extraAction(a, v, b))) return;
@@ -1331,7 +1346,14 @@ async function dispatch(b) {
     }
     case 'retention':
       if (+v === S.retention) break;
-      if (+v < S.retention && !confirm('Permanently remove activity older than the new history window?')) return;
+      if (
+        +v < S.retention &&
+        !confirm(
+          'Permanently remove activity older than the new history window?' +
+            (S.retention < 604800 ? '' : ' This also turns off Changes and erases its daily record.'),
+        )
+      )
+        return;
       resetExplore();
       historyData = null;
       undoReview = null;
@@ -1345,7 +1367,7 @@ async function dispatch(b) {
       }
       if (
         !confirm(
-          'Permanently delete all Sillage history, alerts, recorded runs, pins and saved views, discard the open trace and pause monitoring? The original capture file stays unchanged.',
+          'Permanently delete all Sillage history, the daily record for Changes, alerts, recorded runs, pins and saved views, discard the open trace and pause monitoring? The original capture file stays unchanged.',
         )
       )
         return;

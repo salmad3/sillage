@@ -11,11 +11,12 @@ ICONS = ROOT / "qa/node_modules/lucide-static"
 SCRIPTS = (
     "power", "timeline", "paths", "investigate", "instrument", "studio", "bench",
     "tracks", "columns", "triage", "workspace", "cases", "transport", "traffic", "sitegraph", "tabs", "measured",
-    "investigations", "advisor", "runs",
+    "investigations", "advisor", "runs", "changes",
 )
 STYLES = (
     "main", "power", "studio", "columns", "bench", "workspace", "triage",
     "cases", "transport", "traffic", "sitegraph", "tabs", "measured", "system", "investigations", "advisor", "runs",
+    "changes",
 )
 
 
@@ -57,6 +58,10 @@ def main():
     scripts = "\n".join((WEB / f"{name}.js").read_text(encoding="utf-8") for name in SCRIPTS)
     marker = "installHotkeys();"
     script = insert((WEB / "main.js").read_text(encoding="utf-8"), marker, scripts + "\n" + marker)
+    names = re.findall(r"^(?:async )?function (\w+)", script, re.M)
+    repeated = {name for name in names if names.count(name) > 1}
+    if repeated:
+        raise ValueError(f"The modules share one scope. Rename {', '.join(sorted(repeated))}.")
     symbols = icons(script)
     notice = (ICONS / "LICENSE").read_text(encoding="utf-8")
     html = insert((WEB / "main.html").read_text(encoding="utf-8"), "/*ICONS*/",

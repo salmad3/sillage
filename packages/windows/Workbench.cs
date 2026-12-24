@@ -27,7 +27,7 @@ sealed class Workbench : Form
         "snapshot", "pause", "resume", "clear", "retention", "history", "identity",
         "preferences", "rules", "triage", "review", "ackGroup", "investigate", "eventDetail", "investigator",
         "siteTraffic", "spikeDetail", "tabTraffic", "transportReport", "transportOptions", "braveLink", "demoTrace", "pickTrace",
-        "runs", "run", "removeRun"
+        "runs", "run", "removeRun", "changes"
     };
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, AllowExternalDrop = false };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 16 * MiB, RecursionLimit = 16 };

@@ -240,9 +240,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         view.addItem(withTitle: "Command Palette…", action: #selector(commands(_:)), keyEquivalent: "k").target = self
         view.addItem(.separator())
         let pages = ["Monitor", "Applications", "Connections", "Interfaces", "Investigate",
-                     "History", "Review", "Packet Lab", "Settings", "Runs"]
+                     "History", "Review", "Packet Lab", "Settings", "Runs", "Changes"]
         for (index, label) in pages.enumerated() {
-            let item = view.addItem(withTitle: label, action: #selector(go(_:)), keyEquivalent: String((index + 1) % 10))
+            let item = view.addItem(withTitle: label, action: #selector(go(_:)), keyEquivalent: index < 10 ? String((index + 1) % 10) : "")
             item.tag = index + 1
             item.target = self
         }
@@ -627,7 +627,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
         let allowed = ["demoTrace", "snapshot", "history", "clear", "retention", "pause", "resume", "review",
                        "investigate", "rules", "preferences", "identity", "triage", "ackGroup", "eventDetail", "investigator",
-                       "transportReport", "transportOptions", "siteTraffic", "spikeDetail", "tabTraffic", "runs", "run", "removeRun"]
+                       "transportReport", "transportOptions", "siteTraffic", "spikeDetail", "tabTraffic", "runs", "run", "removeRun", "changes"]
         guard allowed.contains(action) else {
             sendToPage(["id": id, "ok": false, "error": "Unsupported dashboard request."])
             return
