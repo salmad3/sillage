@@ -141,7 +141,6 @@ class RunnerTests(RunnerCase):
         def stop():
             while not ready.exists():
                 time.sleep(0.01)
-            os.kill(os.getpid(), signal.SIGINT)
             os.kill(os.getpid(), signal.SIGTERM)
 
         threading.Thread(target=stop, daemon=True).start()
