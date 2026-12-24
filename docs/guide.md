@@ -6,7 +6,7 @@
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
-**Monitoring runs on demand.** Opening Sillage starts a session. The first sample establishes a baseline. For the shortcuts in this guide, use **Ctrl** in place of **⌘** on Windows. Press **⇧⌘P** to pause or resume collection. Press **⇧⌘F** to freeze a moving table while sampling continues. Closing the window stops the engine. Minimizing keeps it running until you quit. Sillage doesn’t start at login.
+**Monitoring runs on demand.** Opening Sillage starts a session. The first sample establishes a baseline. For the shortcuts in this guide, use **Ctrl** in place of **⌘** on Windows. Press **⇧⌘P** to pause or resume collection. Press **⇧⌘F** to freeze a moving table while sampling continues. Minimizing the window keeps the session running. Sillage doesn’t start at login.
 
 ## Upgrade Sillage
 
@@ -16,6 +16,17 @@ Screenshots in this guide use fictional apps and simulated traffic.
 - On Windows, extract the entire ZIP into a new folder and open `Sillage.exe` there. If you use the full [Packet Lab](../packages/windows/workbench.md#packet-lab), run **Set up Packet Lab.cmd** in the new folder with Sillage closed.
 
 If you use Site Inspector, choose **Settings → Request sources → Set up again** and reload the extension in each browser. The browser loads [Precision](#measure-one-tab) directly from its folder. Keep that folder in place or load the new copy in the browser before deleting the old one.
+
+## Close the window
+
+*This will ship in the release after 2.16.0. In 2.16.0, closing the window quits Sillage.*
+
+The first time you close the window, Sillage asks whether to keep recording. **Settings → When you close the window** changes the answer.
+
+- **Keep recording.** The window goes away and Sillage stays in the Mac menu bar or the Windows notification area. On Windows, the icon may be behind the arrow beside the clock. Use its menu to show the window, pause or quit. Opening Sillage again also brings the window back.
+- **Quit.** Recording stops with the window.
+
+**Quit Sillage** always stops recording, as does signing out or shutting down. Sleep leaves a gap in the record.
 
 ## Start with an unexpected transfer
 
@@ -43,7 +54,7 @@ If you use Site Inspector, choose **Settings → Request sources → Set up agai
 - **A large upload.** The app sent at least 50 MB to the internet and at least three times as much as on a typical day. Only days that Sillage watched for about as long are compared.
 - **A new app.** The app is absent from the whole record, which starts on the date under the heading. An app that you use twice a year can appear here again.
 
-Sillage judges an app once it has used the network on three earlier days, each watched for half an hour or more. Shorter days still count as contact. Until then, the app is under **Still learning**. Browsers and similar apps meet new companies on most days, so a new one there means little. They are under **New companies most days**, and only a large upload brings them to the top. **As usual** lists the rest.
+Sillage judges an app once it has used the network on three earlier days, each watched for half an hour or more. [Keep it recording with the window closed](#close-the-window) to cover more of the day. Shorter days still count as contact. Until then, the app is under **Still learning**. Browsers and similar apps meet new companies on most days, so a new one there means little. They are under **New companies most days**, and only a large upload brings them to the top. **As usual** lists the rest.
 
 macOS runs many services of its own, and one can appear or reach a new network on any day. They share one line, **New in macOS services**, with the companies they contacted. A service that sends at least 50 MB is listed with the apps. Some services work for other apps, so a download that an app asked for can appear under a service such as `nsurlsessiond`. Windows services are judged like any other app.
 
@@ -339,7 +350,7 @@ If you installed Sillage in `~/Applications`, run `python3 -IB scripts/doctor.py
 
 ## Analyze a capture
 
-On Windows, close Sillage and run [**Set up Packet Lab.cmd**](../packages/windows/workbench.md#packet-lab) next to **Sillage.exe**. Setup downloads Wireshark into the same folder as the bundled Packet Lab tools. Reopen Sillage to use Wireshark and the included copy of Zeek. On macOS, [install Wireshark and Zeek](development.md#macos-tools) separately. Look for **Wireshark and Zeek** beside the packet count after an import.
+On Windows, quit Sillage and run [**Set up Packet Lab.cmd**](../packages/windows/workbench.md#packet-lab) next to **Sillage.exe**. Setup downloads Wireshark into the same folder as the bundled Packet Lab tools. Reopen Sillage to use Wireshark and the included copy of Zeek. On macOS, [install Wireshark and Zeek](development.md#macos-tools) separately. Look for **Wireshark and Zeek** beside the packet count after an import.
 
 Open **Packet Lab → Try synthetic sample**. The example starts with a lookup for `hello.example`. In **DNS**, follow the answer `203.0.113.80` back to **Connections**. The browser contacted that address and received a reply. **HTTP** shows the GET and its response code. **TLS** is empty because the example used plain HTTP.
 

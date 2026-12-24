@@ -18,7 +18,7 @@ make build
 open release/Sillage.app
 ```
 
-The build compiles the [Swift host](../scope/Sillage.swift) for the local architecture, stages its resources and verifies the ad hoc signature. Opening the app starts monitoring. Press **⇧⌘P** to pause or **⌘Q** to quit. The database stays at `~/Library/Application Support/MacScope/history.sqlite` so an upgrade can reopen existing history.
+The build compiles the [Swift host](../scope/Sillage.swift) for the local architecture, stages its resources and verifies the ad hoc signature. Opening the app starts monitoring. Press **⇧⌘P** to pause or **⌘Q** to quit. Closing the window can [leave it recording](guide.md#close-the-window). The database stays at `~/Library/Application Support/MacScope/history.sqlite` so an upgrade can reopen existing history.
 
 The engine uses the Python standard library. The app looks for `/opt/homebrew/bin/python3` and falls back to `/usr/bin/python3`. The native messaging helper uses the system interpreter. A regular build uses the bundled [dashboard](../scope/index.html). To change the interface, edit [web](../web/), then run `make deps`, `make pack` and `make build`. Commit the regenerated page with its source.
 
@@ -125,9 +125,9 @@ export MACSCOPE_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google 
 | `make precision` | Builds an unpacked copy with debugger and local storage permissions in `release/Sillage Precision` |
 | `make test-precision` | Tests two tabs on one HTTP/2 connection and a second profile. Uses the same cached browser as `make test-native` and an ephemeral loopback server |
 
-The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS job](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, investigations, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The two native macOS browser tests run locally. To check the close events in a built app, set `MAC_EVENTS_SMOKE` to `Sillage.app/Contents/MacOS/SillageEvents` and run `python3 -IB tests/test_macos_events_live.py`.
+The [test runner](../scripts/qa.py) gives Python a temporary home and disables both live smoke tests. The [macOS job](../.github/workflows/ci.yml) builds the app and Precision on pushes to `main` and pull requests. It runs the core tests, Site traffic, investigations, the companion and the published examples. A manual run adds the packet parsers and the rest of the dashboard tests. The two native macOS browser tests run locally. To check the close events in a built app, set `MAC_EVENTS_SMOKE` to `Sillage.app/Contents/MacOS/SillageEvents` and run `python3 -IB tests/test_macos_events_live.py`. To check closing, reopening and quitting, set `SILLAGE_APP` to the app and run `python3 -IB tests/test_closing_live.py`. The [test](../tests/test_closing_live.py) drives a copy with its own identifier and home folder.
 
-The Windows jobs test each extracted x64 and ARM64 workbench twice. They run the [built-in reader](../qa/windows_lab.py), invoke the same setup command a user would run, then [check the full analyzers](../qa/windows_deep.py) against the Mac reference. Both passes exercise the desktop with `--verify`. The [Zeek workflow](../.github/workflows/zeek.yml) builds the x64 runtime once and caches it by the build script digest. A first build can take about an hour.
+The Windows jobs test each extracted x64 and ARM64 workbench twice. They run the [built-in reader](../qa/windows_lab.py), invoke the same setup command a user would run, then [check the full analyzers](../qa/windows_deep.py) against the Mac reference. Both passes exercise the desktop with `--verify`, which also hides the window, waits for a new reading and opens Sillage a second time to bring it back. The [Zeek workflow](../.github/workflows/zeek.yml) builds the x64 runtime once and caches it by the build script digest. A first build can take about an hour.
 
 Both the Mac and Windows jobs replay alert investigations with scripted model replies. They require no Ollama installation.
 

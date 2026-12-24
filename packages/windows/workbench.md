@@ -2,7 +2,7 @@
 
 Extract the whole ZIP to a folder you control and open **Sillage.exe**. Keep the files together. Choose the x64 build for an Intel or AMD PC and ARM64 for Windows 11 on Arm. Each build includes Python. The window uses .NET Framework 4.8 or later and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-If you are upgrading, close Sillage and extract the new version into a fresh folder. Open it under the same account to keep using your local history. Run the optional Packet Lab setup in the new folder. If you use Site Inspector, choose **Settings → Request sources → Set up again** and reload the extension. Keep any folder your browser still uses for Precision.
+If you are upgrading, quit Sillage and extract the new version into a fresh folder. Open it under the same account to keep using your local history. Run the optional Packet Lab setup in the new folder. If you use Site Inspector, choose **Settings → Request sources → Set up again** and reload the extension. Keep any folder your browser still uses for Precision.
 
 ## First reading
 
@@ -34,7 +34,7 @@ Open **Runs** to compare it with earlier runs of the same command. Arguments and
 
 ## Packet Lab
 
-For full analysis, close Sillage and run **Set up Packet Lab.cmd** beside **Sillage.exe** as your regular user. Reopen Sillage and choose **Packet Lab → Try synthetic sample**. Look for **Wireshark and Zeek** beside the packet count. Follow the DNS answer for `hello.example` to the HTTP request that came next.
+For full analysis, quit Sillage and run **Set up Packet Lab.cmd** beside **Sillage.exe** as your regular user. Reopen Sillage and choose **Packet Lab → Try synthetic sample**. Look for **Wireshark and Zeek** beside the packet count. Follow the DNS answer for `hello.example` to the HTTP request that came next.
 
 The ZIP includes Zeek 9.0.2. Setup downloads Wireshark 5.0.1 and the 7-Zip extraction tools, verifies their SHA-256 digests and extracts the offline tools into `Packet Lab\Wireshark`. The extractors are temporary. No packet driver, service or administrator access is needed. Zeek for Windows is experimental. On ARM64, Wireshark runs natively and Zeek uses Windows 11’s x64 emulation.
 
@@ -52,9 +52,9 @@ For per-tab downloads, load **Sillage Precision** from this package in place of 
 
 ## Local data
 
-**Ctrl Shift P** pauses monitoring. **Ctrl Shift F** freezes the display while collection continues. Close the window to stop. The database at `%LOCALAPPDATA%\Sillage\history.sqlite` contains sensitive metadata. Choose an hour, a day or seven days of retention in Settings. With seven days, a [smaller daily record](../../docs/guide.md#what-the-daily-record-holds) for Changes stays for 90. **Clear history** also pauses sampling.
+**Ctrl Shift P** pauses monitoring. **Ctrl Shift F** freezes the display while collection continues. The first time you close the window, choose whether Sillage keeps recording in the notification area. If it does, right-click its icon and choose **Quit Sillage** to stop. The database at `%LOCALAPPDATA%\Sillage\history.sqlite` contains sensitive metadata. Choose an hour, a day or seven days of retention in Settings. With seven days, a [smaller daily record](../../docs/guide.md#what-the-daily-record-holds) for Changes stays for 90. **Clear history** also pauses sampling.
 
-To uninstall, turn off request sources, remove the extension from each browser and close Sillage. You can then remove the application folder. Removing `%LOCALAPPDATA%\Sillage` deletes the local history and helper files. Display preferences live under `HKEY_CURRENT_USER\Software\Sillage\Workbench`.
+To uninstall, turn off request sources, remove the extension from each browser and quit Sillage. You can then remove the application folder. Removing `%LOCALAPPDATA%\Sillage` deletes the local history and helper files. Display preferences live under `HKEY_CURRENT_USER\Software\Sillage\Workbench`.
 
 ## Packet Lab sources
 
