@@ -13,7 +13,8 @@ Windows can restrict TCP counters and UDP tracing. Check the coverage notices fi
 - A dash means the counter was unavailable. A zero rate means the measured interval was idle. An asterisk marks an app with partial readings.
 - For established TCP connections, the inspector shows smoothed round-trip time and observed retransmitted bytes. A local peer can register 0 ms. Retransmissions already count toward uploads.
 - UDP rows group datagrams by process and endpoint pair. An idle peer can disappear between bursts. A new row need not mean a new handshake.
-- Network totals come from physical adapters. Per-app totals can include loopback, VPN layers and retransmissions. Short transfers, protected processes and activity before the first reading can be missing.
+- Network totals come from physical adapters. Per-app totals can include loopback, VPN layers and retransmissions. Protected processes and activity before the first reading can be missing.
+- With administrator access, a connection that opens and closes between samples appears as **Closed** with its total transfer. Without it, short transfers can be missing. **Settings → Visibility limits** shows which applies.
 
 ## Investigate a spike or alert
 
