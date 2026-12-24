@@ -68,6 +68,7 @@ class LiveSummaryTests(unittest.TestCase):
             for size in sizes:
                 child = subprocess.Popen([sys.executable, "-IBc", _CLIENT, host, str(port), *map(str, size)])
                 self.addCleanup(child.wait)
+                self.addCleanup(child.kill)  # Runs first, so a stuck client cannot hang the test.
                 clients[child.pid] = size
                 time.sleep(0.05)
             totals, covered, names = {pid: [0, 0] for pid in clients}, [], set()
