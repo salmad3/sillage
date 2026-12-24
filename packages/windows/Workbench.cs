@@ -236,7 +236,8 @@ sealed class Workbench : Form
         result = 1;
         if (verify) Console.Error.WriteLine(reason);
         else {
-            if (!Visible) ShowWindow();
+            // Leave the web view alone. Its browser may be what failed.
+            if (!Visible) { Show(); Activate(); }
             MessageBox.Show(this, reason, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         Close();
