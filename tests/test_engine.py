@@ -140,6 +140,33 @@ class EngineTest(unittest.TestCase):
             self.act("clear")
         clear.assert_called()
 
+    def test_the_slowness_check_starts_only_when_asked(self):
+        with self.assertRaisesRegex(ValueError, "Use the internet"):
+            self.act("check", start=True)
+        self.put(0, processes=[process()], flows=[flow()])
+        self.put(3, processes=[process()], flows=[flow(delta=7000)])
+        with patch.object(self.e.check, "start") as start:
+            (company,) = self.act("check", choices=True)["choices"]
+            self.assertEqual((self.act("check")["phase"], self.act("check")["choices"]), ("", None))
+            start.assert_not_called()
+            self.act("check", start=True, company=company["key"])
+            (targets, chosen, best, at), _ = start.call_args
+            self.assertEqual(([end.key for end in targets], chosen, at), ([company["key"]], company["key"], self.t))
+            self.assertEqual(best, dict(down=None, up=None))
+            with self.assertRaisesRegex(ValueError, "No recent traffic"):
+                self.act("check", start=True, company="elsewhere")
+
+    def test_pausing_stops_the_check_and_clearing_forgets_it(self):
+        self.put(0, processes=[process()], flows=[flow()])
+        self.put(3, processes=[process()], flows=[flow(delta=7000)])
+        with patch.object(self.e.check, "cancel") as cancel, patch.object(self.e.check, "clear") as clear:
+            self.act("pause")
+            cancel.assert_called()
+            with self.assertRaisesRegex(ValueError, "Resume monitoring"):
+                self.act("check", start=True)
+            self.act("clear")
+            clear.assert_called()
+
     @patch.object(engine.changes, "FULL", 3)
     def test_changes_are_learned_kept_and_cleared(self):
         day = 86400

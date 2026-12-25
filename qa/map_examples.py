@@ -70,7 +70,7 @@ def reports(now):
 
     with patch.object(companies, "lookup", _lookup), patch.object(pathmap.tracer, "neighbours", tuple), \
          patch.object(pathmap, "classify", lambda a: "Private" if a.startswith("192.168.") else "Internet"):
-        routes = {pathmap._company(address).key: pathmap.Traced(address, Route(tuple(Hop(*hop) for hop in HOME + hops), reached), False, now - 95)
+        routes = {pathmap.company_of(address).key: pathmap.Traced(address, Route(tuple(Hop(*hop) for hop in HOME + hops), reached), False, now - 95)
                   for address, (hops, reached) in PATHS.items()}
         fresh, traced = page(), page(routes)
         links = Counter(link["app"] for link in fresh["links"])
@@ -80,6 +80,6 @@ def reports(now):
             fresh=fresh, traced=traced, chosen=chosen,
             running=page(job=dict(running=True, done=3, total=7)),
             some=page({key: route for key, route in list(routes.items())[:4]}),
-            tunnel=page({pathmap._company(LATTICE).key: pathmap.Traced(LATTICE, tunnel, True, now)}),
+            tunnel=page({pathmap.company_of(LATTICE).key: pathmap.Traced(LATTICE, tunnel, True, now)}),
             silent=page({key: route._replace(route=Route((), False)) for key, route in routes.items()}),
         )

@@ -21,6 +21,7 @@ import transport
 import traffic
 import investigations
 import investigator
+import check
 import pathmap
 import platforms
 import run_compare
@@ -171,6 +172,7 @@ class Engine:
         self.identity_slots = threading.BoundedSemaphore(2)
         self.runs = runs.Store(self.base)
         self.survey = pathmap.Survey(self.host.routes)
+        self.check = check.Check(self.host.routes, self.survey, lambda: self.current)
         self.live = True
         self.active = threading.Event()
         self.done = threading.Event()
@@ -207,6 +209,7 @@ class Engine:
         self.versions = versions.Reader(self.host.app_version)  # Running apps are noted again.
         self.graphs.clear()
         self.investigator.clear()
+        self.check.clear()
         self.survey.clear()  # After sleep the computer can be on another network.
         self.coverage_cache = ()
         self.current = None
@@ -981,6 +984,7 @@ class Engine:
         self.epoch += 1
         self.graphs.clear()
         self.investigator.clear()
+        self.check.cancel()
         self.survey.cancel()
         previous, self.collector = self.collector, None
         self.active.set()
@@ -1057,6 +1061,8 @@ class Engine:
                 return dict(changes.report(self.db, habits.day_of(t), q.get("day")), kept=habits.kept(self.retention))
             if action == "map":
                 return pathmap.report(self, t, q)
+            if action == "check":
+                return check.report(self, t, q)
             if action == "triage":
                 return triage.queue(self, t, q)
             if action == "ackGroup":

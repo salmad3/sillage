@@ -22,17 +22,17 @@ LISTED = 12  # Connections shown for one choice
 UNKNOWN, PRIVATE = "unknown", "private"
 
 
-def _company(address):
+def company_of(address):
     return companies.company(*companies.lookup(address))
 
 
-def _owner(address):
+def owner_of(address):
     """Return the company behind one router, or what kind of unknown it is."""
     if address is None:
         return UNKNOWN
     if classify(address) != "Internet":
         return PRIVATE
-    found = _company(address)
+    found = company_of(address)
     return UNKNOWN if found.key == companies.UNLISTED.key else found
 
 
@@ -67,7 +67,7 @@ def stretches(route, destination, provider, tunnel=False):
     """Describe a route as the few parts that a person can recognize."""
     first, rest = route.hops[:1], route.hops[1:]
     ends = bool(route.reached and rest)
-    owners = [_owner(hop.address) for hop in rest]
+    owners = [owner_of(hop.address) for hop in rest]
     if ends:
         owners[-1] = destination
     pairs = list(zip(_joined(owners), rest))
@@ -83,7 +83,7 @@ def stretches(route, destination, provider, tunnel=False):
 def _entered(item):
     """Return the network that a route enters after the home router, or None if that is unclear."""
     for hop in item.route.hops[1:]:
-        owner = _owner(hop.address)
+        owner = owner_of(hop.address)
         if isinstance(owner, companies.Company):
             return owner
         # A second home router is common. Other private ranges can belong to
@@ -95,7 +95,7 @@ def _entered(item):
 
 def provider(traced):
     """Return the internet provider if most routes agree on it."""
-    routes = [(_entered(item), _company(item.address)) for item in traced if not item.tunnel]
+    routes = [(_entered(item), company_of(item.address)) for item in traced if not item.tunnel]
     entered = [owner for owner, destination in routes if owner is None or owner != destination]
     votes = Counter(filter(None, entered))
     if not votes:
@@ -118,7 +118,7 @@ def traffic(rows, flows):
     def blank(app, found):
         return dict(app=app, company=found.key, rx=0, tx=0, down=0, up=0, open=0, unmeasured=0)
     for row in rows:
-        found = _company(row["remote"])
+        found = company_of(row["remote"])
         names[found.key] = found.name
         key = (row["app"], found.key)
         old = links.get(key) or blank(row["app"], found)
@@ -128,7 +128,7 @@ def traffic(rows, flows):
     for flow in flows:
         if flow["scope"] != "Internet" or not flow.get("peer"):
             continue
-        found = _company(flow["remote"])
+        found = company_of(flow["remote"])
         key = (flow["app"], found.key)
         # Windows can list a connection without giving its byte counts.
         unmeasured = flow.get("measured") is False and not flow.get("closed")
@@ -172,9 +172,11 @@ class Survey:
         with self._lock:
             self._forget()
 
-    def cancel(self):
-        """Stop sending, and keep the routes that are already known."""
+    def cancel(self, turn=None):
+        """Stop sending, and keep the known routes. With a turn, stop only the request that returned it."""
         with self._lock:
+            if turn not in (None, self._turn):
+                return
             self._turn += 1
             self._queue, self._total = (), self._done
 
@@ -190,17 +192,18 @@ class Survey:
             return dict(self._routes)
 
     def start(self, targets, at):
-        """Trace (key, address) pairs. Return at once, and ignore a second request."""
+        """Trace (key, address) pairs and return this turn at once. A second request is ignored."""
         platform = self._platform()
         with self._lock:
             if self._done < self._total or not targets:
-                return
+                return None
             self._from = platform.origin()
             self._queue, self._total = tuple(targets), len(targets)
             self._done = self._failed = 0
-            turn = self._turn
+            turn = self._turn = self._turn + 1
         for _ in range(min(WORKERS, len(targets))):
             threading.Thread(target=self._work, args=(platform, turn, at), daemon=True).start()
+        return turn
 
     def _next(self, turn):
         with self._lock:
@@ -229,7 +232,7 @@ class Survey:
 
 
 def _registered(address):
-    owner = _owner(address)
+    owner = owner_of(address)
     return "Private address" if owner == PRIVATE else owner.name if isinstance(owner, companies.Company) else ""
 
 
@@ -255,16 +258,13 @@ def _connections(engine, t, span, q, near):
            WHERE d.t>=? AND d.t<=? AND c.scope='Internet' AND (?='' OR c.app=?)
            GROUP BY c.app,c.remote,c.rport,c.proto ORDER BY SUM(d.rx)+SUM(d.tx) DESC""",
         (t - span, t, app or "", app or ""))
-    found = [dict(row, company=_company(row["remote"]).name) for row in rows
-             if not tracer.beside(row["remote"], near) and (not company or _company(row["remote"]).key == company)]
+    found = [dict(row, company=company_of(row["remote"]).name) for row in rows
+             if not tracer.beside(row["remote"], near) and (not company or company_of(row["remote"]).key == company)]
     return dict(rows=found[:LISTED], total=len(found))
 
 
-def report(engine, t, q):
-    """Return the map for the last minutes, and trace new routes if asked."""
-    span = int(q.get("span", SPANS[0]))
-    if span not in SPANS:
-        raise ValueError("Unknown time range")
+def recent(engine, t, span):
+    """Return the internet traffic of the last seconds, and the ranges around this computer."""
     rows = engine.rows(
         """SELECT c.app,c.remote,SUM(d.rx) rx,SUM(d.tx) tx FROM socket_delta d
            JOIN connections c ON c.id=d.session
@@ -274,14 +274,22 @@ def report(engine, t, q):
     def away(items):
         return [item for item in items if not tracer.beside(item["remote"], near)]
     live = engine.live and engine.current and t - engine.current["ts"] <= 12
-    found = traffic(away(rows), away(engine.current["flows"]) if live else ())
+    return dict(traffic(away(rows), away(engine.current["flows"]) if live else ()), live=bool(live)), near
+
+
+def report(engine, t, q):
+    """Return the map for the last minutes, and trace new routes if asked."""
+    span = int(q.get("span", SPANS[0]))
+    if span not in SPANS:
+        raise ValueError("Unknown time range")
+    found, near = recent(engine, t, span)
     if q.get("trace"):
         known = {} if q["trace"] == "again" else engine.survey.routes()
         engine.survey.start(waiting(found["companies"], known), t)
     routes = engine.survey.routes()
     isp = provider(routes.values())
     return dict(
-        found, connections=_connections(engine, t, span, q, near), span=span, now=t, live=bool(live), job=engine.survey.job(),
+        found, connections=_connections(engine, t, span, q, near), span=span, now=t, job=engine.survey.job(),
         provider=isp._asdict() if isp else None,
         waiting=len(waiting(found["companies"], routes)),
         companies=[dict(row, route=_drawn(routes[row["key"]], row, isp) if row["key"] in routes else None)
