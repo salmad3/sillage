@@ -75,6 +75,18 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   await page.locator('.rnTable').waitFor();
   assert.equal(await page.locator('#pages [aria-current="page"]').innerText(), 'Runs');
   assert.equal(await page.locator('.rnItem').count(), 5);
+  // Only a run that went wrong carries a label.
+  assert.deepEqual(await page.locator('.rnItem .rnState').allInnerTexts(), ['EXIT 22']);
+  assert.equal(await page.locator('#rnDetail .rnState').count(), 0);
+  // Any part of a row opens it, and the keyboard keeps its place.
+  const lane = page.locator('.rnTable tbody tr:not(.rnMore)').nth(1);
+  const opened = await lane.locator('button').getAttribute('aria-expanded');
+  await lane.locator('.rnLane').click();
+  assert.notEqual(await lane.locator('button').getAttribute('aria-expanded'), opened);
+  await lane.locator('button').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await lane.locator('button').getAttribute('aria-expanded'), opened);
+  assert.equal(await lane.locator('button:focus').count(), 1);
   assert.equal(await page.locator('.rnItem.chosen strong').innerText(), 'npm');
   assert.equal(await page.locator('.rnVerdict h2').innerText(), '2 new destinations');
   assert.deepEqual(await names.allInnerTexts(), ['Pages Edge', 'Parcel Cloud', 'Lattice CDN', 'Forge Hosting']);

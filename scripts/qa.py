@@ -16,7 +16,7 @@ TESTS = ROOT / "tests"
 # platform libraries at module scope, before unittest could skip a test.
 PORTABLE = (
     "test_browserlink.EnvelopeTests", "test_bundles", "test_capture_summary", "test_casefile", "test_changes", "test_check", "test_closures", "test_companies",
-    "test_deep_captures", "test_documentation",
+    "test_deep_captures", "test_documentation", "test_interface",
     "test_engine.EngineTest", "test_engine_closures", "test_evidence", "test_insights", "test_platforms",
     "test_pathmap", "test_popup_site", "test_provider", "test_precision", "test_route_packets", "test_routing", "test_run_access", "test_run_batch",
     "test_runner", "test_runs", "test_sign_macos", "test_sign_windows",

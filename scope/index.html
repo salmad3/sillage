@@ -2006,11 +2006,9 @@ input[type='checkbox'] {
   font-size: 11px;
 }
 .mapcol.app button {
-  border-right: 4px solid var(--node);
   border-radius: 8px 3px 3px 8px;
 }
 .mapcol.remote button {
-  border-left: 4px solid var(--node);
   border-radius: 3px 8px 8px 3px;
 }
 .bands {
@@ -3801,9 +3799,6 @@ aside nav {
 .bench #content tr.chosen td {
   background: var(--ae);
 }
-.bench #content tr.chosen td:first-child {
-  box-shadow: inset 2px 0 var(--accent);
-}
 .bench #content .spark {
   height: 21px;
 }
@@ -4791,10 +4786,6 @@ nav sup {
 #rvDetail h2 {
   font-size: 18px;
 }
-#rvDetail .rvCheck {
-  border-left: 2px solid var(--stroke);
-  padding-left: 11px;
-}
 #rvDetail .rvCheck strong {
   color: var(--fg);
 }
@@ -5199,6 +5190,13 @@ button.rvFlag.rvFull {
 }
 .rvLevels button:hover,
 .rvUtils button:hover,
+button.rvFold {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.rvFold > svg.i {
+  order: 1;
+}
 .rvFold:hover {
   background: var(--chrome);
   color: var(--fg);
@@ -5257,10 +5255,10 @@ button.rvFlag.rvFull {
   width: 100%;
   border-radius: 0;
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   text-align: left;
-  padding: 15px 18px 14px 14px;
+  padding: 15px 18px 14px;
   border: 0;
   border-bottom: 1px solid var(--line);
   white-space: normal;
@@ -5270,14 +5268,6 @@ button.rvFlag.rvFull {
 }
 .rvItem:hover {
   background: var(--chrome);
-}
-.rvItem.rvLong {
-  grid-template-columns: 40px minmax(0, 1fr);
-}
-.rvItem .rvSerial {
-  grid-row: 1/4;
-  color: var(--dim);
-  font: 11px/15px var(--mono);
 }
 .rvItem .rvRank,
 .rvTitle .rvRank {
@@ -5315,10 +5305,6 @@ button.rvFlag.rvFull {
 }
 .rvItem.chosen {
   background: var(--selection);
-  box-shadow: inset 3px 0 var(--hot);
-}
-.rvItem.chosen .rvSerial {
-  color: var(--accent);
 }
 .rvFold {
   align-items: center;
@@ -5395,8 +5381,6 @@ button.rvFlag.rvFull {
 }
 #rvDetail .rvCheck {
   margin-top: 12px;
-  border-left: 2px solid var(--stroke);
-  padding-left: 12px;
 }
 .rvCheck strong {
   margin-right: 9px;
@@ -5556,7 +5540,6 @@ button.rvFlag.rvFull {
   .rvItem,
   .rvFold {
     padding: 11px;
-    grid-template-columns: 25px minmax(0, 1fr);
   }
   .rvItem strong {
     font-size: 16px;
@@ -5891,7 +5874,6 @@ button.rvFlag.rvFull {
   font-size: clamp(20px, 3.25cqw, 30px);
   letter-spacing: -0.04em;
   line-height: 1;
-  box-shadow: inset 3px 0 var(--hot);
   padding-block: 11px;
 }
 .cfMatrix .cfSelected > span:first-child {
@@ -5995,9 +5977,6 @@ button.cfNet:hover,
 button.cfNet[aria-expanded='true'] {
   background: var(--chrome);
 }
-button.cfNet[aria-expanded='true'] {
-  box-shadow: inset 3px 0 var(--hot);
-}
 button.cfNet > span:first-child {
   display: flex;
   align-items: center;
@@ -6023,13 +6002,20 @@ button.cfNet > span:first-child small {
   padding: 9px 0;
   border-top: 1px solid var(--line);
   font-size: 13.5px;
+  cursor: pointer;
+}
+.cfPeer:hover {
+  background: var(--bg);
 }
 .cfPeer > small,
 .cfPeer > div:last-child {
   grid-column: 1/-1;
 }
-.cfPeer > div > small {
-  margin-left: 5px;
+.cfPeer > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
 }
 .cfPeer div:first-child button.caseAction,
 .cfOrigin button.caseAction {
@@ -6538,7 +6524,6 @@ button.trColumns {
 }
 #transportDialog :is(button.trColumns, button.stRow)[aria-pressed='true'] {
   background: var(--selection);
-  box-shadow: inset 3px 0 var(--tr-marker);
 }
 #transportDialog :is(button.trColumns, button.stRow)[aria-pressed='true'] > :first-child {
   color: var(--fg);
@@ -6617,8 +6602,6 @@ button.trColumns {
 }
 #trInspector .trStep {
   margin-top: 14px;
-  padding-left: 11px;
-  border-left: 2px solid var(--tr-marker);
   color: var(--fg);
 }
 #trInspector dl {
@@ -8547,9 +8530,6 @@ button.msTab[aria-pressed='true'] {
 .bench #content thead th .i {
   margin-top: -2px;
 }
-.bench #content tr.chosen td:first-child {
-  box-shadow: inset 3px 0 var(--hot);
-}
 .bench #content tr.chosen td:first-child .awho {
   font-weight: 535;
 }
@@ -8614,9 +8594,6 @@ button.msTab[aria-pressed='true'] {
 .analysisGrid .comparison strong {
   font-weight: 535;
 }
-.analysisGrid .comparison b.blue {
-  color: var(--accent);
-}
 
 /* Keep the selected finding and its source in view at the same time. */
 .ivTitle {
@@ -8679,6 +8656,17 @@ button.msTab[aria-pressed='true'] {
   grid-template-columns: minmax(0, 1fr);
   height: min(670px, 88dvh);
 }
+/* The panel that opened this one waits behind it, unseen. */
+:root:has(#ivDialog[open]) :is(#transportDialog, #caseDialog) {
+  visibility: hidden;
+}
+.ivStatus {
+  box-sizing: border-box;
+  height: min(670px, 88dvh);
+}
+#ivDialog .ivStatus {
+  align-items: flex-start;
+}
 .ivStatus,
 .ivHead {
   display: flex;
@@ -8690,12 +8678,6 @@ button.msTab[aria-pressed='true'] {
 .ivHead > div {
   min-width: 0;
   flex: 1;
-}
-.ivKicker {
-  font: 11px/1.4 var(--mono);
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.055em;
 }
 #ivHeading {
   font-size: 25px;
@@ -8711,6 +8693,9 @@ button.msTab[aria-pressed='true'] {
 }
 .ivHead p {
   color: var(--dim);
+}
+.ivHead > button:first-child {
+  margin-left: -10px;
 }
 #ivClose svg.i {
   width: 18px;
@@ -8786,7 +8771,6 @@ button.msTab[aria-pressed='true'] {
 }
 #ivFindings button[aria-pressed='true'] {
   background: var(--selection);
-  box-shadow: inset 3px 0 var(--accent);
   color: var(--ink2);
 }
 #ivFindings button[aria-pressed='true'] svg {
@@ -9240,6 +9224,9 @@ button.msTab[aria-pressed='true'] {
 }
 .rnTable tbody tr:not(.rnMore) > * {
   border-top: 1px solid var(--cal);
+}
+.rnTable tbody tr:not(.rnMore) {
+  cursor: pointer;
 }
 .rnTable tbody tr:not(.rnMore):is(:hover, .open) {
   background: #2a302d;
@@ -12243,6 +12230,8 @@ async function dispatch(b) {
 }
 document.addEventListener('click', (e) => {
   let b = e.target.closest('[data-act],[data-sort]');
+  // Letting go of selected text inside a row is not a click on the row.
+  if (b && !b.matches('button') && !getSelection().isCollapsed) return;
   if (b && !b.disabled) dispatch(b).catch((e) => toast(e.message));
 });
 el('shade').onclick = () => {
@@ -13134,7 +13123,7 @@ function compareBox(r) {
       const diff = old ? Math.round((100 * (val - old)) / old) : 0;
       const change = !ok ? '—' : !old && val ? 'New' : (diff > 0 ? '+' : '') + N(diff) + '%';
       const show = (period, n) => (period[field] > 0 || k === 'alerts' ? fmt(k, n) : '—');
-      return `<div class="comparison"><span class="${k === 'rx' ? 'down' : k === 'tx' ? 'up' : ''}">${label}</span><strong>${show(r, val)}</strong><span>${p.available ? show(p, old) : '—'}</span><b class="${ok && val !== old ? 'blue' : ''}" title="${a}% selected · ${b}% previous${ok ? '' : ' · Change needs 90% coverage in both windows'}">${change}</b></div>`;
+      return `<div class="comparison"><span class="${k === 'rx' ? 'down' : k === 'tx' ? 'up' : ''}">${label}</span><strong>${show(r, val)}</strong><span>${p.available ? show(p, old) : '—'}</span><b title="${a}% selected · ${b}% previous${ok ? '' : ' · Change needs 90% coverage in both windows'}">${change}</b></div>`;
     })
     .join('');
   const status = partial ? 'Change needs 90% coverage' : 'Coverage';
@@ -15073,11 +15062,10 @@ function explanation(g) {
     'Read the event details and compare the timing with what you were doing.',
   ];
 }
-function rvRow(g, compact = false, index = 0) {
+function rvRow(g, compact = false) {
   const picked = !compact && reviewKey === g.key;
-  return `<button class="rvItem ${index >= 1000 ? 'rvLong ' : ''}${picked ? 'chosen' : ''}" data-act="${compact ? 'reviewGroup' : 'reviewSelect'}" data-val="${encode(g.key)}" ${compact ? '' : `aria-pressed="${picked}"`}>
- ${compact ? '' : `<span aria-hidden="true" class="rvSerial">${String(index).padStart(2, '0')}</span>`}
- <span class="rvTop">${attention(g.level)}<time>${ts(g.last, true, false)}</time></span>
+  return `<button class="rvItem ${picked ? 'chosen' : ''}" data-act="${compact ? 'reviewGroup' : 'reviewSelect'}" data-val="${encode(g.key)}" ${compact ? '' : `aria-pressed="${picked}"`}>
+ <span class="rvTop">${g.level === 'info' ? '' : attention(g.level)}<time>${ts(g.last, true, false)}</time></span>
  <strong class="clip" title="${esc(g.app)}">${esc(g.app)}</strong><span class="rvTopic">${esc(explanation(g)[0])}</span></button>`;
 }
 function compactReview() {
@@ -15157,9 +15145,7 @@ function firstOnly(g) {
   return g.kinds.length === 1 && g.kinds[0] === 'first';
 }
 function reviewList(groups) {
-  // Number rows in the displayed order, including folded entries.
-  let position = reviewData.offset || 0;
-  const rows = (entries) => entries.map((g) => rvRow(g, false, ++position)).join('');
+  const rows = (entries) => entries.map((g) => rvRow(g)).join('');
   const firsts = groups.filter(firstOnly);
   if (firsts.length < 3 || reviewLevel !== 'all' || q || filterApp) return rows(groups);
   const others = groups.filter((g) => !firstOnly(g));
@@ -16145,7 +16131,7 @@ function caseNetworks(c) {
             p.new ? 'New' : '',
             !p.rx && !p.tx ? 'No bytes' : '',
           ].filter(Boolean);
-          return `<div class="cfPeer"><div>${caseButton('caseTimeline', p.remote, p.remote, 'Open this IP in the timeline')} <small>${flags.join(' · ')}</small></div>
+          return `<div class="cfPeer" data-act="caseTimeline" data-val="${encode(p.remote)}"><div>${caseButton('caseTimeline', p.remote, p.remote, 'Open this IP in the timeline')} <small>${flags.join(' · ')}</small></div>
            <span>${byte(p.rx)} in · ${byte(p.tx)} out</span>
            <small>${p.ports.length ? 'Port ' + p.ports.join(', ') : 'No port'} · ${p.firstByte ? 'Data ' + ts(p.firstByte) + (p.lastByte !== p.firstByte ? ' – ' + ts(p.lastByte) : '') : 'Seen ' + ts(p.first)}${p.followLast ? ' · Later data ' + ts(p.followLast) : ''}</small>
            ${contexts.length ? `<div>${contexts.map((m) => caseButton('caseTab', (m.source || 'Unknown') + ' → ' + m.host, 'origins')).join(' ')}</div>` : ''}</div>`;
@@ -18475,8 +18461,10 @@ function ivTrace(s, p, now) {
   }
   return sgDrawing(graph) + '<b style="left:' + 100 * graph.at(p) + '%"></b>';
 }
+const ivReturn = `<button id="ivClose">${icon('arrow-left')}Back</button>`;
 function ivOpen(button, transport, oldest) {
   const s = (ivSession = {
+    nested: !!button.closest('dialog'),
     button,
     transport,
     oldest,
@@ -18808,12 +18796,11 @@ function ivShow(s, d, initial, scroll = 0) {
     .join('');
   ivDialog.innerHTML = `<section class="ivShell">
     <div class="ivHead">
-      ${s.history.length ? '<button id="ivBack">' + icon('arrow-left') + 'Back</button>' : ''}
-      <div><div class="ivKicker">${site ? 'Site investigation' : 'Alert investigation'}</div>
-        <h1 id="ivHeading" title="${esc(label)}">${esc(label)}</h1><p>${esc(title)}</p>
+      ${s.history.length ? '<button id="ivBack">' + icon('arrow-left') + 'Back</button>' : s.nested ? ivReturn : ''}
+      <div><h1 id="ivHeading" title="${esc(label)}">${esc(label)}</h1><p>${esc(title)}</p>
       </div>
       ${site ? '' : aiHeader()}
-      <button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>
+      ${s.nested && !s.history.length ? '' : `<button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>`}
     </div>
     <div class="ivStrip${site ? ' withTrace' : ''}">
       <div>${esc(context)}<br>${esc(when)}</div>${trace}${strip}
@@ -19495,7 +19482,7 @@ function runLength(seconds) {
 function runState(run) {
   if (run.status === 'running') return `<span class="rnState live">Running</span>`;
   if (run.status === 'interrupted') return `<span class="rnState warn">Interrupted</span>`;
-  return `<span class="rnState ${run.exit ? 'warn' : ''}">Exit ${esc(run.exit)}</span>`;
+  return run.exit ? `<span class="rnState warn">Exit ${esc(run.exit)}</span>` : '';
 }
 
 async function fetchRuns(force = false) {
@@ -19533,13 +19520,13 @@ async function fetchRuns(force = false) {
 // Replace the page without losing the reader's place.
 function drawRuns() {
   if (view !== 'runs') return;
-  const focus = document.activeElement?.closest?.('.rn [data-act], .rn select');
+  const focus = document.activeElement?.closest?.('.rn button, .rn select');
   const key = focus && [focus.dataset.act, focus.dataset.val, focus.id];
   const places = ['rnItems', 'rnDetail'].map((id) => [id, el(id)?.scrollTop || 0]);
   el('content').innerHTML = runsPage();
   for (const [id, top] of places) if (el(id)) el(id).scrollTop = top;
   if (key)
-    Array.from(document.querySelectorAll('.rn [data-act], .rn select'))
+    Array.from(document.querySelectorAll('.rn button, .rn select'))
       .find((n) => [n.dataset.act, n.dataset.val, n.id].every((v, i) => v === key[i]))
       ?.focus({ preventScroll: true });
 }
@@ -19668,7 +19655,7 @@ function runTable(list, d, length) {
     const open = runOpen.has(key);
     const counted = row.unmeasured < row.connections;
     const program = row.programs.length > 2 ? plural(row.programs.length, 'program') : row.programs.join(', ');
-    return `<tr class="${open ? 'open' : ''}"><th scope="row"><button data-act="runRow" data-val="${encode(key)}" aria-expanded="${open}" aria-controls="rnMore${i}">
+    return `<tr class="${open ? 'open' : ''}" data-act="runRow" data-val="${encode(key)}"><th scope="row"><button data-act="runRow" data-val="${encode(key)}" aria-expanded="${open}" aria-controls="rnMore${i}">
         ${icon('chevron-right')}<span><span class="rnName">${esc(row.name)}</span><small>${esc(program)}<span class="rnPort"> · ${runPort(row)}</span></small></span></button></th>
       <td class="mono">${runPort(row)}</td><td class="rnLane">${runLane(row, length)}</td>
       <td class="rnDown">${counted ? byte(row.rx, false, true) : '—'}</td><td class="rnUp">${counted ? byte(row.tx, false, true) : '—'}</td>

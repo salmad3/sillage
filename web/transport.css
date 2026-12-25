@@ -309,7 +309,6 @@ button.trColumns {
 }
 #transportDialog :is(button.trColumns, button.stRow)[aria-pressed='true'] {
   background: var(--selection);
-  box-shadow: inset 3px 0 var(--tr-marker);
 }
 #transportDialog :is(button.trColumns, button.stRow)[aria-pressed='true'] > :first-child {
   color: var(--fg);
@@ -388,8 +387,6 @@ button.trColumns {
 }
 #trInspector .trStep {
   margin-top: 14px;
-  padding-left: 11px;
-  border-left: 2px solid var(--tr-marker);
   color: var(--fg);
 }
 #trInspector dl {

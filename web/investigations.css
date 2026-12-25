@@ -59,6 +59,17 @@
   grid-template-columns: minmax(0, 1fr);
   height: min(670px, 88dvh);
 }
+/* The panel that opened this one waits behind it, unseen. */
+:root:has(#ivDialog[open]) :is(#transportDialog, #caseDialog) {
+  visibility: hidden;
+}
+.ivStatus {
+  box-sizing: border-box;
+  height: min(670px, 88dvh);
+}
+#ivDialog .ivStatus {
+  align-items: flex-start;
+}
 .ivStatus,
 .ivHead {
   display: flex;
@@ -70,12 +81,6 @@
 .ivHead > div {
   min-width: 0;
   flex: 1;
-}
-.ivKicker {
-  font: 11px/1.4 var(--mono);
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.055em;
 }
 #ivHeading {
   font-size: 25px;
@@ -91,6 +96,9 @@
 }
 .ivHead p {
   color: var(--dim);
+}
+.ivHead > button:first-child {
+  margin-left: -10px;
 }
 #ivClose svg.i {
   width: 18px;
@@ -166,7 +174,6 @@
 }
 #ivFindings button[aria-pressed='true'] {
   background: var(--selection);
-  box-shadow: inset 3px 0 var(--accent);
   color: var(--ink2);
 }
 #ivFindings button[aria-pressed='true'] svg {

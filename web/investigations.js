@@ -49,8 +49,10 @@ function ivTrace(s, p, now) {
   }
   return sgDrawing(graph) + '<b style="left:' + 100 * graph.at(p) + '%"></b>';
 }
+const ivReturn = `<button id="ivClose">${icon('arrow-left')}Back</button>`;
 function ivOpen(button, transport, oldest) {
   const s = (ivSession = {
+    nested: !!button.closest('dialog'),
     button,
     transport,
     oldest,
@@ -382,12 +384,11 @@ function ivShow(s, d, initial, scroll = 0) {
     .join('');
   ivDialog.innerHTML = `<section class="ivShell">
     <div class="ivHead">
-      ${s.history.length ? '<button id="ivBack">' + icon('arrow-left') + 'Back</button>' : ''}
-      <div><div class="ivKicker">${site ? 'Site investigation' : 'Alert investigation'}</div>
-        <h1 id="ivHeading" title="${esc(label)}">${esc(label)}</h1><p>${esc(title)}</p>
+      ${s.history.length ? '<button id="ivBack">' + icon('arrow-left') + 'Back</button>' : s.nested ? ivReturn : ''}
+      <div><h1 id="ivHeading" title="${esc(label)}">${esc(label)}</h1><p>${esc(title)}</p>
       </div>
       ${site ? '' : aiHeader()}
-      <button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>
+      ${s.nested && !s.history.length ? '' : `<button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>`}
     </div>
     <div class="ivStrip${site ? ' withTrace' : ''}">
       <div>${esc(context)}<br>${esc(when)}</div>${trace}${strip}

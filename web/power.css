@@ -970,11 +970,9 @@ input[type='checkbox'] {
   font-size: 11px;
 }
 .mapcol.app button {
-  border-right: 4px solid var(--node);
   border-radius: 8px 3px 3px 8px;
 }
 .mapcol.remote button {
-  border-left: 4px solid var(--node);
   border-radius: 3px 8px 8px 3px;
 }
 .bands {

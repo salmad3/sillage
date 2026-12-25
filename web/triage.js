@@ -160,11 +160,10 @@ function explanation(g) {
     'Read the event details and compare the timing with what you were doing.',
   ];
 }
-function rvRow(g, compact = false, index = 0) {
+function rvRow(g, compact = false) {
   const picked = !compact && reviewKey === g.key;
-  return `<button class="rvItem ${index >= 1000 ? 'rvLong ' : ''}${picked ? 'chosen' : ''}" data-act="${compact ? 'reviewGroup' : 'reviewSelect'}" data-val="${encode(g.key)}" ${compact ? '' : `aria-pressed="${picked}"`}>
- ${compact ? '' : `<span aria-hidden="true" class="rvSerial">${String(index).padStart(2, '0')}</span>`}
- <span class="rvTop">${attention(g.level)}<time>${ts(g.last, true, false)}</time></span>
+  return `<button class="rvItem ${picked ? 'chosen' : ''}" data-act="${compact ? 'reviewGroup' : 'reviewSelect'}" data-val="${encode(g.key)}" ${compact ? '' : `aria-pressed="${picked}"`}>
+ <span class="rvTop">${g.level === 'info' ? '' : attention(g.level)}<time>${ts(g.last, true, false)}</time></span>
  <strong class="clip" title="${esc(g.app)}">${esc(g.app)}</strong><span class="rvTopic">${esc(explanation(g)[0])}</span></button>`;
 }
 function compactReview() {
@@ -244,9 +243,7 @@ function firstOnly(g) {
   return g.kinds.length === 1 && g.kinds[0] === 'first';
 }
 function reviewList(groups) {
-  // Number rows in the displayed order, including folded entries.
-  let position = reviewData.offset || 0;
-  const rows = (entries) => entries.map((g) => rvRow(g, false, ++position)).join('');
+  const rows = (entries) => entries.map((g) => rvRow(g)).join('');
   const firsts = groups.filter(firstOnly);
   if (firsts.length < 3 || reviewLevel !== 'all' || q || filterApp) return rows(groups);
   const others = groups.filter((g) => !firstOnly(g));

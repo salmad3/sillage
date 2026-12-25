@@ -284,7 +284,6 @@
   font-size: clamp(20px, 3.25cqw, 30px);
   letter-spacing: -0.04em;
   line-height: 1;
-  box-shadow: inset 3px 0 var(--hot);
   padding-block: 11px;
 }
 .cfMatrix .cfSelected > span:first-child {
@@ -388,9 +387,6 @@ button.cfNet:hover,
 button.cfNet[aria-expanded='true'] {
   background: var(--chrome);
 }
-button.cfNet[aria-expanded='true'] {
-  box-shadow: inset 3px 0 var(--hot);
-}
 button.cfNet > span:first-child {
   display: flex;
   align-items: center;
@@ -416,13 +412,20 @@ button.cfNet > span:first-child small {
   padding: 9px 0;
   border-top: 1px solid var(--line);
   font-size: 13.5px;
+  cursor: pointer;
+}
+.cfPeer:hover {
+  background: var(--bg);
 }
 .cfPeer > small,
 .cfPeer > div:last-child {
   grid-column: 1/-1;
 }
-.cfPeer > div > small {
-  margin-left: 5px;
+.cfPeer > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
 }
 .cfPeer div:first-child button.caseAction,
 .cfOrigin button.caseAction {

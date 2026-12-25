@@ -1424,6 +1424,8 @@ async function dispatch(b) {
 }
 document.addEventListener('click', (e) => {
   let b = e.target.closest('[data-act],[data-sort]');
+  // Letting go of selected text inside a row is not a click on the row.
+  if (b && !b.matches('button') && !getSelection().isCollapsed) return;
   if (b && !b.disabled) dispatch(b).catch((e) => toast(e.message));
 });
 el('shade').onclick = () => {

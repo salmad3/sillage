@@ -262,9 +262,6 @@
 .bench #content thead th .i {
   margin-top: -2px;
 }
-.bench #content tr.chosen td:first-child {
-  box-shadow: inset 3px 0 var(--hot);
-}
 .bench #content tr.chosen td:first-child .awho {
   font-weight: 535;
 }
@@ -328,7 +325,4 @@
 }
 .analysisGrid .comparison strong {
   font-weight: 535;
-}
-.analysisGrid .comparison b.blue {
-  color: var(--accent);
 }

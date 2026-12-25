@@ -645,10 +645,6 @@ nav sup {
 #rvDetail h2 {
   font-size: 18px;
 }
-#rvDetail .rvCheck {
-  border-left: 2px solid var(--stroke);
-  padding-left: 11px;
-}
 #rvDetail .rvCheck strong {
   color: var(--fg);
 }

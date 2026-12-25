@@ -312,7 +312,7 @@ function caseNetworks(c) {
             p.new ? 'New' : '',
             !p.rx && !p.tx ? 'No bytes' : '',
           ].filter(Boolean);
-          return `<div class="cfPeer"><div>${caseButton('caseTimeline', p.remote, p.remote, 'Open this IP in the timeline')} <small>${flags.join(' · ')}</small></div>
+          return `<div class="cfPeer" data-act="caseTimeline" data-val="${encode(p.remote)}"><div>${caseButton('caseTimeline', p.remote, p.remote, 'Open this IP in the timeline')} <small>${flags.join(' · ')}</small></div>
            <span>${byte(p.rx)} in · ${byte(p.tx)} out</span>
            <small>${p.ports.length ? 'Port ' + p.ports.join(', ') : 'No port'} · ${p.firstByte ? 'Data ' + ts(p.firstByte) + (p.lastByte !== p.firstByte ? ' – ' + ts(p.lastByte) : '') : 'Seen ' + ts(p.first)}${p.followLast ? ' · Later data ' + ts(p.followLast) : ''}</small>
            ${contexts.length ? `<div>${contexts.map((m) => caseButton('caseTab', (m.source || 'Unknown') + ' → ' + m.host, 'origins')).join(' ')}</div>` : ''}</div>`;

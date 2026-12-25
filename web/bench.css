@@ -371,9 +371,6 @@ aside nav {
 .bench #content tr.chosen td {
   background: var(--ae);
 }
-.bench #content tr.chosen td:first-child {
-  box-shadow: inset 2px 0 var(--accent);
-}
 .bench #content .spark {
   height: 21px;
 }

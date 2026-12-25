@@ -138,6 +138,13 @@ button.rvFlag.rvFull {
 }
 .rvLevels button:hover,
 .rvUtils button:hover,
+button.rvFold {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.rvFold > svg.i {
+  order: 1;
+}
 .rvFold:hover {
   background: var(--chrome);
   color: var(--fg);
@@ -196,10 +203,10 @@ button.rvFlag.rvFull {
   width: 100%;
   border-radius: 0;
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   text-align: left;
-  padding: 15px 18px 14px 14px;
+  padding: 15px 18px 14px;
   border: 0;
   border-bottom: 1px solid var(--line);
   white-space: normal;
@@ -209,14 +216,6 @@ button.rvFlag.rvFull {
 }
 .rvItem:hover {
   background: var(--chrome);
-}
-.rvItem.rvLong {
-  grid-template-columns: 40px minmax(0, 1fr);
-}
-.rvItem .rvSerial {
-  grid-row: 1/4;
-  color: var(--dim);
-  font: 11px/15px var(--mono);
 }
 .rvItem .rvRank,
 .rvTitle .rvRank {
@@ -254,10 +253,6 @@ button.rvFlag.rvFull {
 }
 .rvItem.chosen {
   background: var(--selection);
-  box-shadow: inset 3px 0 var(--hot);
-}
-.rvItem.chosen .rvSerial {
-  color: var(--accent);
 }
 .rvFold {
   align-items: center;
@@ -334,8 +329,6 @@ button.rvFlag.rvFull {
 }
 #rvDetail .rvCheck {
   margin-top: 12px;
-  border-left: 2px solid var(--stroke);
-  padding-left: 12px;
 }
 .rvCheck strong {
   margin-right: 9px;
@@ -495,7 +488,6 @@ button.rvFlag.rvFull {
   .rvItem,
   .rvFold {
     padding: 11px;
-    grid-template-columns: 25px minmax(0, 1fr);
   }
   .rvItem strong {
     font-size: 16px;

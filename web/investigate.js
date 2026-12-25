@@ -138,7 +138,7 @@ function compareBox(r) {
       const diff = old ? Math.round((100 * (val - old)) / old) : 0;
       const change = !ok ? '—' : !old && val ? 'New' : (diff > 0 ? '+' : '') + N(diff) + '%';
       const show = (period, n) => (period[field] > 0 || k === 'alerts' ? fmt(k, n) : '—');
-      return `<div class="comparison"><span class="${k === 'rx' ? 'down' : k === 'tx' ? 'up' : ''}">${label}</span><strong>${show(r, val)}</strong><span>${p.available ? show(p, old) : '—'}</span><b class="${ok && val !== old ? 'blue' : ''}" title="${a}% selected · ${b}% previous${ok ? '' : ' · Change needs 90% coverage in both windows'}">${change}</b></div>`;
+      return `<div class="comparison"><span class="${k === 'rx' ? 'down' : k === 'tx' ? 'up' : ''}">${label}</span><strong>${show(r, val)}</strong><span>${p.available ? show(p, old) : '—'}</span><b title="${a}% selected · ${b}% previous${ok ? '' : ' · Change needs 90% coverage in both windows'}">${change}</b></div>`;
     })
     .join('');
   const status = partial ? 'Change needs 90% coverage' : 'Coverage';

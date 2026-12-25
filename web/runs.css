@@ -116,6 +116,9 @@
 .rnTable tbody tr:not(.rnMore) > * {
   border-top: 1px solid var(--cal);
 }
+.rnTable tbody tr:not(.rnMore) {
+  cursor: pointer;
+}
 .rnTable tbody tr:not(.rnMore):is(:hover, .open) {
   background: #2a302d;
 }

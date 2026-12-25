@@ -139,6 +139,11 @@ async function exercise(browser, f, windows) {
   assert.equal(peak.comparison.peaks.length, 9);
   await click('#sgInvestigate');
   await proof.waitFor();
+  // One panel at a time. This one takes the place of the panel that opened it and leads back.
+  assert.equal(await page.locator('#transportDialog').isVisible(), false);
+  assert.match(await page.locator('#ivClose').innerText(), /Back/);
+  const frame = await dialog.boundingBox();
+  assert.equal(await dialog.locator('button').first().getAttribute('id'), 'ivClose');
   const tick = await page.evaluate(() => window.test.tick);
   assert.ok(tick);
   await page.evaluate((ticket) => window.__siteTrafficTick(ticket), tick);
@@ -189,6 +194,7 @@ async function exercise(browser, f, windows) {
   assert.notEqual(await page.evaluate(() => window.test.tick), tick, 'live updates must resume');
   assert.equal(await graph.getAttribute('data-time'), t);
   assert.equal(await graph.getAttribute('data-pinned'), 'true');
+  assert.equal(await page.locator('#transportDialog').isVisible(), true);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'sgInvestigate');
 
   // The timestamp still matches, but the report belongs to another graph.
@@ -196,6 +202,7 @@ async function exercise(browser, f, windows) {
   await click('#sgInvestigate');
   await dialog.getByRole('alert').waitFor();
   assert.equal(await proof.count(), 0);
+  assert.equal((await dialog.boundingBox()).height, frame.height, 'the panel keeps its size');
   await click('#ivClose');
 
   // With no pin, freeze the latest poll. Deliver that reply late after the

@@ -21,7 +21,7 @@ function runLength(seconds) {
 function runState(run) {
   if (run.status === 'running') return `<span class="rnState live">Running</span>`;
   if (run.status === 'interrupted') return `<span class="rnState warn">Interrupted</span>`;
-  return `<span class="rnState ${run.exit ? 'warn' : ''}">Exit ${esc(run.exit)}</span>`;
+  return run.exit ? `<span class="rnState warn">Exit ${esc(run.exit)}</span>` : '';
 }
 
 async function fetchRuns(force = false) {
@@ -59,13 +59,13 @@ async function fetchRuns(force = false) {
 // Replace the page without losing the reader's place.
 function drawRuns() {
   if (view !== 'runs') return;
-  const focus = document.activeElement?.closest?.('.rn [data-act], .rn select');
+  const focus = document.activeElement?.closest?.('.rn button, .rn select');
   const key = focus && [focus.dataset.act, focus.dataset.val, focus.id];
   const places = ['rnItems', 'rnDetail'].map((id) => [id, el(id)?.scrollTop || 0]);
   el('content').innerHTML = runsPage();
   for (const [id, top] of places) if (el(id)) el(id).scrollTop = top;
   if (key)
-    Array.from(document.querySelectorAll('.rn [data-act], .rn select'))
+    Array.from(document.querySelectorAll('.rn button, .rn select'))
       .find((n) => [n.dataset.act, n.dataset.val, n.id].every((v, i) => v === key[i]))
       ?.focus({ preventScroll: true });
 }
@@ -194,7 +194,7 @@ function runTable(list, d, length) {
     const open = runOpen.has(key);
     const counted = row.unmeasured < row.connections;
     const program = row.programs.length > 2 ? plural(row.programs.length, 'program') : row.programs.join(', ');
-    return `<tr class="${open ? 'open' : ''}"><th scope="row"><button data-act="runRow" data-val="${encode(key)}" aria-expanded="${open}" aria-controls="rnMore${i}">
+    return `<tr class="${open ? 'open' : ''}" data-act="runRow" data-val="${encode(key)}"><th scope="row"><button data-act="runRow" data-val="${encode(key)}" aria-expanded="${open}" aria-controls="rnMore${i}">
         ${icon('chevron-right')}<span><span class="rnName">${esc(row.name)}</span><small>${esc(program)}<span class="rnPort"> · ${runPort(row)}</span></small></span></button></th>
       <td class="mono">${runPort(row)}</td><td class="rnLane">${runLane(row, length)}</td>
       <td class="rnDown">${counted ? byte(row.rx, false, true) : '—'}</td><td class="rnUp">${counted ? byte(row.tx, false, true) : '—'}</td>
