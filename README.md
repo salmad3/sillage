@@ -84,6 +84,15 @@ Open [Map](docs/guide.md#see-where-your-traffic-goes) to see which companies you
 
 In this example, most of what goes to `Parcel Cloud` comes from Rook Sync. It passes the provider and `Long Haul Transit`. The dashed part marks a router that did not answer.
 
+When something feels slow, choose [Is something slow?](docs/guide.md#find-out-why-something-is-slow) on the map. In about 15 seconds, Sillage times your router, your provider and a few companies that your apps use. Then it says where the delay is and what to try.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="figures/slow-dark.png">
+    <img src="figures/slow-light.png" alt="The delay is at Maple Cable. The router answers in 4 ms. The provider and five of six fictional companies answer late, and each company shows its usual time.">
+  </picture>
+</p>
+
 ## Site Inspector
 
 Open [Site Inspector](docs/guide.md#set-up-site-inspector) to see which hosts the current site contacts. The popup estimates traffic for the last five minutes. If you have the same site open in several tabs or profiles of that browser, they can all contribute. Select a destination to inspect its connections and warnings.

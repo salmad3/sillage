@@ -193,6 +193,14 @@ A silent router between two routers of one company is counted as part of it. Eve
 
 The [packet tests](../tests/test_route_packets.py) read answers from raw bytes and send real probes to the loopback address. The [example](../qa/map_examples.py) puts fictional routes through the same functions, and the [page test](../qa/map.cjs) replays them in both desktop message formats.
 
+## Slowness check
+
+The [check](../scope/check.py) runs in its own threads, outside the engine lock, and keeps one result in memory. It reuses the routes of the map and traces the missing ones. Each company gets two messages a second. The router and the provider get one, because many routers answer no faster. Both are reached by a message to a company that expires on the way, so nothing is addressed to a device on the local network. A result belongs to the network it was measured on.
+
+The [rules](../scope/verdict.py) are pure functions from answer times to a place. Lost answers never blame a router, because rate limits look the same. A late router is blamed only if it shows at least a third of the delay behind it. The provider is named only if its own first router is late. An app is blamed only while most companies are slow and it moves most of the data. Its rate has to reach 40% of the best on record once the record covers a day.
+
+The [rule tests](../tests/test_verdict.py) cover each place and the cases that must stay undecided. The [check tests](../tests/test_check.py) run the threads against a made-up network, including stopping, a lost connection and a change of network. The [example](../qa/check_examples.py) judges fictional answers with the same rules, and the [page test](../qa/check.cjs) shows every result in both desktop message formats.
+
 ## Recorded runs
 
 [`sillage run`](../scope/run_cli.py) works without the app and shares no process or port with it. The [runner](../scope/runner.py) starts capture first, then runs the command in the same terminal and process group. It leaves keyboard interrupts to the command, which also receives them, and forwards other signals. If a signal ends the command, Sillage ends itself the same way, so a shell loop stops. The [Mac launcher](../scope/sillage) calls the installed Python interpreter directly. Apple’s `python3` shim adds SDK variables that the command would inherit, which can change a build.

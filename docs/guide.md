@@ -103,6 +103,37 @@ Sillage traces only when you choose the button, and only to addresses that an ap
 
 Sillage sees the traffic of this computer only. Other devices on your network don’t appear. On Windows, byte counts need administrator access. Without it, a dash replaces the amount and the lines still show who is in touch with whom.
 
+## Find out why something is slow
+
+*This check will ship in the release after 2.16.0. [Build from source](development.md#platform-support) to use it now.*
+
+1. Open **Map** and choose **Is something slow?** You can also select a company on the map and choose **Is it slow?**
+2. Choose the company that feels slow, or **Everything**.
+3. Choose **Start the check** and keep using your computer as you were.
+
+The check sends small test messages for about 15 seconds. They go to one address of each company, for up to six companies that your apps used in the last hour. Some stop at your router or your provider on the way, which shows how long that part takes. The first check on a network also traces the routes. Nothing is sent until you start the check, and **Stop** or pausing ends it.
+
+| Result | What the answers showed | What to try |
+|---|---|---|
+| The delay is at home | Your router answers late, and so do most companies behind it | Move closer to the router, restart it or try a cable |
+| An app is filling your connection | Most companies answer late while one app moves most of the data | Pause that app and check again |
+| The delay is at your provider | Your router is quick. Your provider’s first router and most companies are late | Restart the modem, then send the results to your provider |
+| The delay is beyond your router | Your router is quick and most companies are late, but your provider’s first router is quick too or doesn’t answer | The same |
+| The delay is on your side | Most companies answer late, but a VPN or a silent router hides which part is to blame | Turn off the VPN or restart the router, then check again |
+| The delay is at one company | That company answers late, and most others answer as usual | Wait. Nothing at home will speed it up |
+| The way to the company is clear | The company answers as usual | Its own servers may be busy. The check can’t see inside them |
+
+**Copy results** puts the answer and its times on the clipboard as text, for example for a message to your provider. It includes the names of the companies that were checked.
+
+### How the check decides
+
+- *Usual* is the middle round trip of earlier connections to that company, once at least 20 are on record. An answer is late when it takes clearly longer than that. Without a record, only a change during the check or a time above 300 ms stands out.
+- A company is slow when a quarter of its answers are late or lost.
+- Routers often answer test messages late, or not at all, while they pass other traffic on at full speed. Sillage therefore blames a router only when most companies behind it are slow and its own delay is large enough to explain theirs.
+- Some companies ignore test messages. Their row then shows the round trips of your own connections, if there are enough, or **No answer**.
+- The check measures how long answers take. It doesn’t measure download speed, DNS lookups or how long a server needs to build a page.
+- It describes the moment it ran. If the trouble comes and goes, check again while you notice it.
+
 ## Work with linked panes
 
 - Select a row in **Applications**, **Connections**, **Processes** or **Interfaces**. The right pane follows the selected row. Use **↑** and **↓** to move, then **Return**, double-click or the expand button for more detail. **Esc** closes the inspector drawer.
@@ -480,7 +511,7 @@ Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignor
 
 - Every three seconds, Sillage samples the processes and sockets visible to your account. Between samples, macOS and Windows report connections as they close, with their owner and final byte counts. A command that connects for a fraction of a second appears as **Closed** in the next sample. On Windows these reports need administrator access and cover TCP. **Settings → Visibility limits** shows whether they are active. Without them, a short connection can start and end between samples. Protected processes and some UDP peers may be missing.
 - **Monitor** measures physical network interfaces. **Interfaces** separates tunnels, loopback and other links. An app's socket activity can include local traffic and VPN layers, so the totals can differ. Avoid adding physical and VPN totals together.
-- Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. Sillage sends nothing to the internet unless you choose [Trace the routes](#trace-the-routes). It does not change the VPN, firewall, DNS or proxy settings.
+- Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. Sillage sends nothing to the internet unless you choose [Trace the routes](#trace-the-routes) or [start a check](#find-out-why-something-is-slow). It does not change the VPN, firewall, DNS or proxy settings.
 - The optional [local investigator](#use-the-local-investigator) uses a separate loopback connection to Ollama. The model receives a limited description of the chosen alert.
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 2,000,000 nonzero socket changes, 500,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
 - [Changes](#see-what-changed) keeps a separate daily record for 90 days. It holds app and product names, network owners, times, byte counts and versions, without addresses. [Clearing history or choosing a shorter setting](#what-the-daily-record-holds) erases it.
