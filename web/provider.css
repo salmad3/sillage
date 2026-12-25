@@ -1,0 +1,217 @@
+/* One row of 24 hours for each day. Down is a full bar and slow a half one, so
+   the difference does not depend on color. */
+.pv .mpHead {
+  align-items: start;
+}
+.pv .mpHead p {
+  max-width: 66ch;
+  font-size: 15.5px;
+  line-height: 1.45;
+  color: var(--ink2);
+  text-wrap: pretty;
+}
+.pvChoices {
+  margin: 26px 0 0;
+}
+.pvGrid {
+  margin-top: 40px;
+}
+.pvAxis,
+.pvDay {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 96px;
+  align-items: center;
+  gap: 16px;
+}
+.pvAxis {
+  height: 22px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.pvAxis div,
+.pvDay div {
+  position: relative;
+}
+.pvAxis div {
+  height: 100%;
+}
+.pvAxis div span {
+  position: absolute;
+  white-space: nowrap;
+}
+.pvDay {
+  height: 26px;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.pvDay > span:last-child {
+  color: var(--accent);
+}
+.pvDay div {
+  height: 18px;
+  background: linear-gradient(var(--line), var(--line)) 0 100% / 100% 1px no-repeat;
+}
+.pvDay i {
+  position: absolute;
+  bottom: 0;
+  min-width: 3px;
+}
+.pvDay .pvSeen {
+  height: 100%;
+  background: var(--tint);
+}
+.pvDay .pvDown,
+.pvKey .pvDown,
+.pvList i.pvDown {
+  height: 100%;
+  background: var(--accent);
+}
+.pvDay .pvSlow,
+.pvKey .pvSlow,
+.pvList i.pvSlow {
+  height: 50%;
+  background: var(--amber);
+}
+.pvDay .pvOther,
+.pvKey .pvOther,
+.pvList i.pvOther {
+  height: 25%;
+  background: var(--hint);
+}
+.pvDense .pvDay {
+  height: 9px;
+  font-size: 12px;
+  line-height: 1;
+}
+.pvDense .pvDay div {
+  height: 7px;
+  background: none;
+}
+.pvDense .pvDay i {
+  min-width: 2px;
+}
+.pvKey {
+  margin-left: 120px;
+}
+.ckKey.pvKey span {
+  align-items: baseline;
+}
+.ckKey.pvKey i {
+  width: 12px;
+  height: 12px;
+}
+.ckKey.pvKey .pvSeen {
+  background: var(--track);
+}
+.ckKey.pvKey .pvSlow {
+  height: 6px;
+}
+.ckKey.pvKey .pvOther {
+  height: 3px;
+}
+.pvTitle {
+  margin-top: 44px;
+  font-size: 19px;
+  font-weight: 535;
+  letter-spacing: -0.03em;
+}
+.pvList {
+  table-layout: auto;
+  width: 100%;
+  margin: 12px 0 8px;
+  border-collapse: collapse;
+  font-size: 14.5px;
+  font-variant-numeric: tabular-nums;
+}
+.pvList th,
+.pvList td {
+  padding: 13px 20px 13px 0;
+  border-top: 1px solid var(--line);
+  font-weight: inherit;
+  text-align: left;
+  vertical-align: baseline;
+  white-space: normal;
+  text-overflow: clip;
+}
+.pvList thead {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+.pvList tbody th {
+  width: 232px;
+}
+.pvList td:nth-child(2) {
+  width: 84px;
+  font-weight: 535;
+}
+.pvList td:nth-child(3) {
+  width: 120px;
+}
+.pvList td:last-child {
+  padding-right: 0;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+.pvList td i {
+  display: inline-block;
+  width: 4px;
+  height: 13px;
+  margin-right: 9px;
+}
+.pvList td i.pvDown {
+  height: 13px;
+}
+.pvList td i.pvSlow {
+  height: 7px;
+}
+.pvList td i.pvOther {
+  height: 4px;
+}
+.pvFoot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 20px;
+  margin-top: 40px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  font-size: 14.5px;
+}
+.pvFoot p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pvFoot p:first-child i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background: var(--hint);
+}
+.pvFoot p.on i {
+  background: var(--live);
+}
+.pvFoot p:last-child {
+  grid-column: 1 / -1;
+  max-width: 78ch;
+  font-size: 13.5px;
+  color: var(--dim);
+}
+@media (max-width: 1000px) {
+  .pvAxis,
+  .pvDay {
+    grid-template-columns: 92px minmax(0, 1fr) 84px;
+    gap: 12px;
+  }
+  .pvKey {
+    margin-left: 104px;
+  }
+  .pvList tbody th {
+    width: 190px;
+  }
+}

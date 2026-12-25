@@ -18,6 +18,7 @@ let mapData = null,
 
 async function fetchMap(force = false, trace = '') {
   if (checkData) return; // The check covers the map.
+  if (pvPage) return fetchProvider();
   if (!force && mapSpan > 300 && Date.now() - mapRead < MAP_SLOW) return;
   const id = ++mapTicket;
   clearTimeout(mapTimer);
@@ -42,7 +43,7 @@ async function fetchMap(force = false, trace = '') {
 
 const mapReading = () => {
   const range = getSelection();
-  return !range.isCollapsed && !!document.querySelector('.mpDetail')?.contains(range.anchorNode);
+  return !range.isCollapsed && !!range.anchorNode?.parentElement?.closest('.mpDetail, .pvList');
 };
 // A reading must not disturb someone who is copying an address or scrolling.
 function drawMap(polled = false) {
@@ -63,7 +64,7 @@ function drawMap(polled = false) {
 // The button that was used can be gone. Continue at what took its place.
 function mapFocus(act, val) {
   const buttons = Array.from(document.querySelectorAll('.mp button[data-act]')).filter((n) => n.dataset.act === act);
-  (buttons.find((n) => n.dataset.val === val) || (act === 'mapTrace' && (buttons[0] || document.querySelector('.mpBusy'))) || (act.startsWith('check') && (document.querySelector('.ck .mpTools button:last-child') || document.querySelector('.ckChoices [aria-pressed="true"], .mpTools [data-act="checkOpen"]'))) || null)
+  (buttons.find((n) => n.dataset.val === val) || (act === 'mapTrace' && (buttons[0] || document.querySelector('.mpBusy'))) || (act.startsWith('check') && (document.querySelector('.ck .mpTools button:last-child') || document.querySelector('.ckChoices [aria-pressed="true"], .mpTools [data-act="checkOpen"]'))) || (act.startsWith('pv') && document.querySelector('.pvFoot button, .pv .primary, .mpTools [data-act="pvOpen"]')) || null)
     ?.focus({ preventScroll: true });
 }
 // A redraw must not restart the motion.
@@ -74,6 +75,7 @@ function mapMotion() {
 
 function pathMap() {
   if (checkData) return checkPage();
+  if (pvPage) return providerPage();
   if (mapError && !mapData)
     return panel(unreadable('Map unavailable', mapError, 'triangle-alert') + btn('mapReload', 'Try again', 'refresh-cw'));
   if (!mapData) return panel('<div class="blank">Reading recent traffic…</div>');
@@ -92,7 +94,7 @@ function mapHead(d) {
       : !d.links.length ? 'No internet traffic' : `${plural(d.apps.length, 'app')} in touch with ${plural(d.companies.length, 'company', 'companies')}`;
   const about = !d.links.length ? `Nothing recorded ${mapWhen(d)}.` : d.provider || traced.length ? `${plural(d.apps.length, 'app')} and ${plural(d.companies.length, 'company', 'companies')} ${mapWhen(d)}.` : `Internet traffic ${mapWhen(d)}.`;
   return `<div class="mpHead"><div><h1>${esc(title)}</h1><p>${esc(about)}</p></div>
-    <div class="mpTools">${d.links.length ? btn('checkOpen', 'Is something slow?', 'activity') : ''}${segments('mapSpan', { 300: '5 min', 3600: '1 hour' }, d.span)}${traced.length || d.job.running ? mapButton(d) : ''}</div></div>`;
+    <div class="mpTools">${d.links.length ? btn('checkOpen', 'Is something slow?', 'activity') : ''}${btn('pvOpen', 'Provider history', 'calendar-days')}${segments('mapSpan', { 300: '5 min', 3600: '1 hour' }, d.span)}${traced.length || d.job.running ? mapButton(d) : ''}</div></div>`;
 }
 function mapButton(d) {
   if (d.job.running)
@@ -283,6 +285,7 @@ function mapAction(a, v) {
 }
 function openMap() {
   if (checkData) closeCheck();
+  if (pvPage) closeProvider();
   mapPicked = null;
   mapOrder = { apps: [], companies: [] };
   fetchMap(true);

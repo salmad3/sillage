@@ -26,6 +26,7 @@ import fixture
 import routing
 import change_examples
 import check_examples
+import provider_examples
 import map_examples
 import run_examples
 from platforms import replay
@@ -156,4 +157,5 @@ if __name__ == "__main__":
     result["changes"] = change_examples.reports(NOW)
     result["map"] = map_examples.reports(NOW)
     result["check"] = check_examples.reports(NOW)
+    result["provider"] = provider_examples.reports(NOW)
     print(json.dumps(result, allow_nan=False, separators=(",", ":")))

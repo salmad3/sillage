@@ -32,7 +32,7 @@ sealed class Workbench : Form
         "snapshot", "pause", "resume", "clear", "retention", "history", "identity",
         "preferences", "rules", "triage", "review", "ackGroup", "investigate", "eventDetail", "investigator",
         "siteTraffic", "spikeDetail", "tabTraffic", "transportReport", "transportOptions", "braveLink", "demoTrace", "pickTrace",
-        "runs", "run", "removeRun", "changes", "map", "check"
+        "runs", "run", "removeRun", "changes", "map", "check", "provider"
     };
     static readonly string[] CloseModes = { "keep", "quit" };
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, AllowExternalDrop = false };

@@ -767,6 +767,8 @@ function settings() {
         btn(S.live ? 'pause' : 'resume', S.live ? 'Pause' : 'Resume', S.live ? 'pause' : 'play'),
       ) +
       braveSettings() +
+      pref('Provider history', 'Keep a record of when your internet was slow or down. While it is on, small test messages go out at least every 30 seconds.',
+         btn('pvOpen', 'Provider history', 'calendar-days')) +
       pref('Browser activity','Review request sources, certificate errors and insecure redirects. Choose which checks to record and when to flag a pattern.',
          btn('transportOpen','Browser activity','shield-check')) +
       pref(
@@ -791,7 +793,7 @@ function settings() {
       ) +
       pref(
         'Local database · ' + byte(S.size),
-        'Clearing history removes all recorded activity, the daily record for Changes, pinned apps and saved views. It also closes the open trace and pauses collection.',
+        'Clearing history removes all recorded activity, the daily record for Changes, the provider history, pinned apps and saved views. It also closes the open trace and pauses collection.',
         btn('clear', 'Clear history', 'trash-2', 'danger'),
       ),
   )}${rulesPage()}${panel(
@@ -1232,6 +1234,7 @@ async function dispatch(b) {
   if (S && changeActions.has(a)) return changeAction(a, v);
   if (S && mapActions.has(a)) return mapAction(a, v);
   if (S && checkActions.has(a)) return checkAction(a, v);
+  if (S && pvActions.has(a)) return pvAction(a, v);
   if (S && reviewActions.has(a)) return reviewAction(a, v, b);
   if (S && studioAction(a, v, b)) return;
   if (S && (await extraAction(a, v, b))) return;
