@@ -62,7 +62,7 @@ def _quick(ticks):
     return heard[math.ceil(len(heard) * 0.75) - 1]
 
 
-def _causes(stop, slow):
+def causes(stop, slow):
     """Tell whether the late answers of a router explain the delay behind it. Lost answers prove nothing."""
     if stop is None or state(stop) == "mute":
         return False
@@ -81,11 +81,11 @@ def _shared(stops, slow, busy, tunnel):
         return "app"
     if tunnel or router is None:
         return "either"
-    if _causes(router, slow):
+    if causes(router, slow):
         return "home"
     if state(router) == "mute" or (state(router) == "slow" and None in router.ticks):
         return "either"
-    return "provider" if _causes(stops.get("provider"), slow) else "past"
+    return "provider" if causes(stops.get("provider"), slow) else "past"
 
 
 def _place(ends, stops, chosen, busy, tunnel, moving):
@@ -96,7 +96,7 @@ def _place(ends, stops, chosen, busy, tunnel, moving):
     if len(slow) > 2 and len(slow) * 2 > len(heard):
         return _shared(stops, slow, busy, tunnel)
     if len(slow) > 2 and len(slow) * 2 == len(heard):
-        return "home" if _causes(stops.get("router"), slow) else "unsure"
+        return "home" if causes(stops.get("router"), slow) else "unsure"
     if slow and (not chosen or heard.get(chosen) == "slow"):
         if len(heard) - len(slow) < 2:
             return "unsure"

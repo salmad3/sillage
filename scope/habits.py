@@ -56,7 +56,7 @@ def day_of(t):
     return datetime.datetime.fromtimestamp(t).date().toordinal()
 
 
-def _midnight(day):
+def midnight(day):
     return int(datetime.datetime.fromordinal(day).timestamp())
 
 
@@ -150,7 +150,7 @@ def seed(db):
 def _seed_session(db, app, found, first, last):
     begin, end = day_of(first), day_of(last)
     for day in range(begin, end + 1):
-        since, until = max(first, _midnight(day)), min(last, _midnight(day + 1) - 1)
+        since, until = max(first, midnight(day)), min(last, midnight(day + 1) - 1)
         db.execute(_ADD, (day, app, found.key, found.name, since, until, 0, 0))
 
 

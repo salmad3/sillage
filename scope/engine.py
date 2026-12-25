@@ -24,6 +24,7 @@ import investigator
 import check
 import pathmap
 import platforms
+import provider
 import run_compare
 import runs
 import versions
@@ -159,6 +160,7 @@ class Engine:
             + SCHEMA
             + insights.SCHEMA
             + habits.SCHEMA
+            + provider.SCHEMA
         )
         browserlink.initialize_schema(self.db)
         retention = self.val("SELECT val FROM prefs WHERE key='retention'")
@@ -185,6 +187,7 @@ class Engine:
         self.reset()
         self.browser = self.host.browser(self.base)
         self.browser.enabled = self.val("SELECT val FROM prefs WHERE key='brave'") == 1
+        self.provider = provider.Recorder(self, lambda: now())
         try:
             self.clean(self.start)
             if habits.kept(self.retention):
@@ -193,6 +196,7 @@ class Engine:
             if collector_factory is not None:
                 self.collector = collector_factory()
             self.browser.start()
+            self.provider.start()
         except BaseException:
             self._pause()
             self.db.close()
@@ -313,6 +317,7 @@ class Engine:
             tabtraffic.prune(self.db, cutoff)
             transport.cleanup(self,cutoff)
             habits.prune(self.db, t, self.retention)
+            provider.prune(self.db, t, self.retention)
         self.last_prune = t
 
     def alert(self, t, kind, app, title, body, level="Review", cool=3600):
@@ -986,6 +991,7 @@ class Engine:
         self.investigator.clear()
         self.check.cancel()
         self.survey.cancel()
+        self.provider.stop()
         previous, self.collector = self.collector, None
         self.active.set()
         try:
@@ -1063,6 +1069,8 @@ class Engine:
                 return pathmap.report(self, t, q)
             if action == "check":
                 return check.report(self, t, q)
+            if action == "provider":
+                return self.provider.report(t, q)
             if action == "triage":
                 return triage.queue(self, t, q)
             if action == "ackGroup":
@@ -1088,10 +1096,12 @@ class Engine:
                 self.error = ""
                 self.live = True
                 self.browser.start()
+                self.provider.start()
                 self.active.set()
             elif action == "clear":
                 self.runs.clear()
                 self.reset()
+                self.provider.watch.forget()
                 self.error = ""
                 self.start = now()
                 with self.db:
@@ -1109,6 +1119,7 @@ class Engine:
                         "tab_requests",
                         "tab_request_gaps",
                         *habits.TABLES,
+                        *provider.TABLES,
                     ):
                         self.db.execute("DELETE FROM " + table)
                     transport.erase(self)
@@ -1140,6 +1151,10 @@ class Engine:
                 self.flushed_tick = -1
                 self.flush()
                 self.clean(now())
+                if habits.kept(r):
+                    self.provider.start()
+                else:
+                    self.provider.stop()
             elif action not in ("snapshot", "resume"):
                 raise ValueError("Unsupported request")
             t = now()

@@ -167,6 +167,56 @@ class EngineTest(unittest.TestCase):
             self.act("clear")
             clear.assert_called()
 
+    def test_the_provider_history_is_off_until_the_user_turns_it_on(self):
+        shown = self.act("provider")
+        self.assertEqual((shown["enabled"], shown["kept"], shown["status"], shown["spells"]), (False, True, dict(phase="off"), []))
+        with self.assertRaisesRegex(ValueError, "Tracing is unavailable"):
+            self.act("provider", enabled=True)
+        self.assertFalse(self.act("provider")["enabled"])
+        with patch.object(replay, "routes", object), patch.object(self.e.provider.watch, "start") as start:
+            self.assertTrue(self.act("provider", enabled=True)["enabled"])
+            start.assert_called_once_with(0)
+            for action in (dict(action="pause"), dict(action="retention", seconds=86400)):
+                with patch.object(self.e.provider.watch, "stop") as stop:
+                    self.e.handle(action)
+                    stop.assert_called()
+            start.reset_mock()
+            self.act("resume")  # History is too short now.
+            start.assert_not_called()
+            self.act("retention", seconds=engine.WEEK)
+            start.assert_called_once()
+        with self.assertRaisesRegex(ValueError, "on or off"):
+            self.act("provider", enabled="yes")
+
+    def test_the_choice_and_the_record_survive_a_restart_but_not_clearing(self):
+        with patch.object(replay, "routes", object), patch.object(engine.provider.watch.Watch, "start") as start:
+            self.act("provider", enabled=True)
+            stop = threading.Event()
+            self.e.provider._save(stop, "stretch", self.t - 100, self.t, None)
+            stop.set()
+            self.e.provider._save(stop, "stretch", self.t - 900, self.t - 800, None)
+            self.e.stop()
+            start.reset_mock()
+            self.e = replay_engine(self.tmp.name)
+            start.assert_called_once()
+            shown = self.act("provider")
+            self.assertEqual((shown["enabled"], shown["stretches"]), (True, [[self.t - 100, self.t]]))
+            self.act("clear")
+            shown = self.act("provider")
+            self.assertEqual((shown["enabled"], shown["stretches"]), (True, []))
+
+    def test_a_recorder_that_hangs_is_not_shown_as_watching(self):
+        self.e.provider.watch._state = dict(phase="watching", at=self.t - 60)
+        self.assertEqual(self.act("provider")["status"]["phase"], "watching")
+        self.t += 120
+        self.assertEqual(self.act("provider")["status"], dict(phase="settling"))
+
+    def test_the_provider_history_asks_companies_that_apps_used(self):
+        self.put(0, processes=[process()], flows=[flow()])
+        self.put(3, processes=[process()], flows=[flow(delta=7000)])
+        (end,), peak = self.e.provider._choose()
+        self.assertEqual((end.address, peak), ("8.8.8.8", dict(down=None, up=None)))
+
     @patch.object(engine.changes, "FULL", 3)
     def test_changes_are_learned_kept_and_cleared(self):
         day = 86400
