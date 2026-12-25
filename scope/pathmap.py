@@ -104,6 +104,24 @@ def provider(traced):
     return first if count >= 2 and count * 2 > len(entered) else None
 
 
+def nearest(routes, targets):
+    """Return how to reach the router and the provider on the way to these companies.
+
+    The result is the router, the provider and a dictionary of (address, distance). Nothing
+    is known about a router that did not answer.
+    """
+    traced = [routes[key] for key in targets if key in routes]
+    first = next((item for item in traced if item.route.hops and item.route.hops[0].address), None)
+    isp = provider(routes.values())
+    probes = {"router": (first.address, 1)} if first else {}
+    for item in traced if isp else ():
+        # With IPv6 the router at home has an address of the provider too, so the search starts behind it.
+        distance = next((i for i, hop in enumerate(item.route.hops[1:], 2) if hop.address and owner_of(hop.address) == isp), None)
+        if distance:
+            return first and first.route.hops[0].address, isp, {**probes, "isp": (item.address, distance)}
+    return first and first.route.hops[0].address, isp, probes
+
+
 def _total(rows, key):
     totals = {}
     for row in rows:

@@ -92,6 +92,18 @@ class StretchTests(unittest.TestCase):
         others = [pathmap.Traced("11.3.0.1", route(*maple, "11.3.0.1"), False, 1)] * 2
         self.assertEqual(pathmap.provider([own, own, own, *others]).name, "Maple Cable")
 
+    def test_the_nearest_stops(self):
+        def nearest(*path):
+            routes = {str(n): pathmap.Traced(f"11.3.0.{n}", route(*path, f"11.3.0.{n}"), False, 1) for n in (1, 2)}
+            router, isp, probes = pathmap.nearest(routes, ["1", "2", "gone"])
+            return router, isp and isp.name, probes
+        self.assertEqual(nearest("10.0.0.1", "11.1.0.1"), ("10.0.0.1", "Maple Cable", dict(router=("11.3.0.1", 1), isp=("11.3.0.1", 2))))
+        # With IPv6 the router at home uses an address of the provider.
+        self.assertEqual(nearest("11.1.0.9", "11.1.0.1")[2], dict(router=("11.3.0.1", 1), isp=("11.3.0.1", 2)))
+        self.assertEqual(nearest("11.1.0.9", None, "11.2.0.1")[2], dict(router=("11.3.0.1", 1)))
+        self.assertEqual(nearest(None, "11.1.0.1"), (None, "Maple Cable", dict(isp=("11.3.0.1", 2))))
+        self.assertEqual(pathmap.nearest({}, ["1"]), (None, None, {}))
+
     def test_thin_evidence_names_no_provider(self):
         maple, long = ("10.0.0.1", "11.1.0.1"), ("10.0.0.1", "11.2.0.1")
         silent = ("10.0.0.1", None, "11.2.0.1")

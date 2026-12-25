@@ -171,17 +171,12 @@ class Check:
         traced = [routes[end.key] for end in self._ends if end.key in routes]
         if any(item.tunnel for item in traced):
             return [], True
+        _, isp, probes = pathmap.nearest(routes, [end.key for end in self._ends])
         found = []
-        first = next((item for item in traced if item.route.hops and item.route.hops[0].address), None)
-        if first:
-            found.append((Track("router", "", "Your router", (), None, verdict.ROUTER_LIMIT), (first.address, 1)))
-        isp = pathmap.provider(routes.values())
-        for item in traced if isp else ():
-            distance = next((i for i, hop in enumerate(item.route.hops, 1)
-                             if hop.address and pathmap.owner_of(hop.address) == isp), None)
-            if distance:
-                found.append((Track("provider", isp.key, isp.name, (), None, verdict.PROVIDER_LIMIT), (item.address, distance)))
-                break
+        if "router" in probes:
+            found.append((Track("router", "", "Your router", (), None, verdict.ROUTER_LIMIT), probes["router"]))
+        if "isp" in probes:
+            found.append((Track("provider", isp.key, isp.name, (), None, verdict.PROVIDER_LIMIT), probes["isp"]))
         return found, False
 
     def _beyond(self, ends):
