@@ -248,8 +248,12 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   assert.match(await page.locator('.mpNote').innerText(), /could not be read/);
   assert.equal(await page.locator('.mpNode.provider').count(), 1);
   await page.evaluate(() => ((mapData = null), fetchMap(true)));
-  await page.evaluate(() => (test.fail = false));
+  // A refresh that fails again leaves the button in place, so a click is never lost.
+  assert.ok(await page.locator('[data-act="mapReload"]').evaluate(async (button) => (await fetchMap(true), button.isConnected)));
+  const tries = await page.evaluate(() => test.asked.length);
   await page.getByRole('button', { name: 'Try again' }).click();
+  await page.waitForFunction((n) => test.asked.length > n, tries);
+  await page.evaluate(() => ((test.fail = false), fetchMap(true)));
   await page.locator('.mpMap').waitFor();
 
   await row('Rook Sync').click();

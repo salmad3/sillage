@@ -46,7 +46,7 @@ const mapReading = () => {
 function drawMap(polled = false) {
   if (view !== 'map' || (polled && mapReading())) return;
   const html = pathMap();
-  if (html === mapHtml && document.querySelector('#content > .mp')) return;
+  if (html === mapHtml) return;
   const focus = document.activeElement?.closest?.('.mp [data-act], .mpBusy');
   const key = focus && [focus.dataset.act || 'mapTrace', focus.dataset.val];
   const [top, inner] = [el('content').scrollTop, document.querySelector('.mpDetail')?.scrollTop || 0];
