@@ -756,7 +756,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             action.navigationType == .other && action.request.url?.absoluteString == "about:blank"
         decisionHandler(initial ? .allow : .cancel)
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    // The page works as soon as it commits. WebKit can report the end of loading much later.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         loadingLocalPage = false
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
