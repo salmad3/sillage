@@ -25,6 +25,7 @@ sys.addaudithook(offline)
 import fixture
 import routing
 import change_examples
+import check_examples
 import map_examples
 import run_examples
 from platforms import replay
@@ -154,4 +155,5 @@ if __name__ == "__main__":
     result["runs"] = run_examples.reports(NOW)
     result["changes"] = change_examples.reports(NOW)
     result["map"] = map_examples.reports(NOW)
+    result["check"] = check_examples.reports(NOW)
     print(json.dumps(result, allow_nan=False, separators=(",", ":")))

@@ -181,6 +181,7 @@ jobs:
           node qa/runs.cjs
           node qa/changes.cjs
           node qa/map.cjs
+          node qa/check.cjs
           node qa/advisor.cjs
           node qa/companion-view.cjs
           node qa/site-popup.cjs

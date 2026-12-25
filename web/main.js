@@ -1231,6 +1231,7 @@ async function dispatch(b) {
   if (S && runActions.has(a)) return runAction(a, v);
   if (S && changeActions.has(a)) return changeAction(a, v);
   if (S && mapActions.has(a)) return mapAction(a, v);
+  if (S && checkActions.has(a)) return checkAction(a, v);
   if (S && reviewActions.has(a)) return reviewAction(a, v, b);
   if (S && studioAction(a, v, b)) return;
   if (S && (await extraAction(a, v, b))) return;

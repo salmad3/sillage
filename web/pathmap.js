@@ -2,6 +2,7 @@
 // only after the user asks Sillage to trace them.
 const mapActions = new Set(['mapSpan', 'mapPick', 'mapNone', 'mapMore', 'mapTrace', 'mapRouters', 'mapReload', 'mapRecords']);
 const MAP_APPS = 11, MAP_COMPANIES = 13;
+const MAP_UNLISTED = 'unlisted';
 const MAP_SLOW = 15000; // Milliseconds between readings of a whole hour
 let mapData = null,
   mapError = '',
@@ -16,6 +17,7 @@ let mapData = null,
   mapTimer = 0;
 
 async function fetchMap(force = false, trace = '') {
+  if (checkData) return; // The check covers the map.
   if (!force && mapSpan > 300 && Date.now() - mapRead < MAP_SLOW) return;
   const id = ++mapTicket;
   clearTimeout(mapTimer);
@@ -61,7 +63,7 @@ function drawMap(polled = false) {
 // The button that was used can be gone. Continue at what took its place.
 function mapFocus(act, val) {
   const buttons = Array.from(document.querySelectorAll('.mp button[data-act]')).filter((n) => n.dataset.act === act);
-  (buttons.find((n) => n.dataset.val === val) || (act === 'mapTrace' && (buttons[0] || document.querySelector('.mpBusy'))) || null)
+  (buttons.find((n) => n.dataset.val === val) || (act === 'mapTrace' && (buttons[0] || document.querySelector('.mpBusy'))) || (act.startsWith('check') && (document.querySelector('.ck .mpTools button:last-child') || document.querySelector('.ckChoices [aria-pressed="true"], .mpTools [data-act="checkOpen"]'))) || null)
     ?.focus({ preventScroll: true });
 }
 // A redraw must not restart the motion.
@@ -71,6 +73,7 @@ function mapMotion() {
 }
 
 function pathMap() {
+  if (checkData) return checkPage();
   if (mapError && !mapData)
     return panel(unreadable('Map unavailable', mapError, 'triangle-alert') + btn('mapReload', 'Try again', 'refresh-cw'));
   if (!mapData) return panel('<div class="blank">Reading recent traffic…</div>');
@@ -89,7 +92,7 @@ function mapHead(d) {
       : !d.links.length ? 'No internet traffic' : `${plural(d.apps.length, 'app')} in touch with ${plural(d.companies.length, 'company', 'companies')}`;
   const about = !d.links.length ? `Nothing recorded ${mapWhen(d)}.` : d.provider || traced.length ? `${plural(d.apps.length, 'app')} and ${plural(d.companies.length, 'company', 'companies')} ${mapWhen(d)}.` : `Internet traffic ${mapWhen(d)}.`;
   return `<div class="mpHead"><div><h1>${esc(title)}</h1><p>${esc(about)}</p></div>
-    <div class="mpTools">${segments('mapSpan', { 300: '5 min', 3600: '1 hour' }, d.span)}${traced.length || d.job.running ? mapButton(d) : ''}</div></div>`;
+    <div class="mpTools">${d.links.length ? btn('checkOpen', 'Is something slow?', 'activity') : ''}${segments('mapSpan', { 300: '5 min', 3600: '1 hour' }, d.span)}${traced.length || d.job.running ? mapButton(d) : ''}</div></div>`;
 }
 function mapButton(d) {
   if (d.job.running)
@@ -217,7 +220,7 @@ function mapDetail(d) {
   const name = kind === 'app' ? key : row?.name || mapPicked.name;
   const facts = row && mapUncounted(row) ? `${plural(row.open, 'open connection')}, amounts not measured` : row ? `Received ${byte(row.rx)}, sent ${byte(row.tx)}${row.open ? `, ${plural(row.open, 'open connection')}` : ''}` : kind === 'net' ? mapNetFacts(d, key) : `No traffic ${mapWhen(d)}`;
   return `<aside class="mpDetail" aria-label="Details"><div class="mpTop"><div><h2 class="clip" title="${esc(name)}">${esc(name)}</h2><p>${esc(facts)}</p></div>
-      ${kind === 'app' && row ? btn('mapRecords', 'All connections', 'arrow-up-right', '', key) : ''}${btn('mapNone', '', 'x', '', '', 'aria-label="Close details" title="Close"')}</div>
+      ${kind === 'app' && row ? btn('mapRecords', 'All connections', 'arrow-up-right', '', key) : ''}${kind === 'company' && row && key !== MAP_UNLISTED ? btn('checkOpen', 'Is it slow?', 'activity', '', key) : ''}${btn('mapNone', '', 'x', '', '', 'aria-label="Close details" title="Close"')}</div>
     ${row?.route ? mapRoute(row.route) : ''}${kind === 'net' ? '' : mapConnections(d, kind)}</aside>`;
 }
 function mapNetFacts(d, key) {
@@ -279,6 +282,7 @@ function mapAction(a, v) {
   return drawMap();
 }
 function openMap() {
+  if (checkData) closeCheck();
   mapPicked = null;
   mapOrder = { apps: [], companies: [] };
   fetchMap(true);
