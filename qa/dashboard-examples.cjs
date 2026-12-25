@@ -58,6 +58,9 @@ function syntheticBridge(f) {
       case 'check':
         data = { ...f.check.provider, choices: f.check.choices };
         break;
+      case 'provider':
+        data = f.provider.history;
+        break;
       case 'map':
         data = { ...f.map.traced, connections: f.map.chosen['company:' + m.company] || null };
         break;
@@ -205,6 +208,10 @@ async function render(browser, f, colorScheme) {
     await page.locator('.ckKey').waitFor();
     assert.deepEqual(await all('.ckRows b.clip'), f.check.provider.tracks.map((row) => row.name.replace(' Inc.', '')));
     await shot('slow');
+    await page.evaluate(() => pvAction('pvOpen'));
+    await page.locator('.pvList').waitFor();
+    assert.equal(await page.locator('.pvDay').count(), 14);
+    await shot('provider');
     await page.setViewportSize({ width: viewport.width, height: 720 });
     await page.locator('#pages [data-val="runs"]').click();
     await page.locator('.rnTable').waitFor();

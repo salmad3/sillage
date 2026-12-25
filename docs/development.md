@@ -201,6 +201,14 @@ The [rules](../scope/verdict.py) are pure functions from answer times to a place
 
 The [rule tests](../tests/test_verdict.py) cover each place and the cases that must stay undecided. The [check tests](../tests/test_check.py) run the threads against a made-up network, including stopping, a lost connection and a change of network. The [example](../qa/check_examples.py) judges fictional answers with the same rules, and the [page test](../qa/check.cjs) shows every result in both desktop message formats.
 
+## Provider history
+
+The [recorder](../scope/watch.py) runs in one thread while the user has it on. It asks up to three companies, the router and the provider's first router in one round, every 30 seconds or every 5 seconds after a surprise. A delay between two rounds that nobody asked for means the computer slept. The recorder then waits a minute, because a connection that is still coming back looks like an outage. It uses the routes from before if the same router answers on the same address. Many homes share those addresses, so it holds its results until the provider's router answers with a known owner.
+
+The [rules](../scope/spells.py) turn rounds into spells without reading a clock or the network. A spell needs three bad rounds in a row, or a quarter of the messages to several companies late or lost. One company in trouble never makes one. The place depends only on the rounds that went wrong, so good moments in between can't move the blame. The [record](../scope/provider.py) keeps watched stretches and spells for 90 days and never an address. Both tables are part of clearing history.
+
+The [recorder tests](../tests/test_watch.py) replace the clock and the network, so hours of sleep, moves, outages and VPNs pass in a moment. The [example](../qa/provider_examples.py) reads a fictional record with the same rules, and the [page test](../qa/provider.cjs) covers every state in both desktop message formats.
+
 ## Recorded runs
 
 [`sillage run`](../scope/run_cli.py) works without the app and shares no process or port with it. The [runner](../scope/runner.py) starts capture first, then runs the command in the same terminal and process group. It leaves keyboard interrupts to the command, which also receives them, and forwards other signals. If a signal ends the command, Sillage ends itself the same way, so a shell loop stops. The [Mac launcher](../scope/sillage) calls the installed Python interpreter directly. Apple’s `python3` shim adds SDK variables that the command would inherit, which can change a build.

@@ -134,6 +134,39 @@ The check sends small test messages for about 15 seconds. They go to one address
 - The check measures how long answers take. It doesn’t measure download speed, DNS lookups or how long a server needs to build a page.
 - It describes the moment it ran. If the trouble comes and goes, check again while you notice it.
 
+## Keep a provider history
+
+*This history will ship in the release after 2.16.0. [Build from source](development.md#platform-support) to use it now.*
+
+Trouble that comes and goes is hard to show to a provider. Provider history records when it happened, for how long and where it began.
+
+1. Open **Map** and choose **Provider history**.
+2. Choose **Start recording** and leave Sillage running. [It can keep recording](#close-the-window) after you close the window.
+3. Come back after a few days. Each day is one row of 24 hours, so trouble that returns at the same time forms a column.
+4. Choose **Copy for your provider** to put the times on the clipboard as text.
+
+Provider history is off until you start it. While it is on, Sillage sends small test messages to your router, your provider and a few companies that your apps already use. A round goes out every 30 seconds, or every 5 seconds when something looks wrong. The first round on a network also traces the routes. **Stop recording**, pausing or quitting ends it, and the record stays.
+
+| Entry | What the answers showed |
+|---|---|
+| **Down** | None of the companies answered at least three rounds in a row, and no app received data |
+| **Slow** | Most companies answered late for a minute or more, or a quarter of the messages to several companies were late or lost |
+| Began beyond your router | Your router kept answering normally |
+| Began at home | Your router was silent or late too, or one app was filling the connection |
+| May have begun at home | Your router ignores test messages, so its part is unknown |
+
+### Limits of the history
+
+- *Beyond your router* includes your modem and the cable to your home as well as your provider. Restart the modem before you call.
+- If your modem and router are one device, a fault in its modem part also counts as beyond your router.
+- Sillage records only while it runs and your computer is awake. After sleep or a new network it waits a minute. The pale bars show the time it watched.
+- If your computer wakes during an outage, the outage is added once your provider answers again. Until then Sillage can’t tell whether it is still on the same network.
+- Start and end times can be off by about half a minute.
+- It doesn’t measure download speed. A connection can answer quickly and still be slower than the plan you pay for.
+- It holds while a VPN is on, because the VPN hides your provider.
+- Each provider has its own record, so a laptop can keep home and work apart.
+- The record stays on your computer for 90 days and needs the seven-day history setting. A shorter setting or **Clear history** erases it.
+
 ## Work with linked panes
 
 - Select a row in **Applications**, **Connections**, **Processes** or **Interfaces**. The right pane follows the selected row. Use **↑** and **↓** to move, then **Return**, double-click or the expand button for more detail. **Esc** closes the inspector drawer.
@@ -511,9 +544,10 @@ Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignor
 
 - Every three seconds, Sillage samples the processes and sockets visible to your account. Between samples, macOS and Windows report connections as they close, with their owner and final byte counts. A command that connects for a fraction of a second appears as **Closed** in the next sample. On Windows these reports need administrator access and cover TCP. **Settings → Visibility limits** shows whether they are active. Without them, a short connection can start and end between samples. Protected processes and some UDP peers may be missing.
 - **Monitor** measures physical network interfaces. **Interfaces** separates tunnels, loopback and other links. An app's socket activity can include local traffic and VPN layers, so the totals can differ. Avoid adding physical and VPN totals together.
-- Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. Sillage sends nothing to the internet unless you choose [Trace the routes](#trace-the-routes) or [start a check](#find-out-why-something-is-slow). It does not change the VPN, firewall, DNS or proxy settings.
+- Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. Sillage sends nothing to the internet unless you choose [Trace the routes](#trace-the-routes) [start a check](#find-out-why-something-is-slow) or turn on [Provider history](#keep-a-provider-history). It does not change the VPN, firewall, DNS or proxy settings.
 - The optional [local investigator](#use-the-local-investigator) uses a separate loopback connection to Ollama. The model receives a limited description of the chosen alert.
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 2,000,000 nonzero socket changes, 500,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
 - [Changes](#see-what-changed) keeps a separate daily record for 90 days. It holds app and product names, network owners, times, byte counts and versions, without addresses. [Clearing history or choosing a shorter setting](#what-the-daily-record-holds) erases it.
+- [Provider history](#keep-a-provider-history) holds the times it watched, the times of trouble, how long answers took, your provider’s name and the name of an app that filled the connection. It holds no addresses, sites or companies.
 - Sillage keeps history in a [local database](development.md#desktop-build). Windows stores it in `%LOCALAPPDATA%\Sillage` with access for the account, administrators and SYSTEM. It has no separate database encryption. **Settings → Clear history** deletes activity, the daily record, [recorded runs](#record-a-command), pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
 - To remove Sillage, first turn off the extension link and remove its extension if installed. Quit the app, then remove the application and its data folder. The Windows packet tools live inside the extracted application folder. On macOS, Wireshark and Zeek remain separate.

@@ -93,6 +93,15 @@ When something feels slow, choose [Is something slow?](docs/guide.md#find-out-wh
   </picture>
 </p>
 
+If trouble comes and goes, turn on [Provider history](docs/guide.md#keep-a-provider-history). Sillage then records when your internet was slow or down, and whether that began at home or beyond your router. You can copy the list for your provider. It is off until you start it.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="figures/provider-dark.png">
+    <img src="figures/provider-light.png" alt="The internet went down 3 times in the last 14 days. Each day is a row of 24 hours, and the trouble of a fictional provider gathers between 19:00 and 23:00.">
+  </picture>
+</p>
+
 ## Site Inspector
 
 Open [Site Inspector](docs/guide.md#set-up-site-inspector) to see which hosts the current site contacts. The popup estimates traffic for the last five minutes. If you have the same site open in several tabs or profiles of that browser, they can all contribute. Select a destination to inspect its connections and warnings.
