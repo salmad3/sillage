@@ -200,9 +200,8 @@ def _processes(engine, now, app, floor, during, owners):
         live = running.get(key, {})
         started = live.get("started", 0)
         present = p["cpu"] is not None and 0 < started <= p["first"]
-        # Windows creation times can differ within a single second. Only
-        # forward the exact token when the live task owns this historical row.
-        if present and "lifetime" in live:
+        # A delayed close can belong to a previous owner on either platform.
+        if present:
             task_id, conflict = engine.current_task(live)
             present = task_id == task_ids[key]
             # Only the latest conflict is retained. A later one can mask
@@ -210,7 +209,7 @@ def _processes(engine, now, app, floor, during, owners):
             if conflict is not None and during.start < conflict:
                 p.update(ambiguous=True, ppid=None, cpu=None, rss=None, partial=True)
                 present = False
-            if present:
+            if present and "lifetime" in live:
                 p["lifetime"] = live["lifetime"]
         p.update(
             atEvent=p["last"] == during.end,

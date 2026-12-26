@@ -333,6 +333,22 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(case["during"]["tx"], 20)
         self.assertEqual(case["peers"][0]["last"], CLOCK + 120)
 
+    def test_delayed_close_cannot_verify_the_replacement_executable(self):
+        for offset, exact in ((3, True), (75, False)):
+            self.push(offset - 3, processes=[])
+            task = process(pid=offset, started=CLOCK + offset - 1)
+            late = dict(socket(pid=offset, tx=991), started=CLOCK - 4, closed=True, state="CLOSED")
+            if exact:
+                task.update(lifetime="134444735900012346")
+                late.update(lifetime="134444735900012345", started=task["started"])
+            self.push(offset, late, processes=[task])
+            self.push(offset + 3, processes=[task])
+            owner = next(p for p in self.inspect(self.note(offset))["processes"] if p["pid"] == offset)
+            self.assertEqual(owner["tx"], 991)
+            self.assertFalse(owner["present"])
+            self.assertTrue(owner["ambiguous"])
+            self.assertNotIn("lifetime", owner)
+
     def test_followup_stops_at_complete_poll_before_budget(self):
         for second in range(0, 196, 3):
             self.push(second, socket(), socket("1.1.1.1"))

@@ -225,6 +225,7 @@ class Engine:
         self.departed = {}  # Recent sessions that a late close event can finish
         self.tasks = {}
         self.task_conflicts = {}
+        self.foreign_closes = {}
         self.first = True
         self.last_write = 0
         self.last_prune = 0
@@ -935,21 +936,27 @@ class Engine:
         # Keep the conflict with the live task, even after the socket closes.
         if self.task_conflicts:
             self.task_conflicts = {k: v for k, v in self.task_conflicts.items() if k in self.tasks}
-        live = {p["pid"]: p for p in sample["processes"] if p.get("lifetime")}
-        if not live:
-            return
+        if self.foreign_closes:
+            self.foreign_closes = {k: v for k, v in self.foreign_closes.items() if k in self.tasks}
+        live = {p["pid"]: p for p in sample["processes"]}
         for flow in sample["flows"]:
-            if flow.get("closed"):
-                continue  # Its owner can exit before this poll.
             p = live.get(flow["pid"])
-            if (p and flow.get("lifetime") != p["lifetime"]
-                    and flow["app"] == p["app"] and flow["name"] == p["name"]):
+            if not p or flow["app"] != p["app"] or flow["name"] != p["name"]:
+                continue
+            if flow.get("closed"):
+                # A delayed close is legitimate, even after PID reuse. Its
+                # final bytes cannot verify the replacement task's identity.
+                field = "lifetime" if "lifetime" in p else "started"
+                if not p.get(field) or flow.get(field) != p[field]:
+                    self.foreign_closes[keyproc(p)] = t
+            elif p.get("lifetime") and flow.get("lifetime") != p["lifetime"]:
                 self.task_conflicts[keyproc(p)] = t
 
     def current_task(self, process):
         key = keyproc(process)
         task = self.tasks.get(key)
-        return (task[0] if task else None), self.task_conflicts.get(key)
+        conflict = max(self.task_conflicts.get(key, 0), self.foreign_closes.get(key, 0))
+        return (task[0] if task else None), conflict or None
 
     def inspect(self, q):
         pid, started = int(q["pid"]), int(q["started"])
