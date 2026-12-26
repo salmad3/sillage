@@ -39,7 +39,16 @@ def _arguments(tool, given):
     schema = tool["inputSchema"]
     if type(given) is not dict or set(given) - set(schema["properties"]) or set(schema["required"]) - set(given):
         raise ValueError(f"Expected these arguments: {', '.join(schema['properties'])}.")
+    if any(type(given[name]) is not str for name in schema["required"]):
+        raise ValueError("Use a run ID or 'last'.")
     return given
+
+
+def _summary(run):
+    # The local command fingerprint and distributed trace identifiers
+    # are unnecessary for comparing runs and can link unrelated records.
+    return {k: run[k] for k in ("id", "name", "status", "exit", "started", "ended", "coverage",
+                                "totals", "complete") if k in run}
 
 
 def _call(store, name, given):
@@ -51,10 +60,10 @@ def _call(store, name, given):
         limit = given.get("limit", 20)
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Limit must be between 1 and 100.")
-        return dict(runs=store.listing()["runs"][:limit])
-    report = run_compare.load(store, store.resolve(str(given["run"])),
-                              store.resolve(str(given["against"])) if name == "compare_runs" else None)
-    return dict(report, rows=[{key: value for key, value in row.items() if key != "spans"}
+        return dict(runs=[_summary(run) for run in store.listing()["runs"][:limit]])
+    report = run_compare.load(store, store.resolve(given["run"]),
+                              store.resolve(given["against"]) if name == "compare_runs" else None)
+    return dict(report, run=_summary(report["run"]), rows=[{key: value for key, value in row.items() if key != "spans"}
                               for row in report["rows"]])
 
 
@@ -73,7 +82,7 @@ def _result(store, method, params, version):
         return dict(tools=list(TOOLS))
     if method == "tools/call":
         try:
-            data = _call(store, params.get("name"), params.get("arguments") or {})
+            data = _call(store, params.get("name"), params.get("arguments", {}))
         except (ValueError, OSError) as error:
             return dict(content=[dict(type="text", text=str(error))], isError=True)
         return dict(content=[dict(type="text", text=json.dumps(data, ensure_ascii=False))], structuredContent=data)

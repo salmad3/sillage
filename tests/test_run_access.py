@@ -90,6 +90,18 @@ class AgentTests(StoreCase):
                            ('{"id":1,"method":"ping","params":[1]}', -32602)):
             self.assertEqual(run_mcp.answer(self.store, line, "9")["error"]["code"], code)
 
+    def test_local_matching_and_trace_identifiers_stay_out_of_agent_reports(self):
+        for n in (1, 2):
+            self.store.save(summary(n, key="private-match", trace=dict(trace=TRACE, parent=PARENT)), [connection()])
+        for tool, args in (("list_runs", {}), ("read_run", dict(run="last")),
+                           ("compare_runs", dict(run="last", against="000001"))):
+            result = self.call(tool, **args)
+            self.assertIn("structuredContent", result)
+            for value in ("private-match", TRACE, PARENT):
+                self.assertNotIn(value, json.dumps(result))
+        for tool, args in (("list_runs", []), ("read_run", dict(run=1)), ("read_run", dict(run="last", other=1))):
+            self.assertTrue(self.ask("tools/call", name=tool, arguments=args)["result"]["isError"])
+
     def test_notifications_get_no_reply(self):
         output = io.StringIO()
         run_mcp.serve(self.store, "9", ['{"jsonrpc":"2.0","method":"notifications/initialized"}\n', "\n",
