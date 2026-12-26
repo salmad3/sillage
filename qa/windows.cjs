@@ -95,8 +95,9 @@ async function checkInspector(profile, receiver) {
         await new Promise((resolve) => setTimeout(resolve, 400));
       }
     });
-    const assigned = await receiver.next((r) => r.matched);
-    assert.ok(assigned.rx >= 8192 && assigned.tx > 0);
+    // A poll can split a response. Wait for one site snapshot to cover the
+    // full payload. The 60-second totals overlap, so never add them together.
+    await receiver.next((r) => r.matched && r.rx >= 8192 && r.tx > 0);
     await profile.openAction(page);
     await options.waitForFunction(
       () => {
