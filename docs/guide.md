@@ -249,8 +249,10 @@ On a busy computer, connection records can reach their limit while the alert is 
 Choose **Settings → Alert snapshots** to control what survives.
 
 - **Totals** keeps the app’s sampled bytes, active address count and coverage for the minute ending at the alert. This is the default. The alert itself still names the app.
-- **Details** can also save up to five public IPs for a traffic alert, process names and IDs for a resource alert, or ports and process IDs for a listener. When one public IP leads uploads, the snapshot keeps up to five sender labels and their byte counts. For up to 30 minutes, Sillage adds later uploads by the same app to that IP. **Other or unknown** includes senders outside the original list. A matching name and ID cannot prove the same process kept running.
+- **Details** can also save up to five public IPs for a traffic alert, process names and IDs for a resource alert, or ports and process IDs for a listener.
 - **Off** deletes the snapshots and stops saving new ones. Switching from **Details** to **Totals** deletes detailed snapshots. **Clear snapshots** removes all snapshots and leaves your setting, alerts and other history intact.
+
+With **Details** on, a saved **Upload trace** requires at least 54 seconds of coverage, a valid final sample and one public IP that received the most bytes. Sillage keeps up to five sender labels and their byte counts. For up to 30 minutes, it adds later uploads by the same app to that IP. **Other or unknown** includes senders outside the original list. A matching name and ID cannot prove the same process kept running.
 
 Sillage keeps at most 256 snapshots in the local history database. Each expires when the start of its minute leaves the history window, or sooner if the alert is removed. Shortening the window also shortens existing deadlines. Lengthening it cannot restore or extend them. **Clear history** removes snapshots too.
 
