@@ -9107,6 +9107,353 @@ button.msTab[aria-pressed='true'] {
   color: var(--accent);
 }
 
+/* Match the workbench's compact instrument strip. Keep the code and
+   requesting client together even on the smallest desktop window. */
+.topnav .utilities #agentStatus {
+  color: var(--accent);
+  padding-inline: 7px;
+  font: 12px var(--mono);
+  gap: 5px;
+}
+.topnav .utilities #agentStatus[data-active='yes'] {
+  background: var(--selection);
+}
+#ivShare {
+  border: 1px solid var(--stroke);
+  border-radius: var(--r);
+}
+#agentDialog {
+  --inset: clamp(18px, 2.3vw, 28px);
+  width: min(610px, 94vw);
+  max-height: min(88dvh, 820px);
+  padding: 0;
+  margin: auto;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-panel);
+  box-shadow: var(--popover);
+  font: 430 14px/1.45 Instrument, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+#agentDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+#agentDialog::backdrop {
+  background: rgb(17 21 18 / 48%);
+}
+#agentDialog :is(button, select) {
+  border-radius: var(--r);
+}
+#agentDialog select,
+#agentDialog button:not([data-ag='close'], [data-ag='deny'], [data-ag='back']) {
+  border: 1px solid var(--stroke);
+}
+#agentDialog :is(button, input, select, summary):focus-visible {
+  outline-offset: 2px;
+  outline: 2px solid var(--accent);
+}
+#agentDialog :is([data-ag='approve'], [data-ag='enable']) {
+  background: var(--fg);
+  color: var(--bg);
+  padding-inline: 14px;
+  font-weight: 535;
+}
+#agentDialog :is([data-ag='approve'], [data-ag='enable']):enabled:hover {
+  background: var(--ink2);
+}
+#agentDialog :is([data-ag='revoke'], [data-ag='deny'], [data-ag='disable']):hover {
+  color: var(--accent);
+  background: var(--ae);
+}
+.agHead,
+.agSwitch,
+.agPair,
+.agRow,
+.agLimits,
+.agActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.agHead,
+.agSwitch,
+.agPair,
+.agLimits {
+  justify-content: space-between;
+}
+.agHead {
+  padding: 16px var(--inset);
+  border-bottom: 1px solid var(--line);
+}
+#agTitle {
+  font-size: 23px;
+  outline: none;
+}
+#agBody {
+  padding: 18px var(--inset);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#agentDialog :is(p, small),
+#agHistory li {
+  color: var(--dim);
+  font-size: 13.5px;
+}
+#agentDialog p {
+  margin-top: 5px;
+}
+#agentDialog :is(h3, legend) {
+  margin-top: 17px;
+  font-weight: 535;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  padding: 0;
+}
+#agNotice:not(:empty) {
+  margin-bottom: 14px;
+  color: var(--accent);
+}
+.agHelp,
+#agHistory,
+.agLimits,
+#agentDialog fieldset {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 16px 0 0;
+  padding: 0;
+}
+.agHelp p + p {
+  margin-top: 10px;
+}
+.agPair {
+  background: var(--screen);
+  color: var(--readout);
+  padding: 12px var(--inset);
+  margin: -18px calc(-1 * var(--inset)) 15px;
+}
+#agentDialog .agPair h2 {
+  color: inherit;
+}
+#agExpires {
+  font-size: 13px;
+  color: var(--phosphor);
+}
+#agentDialog code {
+  font: 13px var(--mono);
+  letter-spacing: 0;
+}
+#agentDialog .agPair code {
+  font-size: 24px;
+  letter-spacing: 0.09em;
+}
+.agRow {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.agRow:last-child {
+  padding-bottom: 0;
+  border: 0;
+}
+.agRow > div,
+.agActions [data-ag='back'] {
+  margin-right: auto;
+}
+.agRow strong {
+  margin-right: 6px;
+  font-size: 16px;
+}
+#agentDialog small {
+  display: block;
+}
+#agentDialog legend {
+  float: left;
+  margin: 12px 0 4px;
+}
+.agChoice {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-block: 6px;
+  cursor: pointer;
+  clear: both;
+}
+.agChoice input {
+  margin: 0;
+  cursor: pointer;
+}
+.agLimits {
+  padding-block: 13px 6px;
+  flex-wrap: wrap;
+}
+.agLimits label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.agLimits select {
+  min-width: 92px;
+}
+.agPreview {
+  background: var(--wash);
+  padding: 12px 15px;
+  border-radius: var(--r);
+  margin-block: 12px 16px;
+}
+#agentDialog .agPreview h3 {
+  margin-top: 0;
+}
+#agentDialog #agPreview {
+  color: var(--fg);
+  font-weight: 465;
+}
+#agHistory summary {
+  margin-top: 12px;
+  padding-left: 16px;
+  cursor: pointer;
+  font-weight: 535;
+}
+#agHistory ol {
+  padding: 0;
+  margin: 8px 0 0;
+}
+#agHistory li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  padding: 7px 0;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+/* Leave room for both the access badge and the longest monitor status. */
+@media (max-width: 1360px) {
+  .topnav:has(#agentStatus:not([hidden])) .command kbd {
+    display: none;
+  }
+}
+@media (max-width: 1330px) {
+  .topnav {
+    gap: 12px;
+  }
+  .topnav .utilities {
+    gap: 3px;
+  }
+  .topnav nav button {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 1190px) {
+  .topnav .utilities #agentStatus span {
+    display: none;
+  }
+  .topnav .utilities #siteTraffic {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 1060px) {
+  .topnav .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  #ivShare svg.i {
+    display: none;
+  }
+}
+@media (max-width: 950px) {
+  .topnav {
+    gap: 6px;
+  }
+  .topnav #pages button {
+    padding-inline: 3px;
+  }
+  .topnav .utilities {
+    gap: 1px;
+  }
+  .topnav .utilities #status {
+    margin-right: 6px;
+  }
+}
+@media (max-width: 879px) {
+  .topnav,
+  .topnav nav,
+  .topnav .utilities {
+    height: auto;
+    flex-wrap: wrap;
+  }
+  .topnav {
+    padding-block: 6px;
+  }
+  .topnav nav {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 480px) {
+  .agSwitch,
+  .agLimits label {
+    flex-direction: column;
+    align-items: start;
+  }
+  .agLimits label {
+    gap: 4px;
+  }
+  .agActions {
+    gap: 4px;
+  }
+}
+@media (max-height: 840px), (max-width: 480px) {
+  #agentDialog {
+    max-height: 94dvh;
+  }
+  .agHead,
+  #agBody {
+    padding-block: 10px;
+  }
+  .agPair {
+    margin-top: -10px;
+    margin-bottom: 9px;
+    padding-block: 7px;
+  }
+  #agentDialog fieldset,
+  .agLimits {
+    margin-top: 6px;
+  }
+  .agChoice {
+    padding-block: 3px;
+  }
+}
+@media (max-height: 840px) and (min-width: 481px) {
+  #agentDialog fieldset strong {
+    display: inline-block;
+    width: 108px;
+  }
+  #agentDialog fieldset small {
+    display: inline;
+  }
+}
+@media (max-height: 680px) and (min-width: 481px) {
+  .agHead > div {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: baseline;
+    gap: 14px;
+  }
+}
+@media (max-height: 680px) {
+  .agPreview {
+    padding-block: 8px;
+    margin-block: 8px 12px;
+  }
+  .agLimits {
+    padding-block: 9px 5px;
+  }
+}
+
 /* Recorded commands share the Review list and its dark data table. */
 .rnState {
   font: 10.5px/1.4 var(--mono);
@@ -10803,7 +11150,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
  */
-const icons={"activity": " <path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\" /> ", "app-window": " <rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /> <path d=\"M14 4v4\" /> <path d=\"M18 4v4\" /> <path d=\"M2 8h20\" /> ", "arrow-down": " <path d=\"M12 5v14\" /> <path d=\"m19 12-7 7-7-7\" /> ", "arrow-down-left": " <path d=\"M17 7 7 17\" /> <path d=\"M17 17H7V7\" /> ", "arrow-left": " <path d=\"m12 19-7-7 7-7\" /> <path d=\"M19 12H5\" /> ", "arrow-right": " <path d=\"M5 12h14\" /> <path d=\"m12 5 7 7-7 7\" /> ", "arrow-up": " <path d=\"m5 12 7-7 7 7\" /> <path d=\"M12 19V5\" /> ", "arrow-up-circle": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"m16 12-4-4-4 4\" /> <path d=\"M12 16V8\" /> ", "arrow-up-right": " <path d=\"M7 7h10v10\" /> <path d=\"M7 17 17 7\" /> ", "bell": " <path d=\"M10.268 21a2 2 0 0 0 3.464 0\" /> <path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\" /> ", "bookmark": " <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" /> ", "bookmark-plus": " <path d=\"M12 7v6\" /> <path d=\"M15 10H9\" /> <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" /> ", "brush": " <path d=\"m11 10 3 3\" /> <path d=\"M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z\" /> <path d=\"M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031\" /> ", "calendar-check": " <path d=\"M8 2v3\" /> <path d=\"M16 2v3\" /> <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"m9 15 2 2 4-4\" /> ", "calendar-days": " <path d=\"M8 2v3\" /> <path d=\"M16 2v3\" /> <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M8 13h.01\" /> <path d=\"M12 13h.01\" /> <path d=\"M16 13h.01\" /> <path d=\"M8 17h.01\" /> <path d=\"M12 17h.01\" /> <path d=\"M16 17h.01\" /> ", "chart-no-axes-column": " <path d=\"M5 21v-6\" /> <path d=\"M12 21V3\" /> <path d=\"M19 21V9\" /> ", "chart-no-axes-combined": " <path d=\"M12 16v5\" /> <path d=\"M16 14.639V21\" /> <path d=\"M20 10.656V21\" /> <path d=\"m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15\" /> <path d=\"M4 18.463V21\" /> <path d=\"M8 14.656V21\" /> ", "check": " <path d=\"M20 6 9 17l-5-5\" /> ", "chevron-down": " <path d=\"m6 9 6 6 6-6\" /> ", "chevron-left": " <path d=\"m15 18-6-6 6-6\" /> ", "chevron-right": " <path d=\"m9 18 6-6-6-6\" /> ", "circle-question-mark": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5\" /> <path d=\"M12 17h.01\" /> ", "clipboard": " <rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\" /> <path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\" /> ", "copy": " <rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" /> <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" /> ", "cpu": " <path d=\"M12 20v2\" /> <path d=\"M12 2v2\" /> <path d=\"M17 20v2\" /> <path d=\"M17 2v2\" /> <path d=\"M2 12h2\" /> <path d=\"M2 17h2\" /> <path d=\"M2 7h2\" /> <path d=\"M20 12h2\" /> <path d=\"M20 17h2\" /> <path d=\"M20 7h2\" /> <path d=\"M7 20v2\" /> <path d=\"M7 2v2\" /> <rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\" /> <rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\" /> ", "download": " <path d=\"M12 15V3\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> <path d=\"m7 10 5 5 5-5\" /> ", "fingerprint": " <path d=\"M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4\" /> <path d=\"M14 13.12c0 2.38 0 6.38-1 8.88\" /> <path d=\"M17.29 21.02c.12-.6.43-2.3.5-3.02\" /> <path d=\"M2 12a10 10 0 0 1 18-6\" /> <path d=\"M2 16h.01\" /> <path d=\"M21.8 16c.2-2 .131-5.354 0-6\" /> <path d=\"M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2\" /> <path d=\"M8.65 22c.21-.66.45-1.32.57-2\" /> <path d=\"M9 6.8a6 6 0 0 1 9 5.2v2\" /> ", "flag": " <path d=\"M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528\" /> ", "flask-conical": " <path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\" /> <path d=\"M6.453 15h11.094\" /> <path d=\"M8.5 2h7\" /> ", "folder-open": " <path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\" /> ", "ghost": " <path d=\"M15 10v1\" /> <path d=\"M7.528 20.472a1.6 1.6 0 0 1 2.277 0l1.057 1.056a1.6 1.6 0 0 0 2.276 0l1.057-1.056a1.6 1.6 0 0 1 2.277 0l1.114 1.114a1.4 1.4 0 0 0 2.414-1V10a8 8 0 0 0-16 0v10.586a1.4 1.4 0 0 0 2.414 1z\" /> <path d=\"M9 10v1\" /> ", "globe": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" /> <path d=\"M2 12h20\" /> ", "group": " <path d=\"M3 7V5c0-1.1.9-2 2-2h2\" /> <path d=\"M17 3h2c1.1 0 2 .9 2 2v2\" /> <path d=\"M21 17v2c0 1.1-.9 2-2 2h-2\" /> <path d=\"M7 21H5c-1.1 0-2-.9-2-2v-2\" /> <rect width=\"7\" height=\"5\" x=\"7\" y=\"7\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"10\" y=\"12\" rx=\"1\" /> ", "heading": " <path d=\"M18 20V4\" /> <path d=\"M6 12h12\" /> <path d=\"M6 20V4\" /> ", "history": " <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> <path d=\"M12 7v5l4 2\" /> ", "home": " <path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" /> <path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" /> ", "import": " <path d=\"M12 3v12\" /> <path d=\"m8 11 4 4 4-4\" /> <path d=\"M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4\" /> ", "inbox": " <polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" /> <path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11\" /> ", "info": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 16v-4\" /> <path d=\"M12 8h.01\" /> ", "inspect": " <path d=\"M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z\" /> <path d=\"M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6\" /> ", "key": " <path d=\"m2 21 9.6-9.6\" /> <path d=\"m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19\" /> <circle cx=\"15.5\" cy=\"7.5\" r=\"5.5\" /> ", "layers": " <path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" /> <path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" /> <path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" /> ", "layout": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M9 21V9\" /> ", "layout-dashboard": " <rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\" /> ", "link": " <path d=\"m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13\" /> <path d=\"m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11\" /> <path d=\"m9 15 6-6\" /> ", "list-filter": " <path d=\"M2 5h20\" /> <path d=\"M6 12h12\" /> <path d=\"M9 19h6\" /> ", "map": " <path d=\"M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z\" /> <path d=\"M15 5.764v15\" /> <path d=\"M9 3.236v15\" /> ", "maximize-2": " <path d=\"M15 3h6v6\" /> <path d=\"m21 3-7 7\" /> <path d=\"m3 21 7-7\" /> <path d=\"M9 21H3v-6\" /> ", "memory-stick": " <path d=\"M12 12v-2\" /> <path d=\"M12 18v-2\" /> <path d=\"M16 12v-2\" /> <path d=\"M16 18v-2\" /> <path d=\"M2 11h1.5\" /> <path d=\"M20 18v-2\" /> <path d=\"M20.5 11H22\" /> <path d=\"M4 18v-2\" /> <path d=\"M8 12v-2\" /> <path d=\"M8 18v-2\" /> <rect x=\"2\" y=\"6\" width=\"20\" height=\"10\" rx=\"2\" /> ", "menu": " <path d=\"M4 5h16\" /> <path d=\"M4 12h16\" /> <path d=\"M4 19h16\" /> ", "mouse-pointer-2": " <path d=\"M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z\" /> ", "move": " <path d=\"M12 2v20\" /> <path d=\"m15 19-3 3-3-3\" /> <path d=\"m19 9 3 3-3 3\" /> <path d=\"M2 12h20\" /> <path d=\"m5 9-3 3 3 3\" /> <path d=\"m9 5 3-3 3 3\" /> ", "navigation": " <path d=\"M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z\" /> ", "network": " <rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" /> <rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" /> <rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\" /> <path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\" /> <path d=\"M12 12V8\" /> ", "palette": " <path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\" /> <circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" /> ", "panel-right": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> ", "panel-right-close": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> <path d=\"m8 9 3 3-3 3\" /> ", "panel-right-open": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> <path d=\"m10 15-3-3 3-3\" /> ", "panel-top": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> ", "panels-top-left": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M9 21V9\" /> ", "pause": " <rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" /> <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" /> ", "pin": " <path d=\"M12 17v5\" /> <path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\" /> ", "pin-off": " <path d=\"M12 17v5\" /> <path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\" /> <path d=\"m2 2 20 20\" /> <path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\" /> ", "play": " <path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" /> ", "plus": " <path d=\"M5 12h14\" /> <path d=\"M12 5v14\" /> ", "presentation": " <path d=\"M2 3h20\" /> <path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\" /> <path d=\"m7 21 5-5 5 5\" /> ", "radio": " <path d=\"M16.247 7.761a6 6 0 0 1 0 8.478\" /> <path d=\"M19.075 4.933a10 10 0 0 1 0 14.134\" /> <path d=\"M4.925 19.067a10 10 0 0 1 0-14.134\" /> <path d=\"M7.753 16.239a6 6 0 0 1 0-8.478\" /> <circle cx=\"12\" cy=\"12\" r=\"2\" /> ", "radio-tower": " <path d=\"M4.9 16.1C1 12.2 1 5.8 4.9 1.9\" /> <path d=\"M7.8 4.7a6.14 6.14 0 0 0-.8 7.5\" /> <circle cx=\"12\" cy=\"9\" r=\"2\" /> <path d=\"M16.2 4.8c2 2 2.26 5.11.8 7.47\" /> <path d=\"M19.1 1.9a9.96 9.96 0 0 1 0 14.1\" /> <path d=\"M9.5 18h5\" /> <path d=\"m8 22 4-11 4 11\" /> ", "refresh-cw": " <path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /> <path d=\"M21 3v5h-5\" /> <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /> <path d=\"M8 16H3v5\" /> ", "repeat": " <path d=\"m17 2 4 4-4 4\" /> <path d=\"M3 11v-1a4 4 0 0 1 4-4h14\" /> <path d=\"m7 22-4-4 4-4\" /> <path d=\"M21 13v1a4 4 0 0 1-4 4H3\" /> ", "ribbon": " <path d=\"M12 11.22C11 9.997 10 9 10 8a2 2 0 0 1 4 0c0 1-.998 2.002-2.01 3.22\" /> <path d=\"m12 18 2.57-3.5\" /> <path d=\"M6.243 9.016a7 7 0 0 1 11.507-.009\" /> <path d=\"M9.35 14.53 12 11.22\" /> <path d=\"M9.35 14.53C7.728 12.246 6 10.221 6 7a6 5 0 0 1 12 0c-.005 3.22-1.778 5.235-3.43 7.5l3.557 4.527a1 1 0 0 1-.203 1.43l-1.894 1.36a1 1 0 0 1-1.384-.215L12 18l-2.679 3.593a1 1 0 0 1-1.39.213l-1.865-1.353a1 1 0 0 1-.203-1.422z\" /> ", "rotate-ccw": " <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> ", "route": " <path d=\"M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15\" /> <circle cx=\"18\" cy=\"19\" r=\"3\" /> <circle cx=\"6\" cy=\"5\" r=\"3\" /> ", "router": " <rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" /> <path d=\"M6.01 18H6\" /> <path d=\"M10.01 18H10\" /> <path d=\"M15 10v4\" /> <path d=\"M17.84 7.17a4 4 0 0 0-5.66 0\" /> <path d=\"M20.66 4.34a8 8 0 0 0-11.31 0\" /> ", "rss": " <path d=\"M4 11a9 9 0 0 1 9 9\" /> <path d=\"M4 4a16 16 0 0 1 16 16\" /> <circle cx=\"5\" cy=\"19\" r=\"1\" /> ", "scan-line": " <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <path d=\"M7 12h10\" /> ", "scan-search": " <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> <path d=\"m16 16-1.9-1.9\" /> ", "scroll": " <path d=\"M19 17V5a2 2 0 0 0-2-2H4\" /> <path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\" /> ", "search": " <path d=\"m21 21-4.34-4.34\" /> <circle cx=\"11\" cy=\"11\" r=\"8\" /> ", "section": " <path d=\"M16 5a4 3 0 0 0-8 0c0 4 8 3 8 7a4 3 0 0 1-8 0\" /> <path d=\"M8 19a4 3 0 0 0 8 0c0-4-8-3-8-7a4 3 0 0 1 8 0\" /> ", "settings": " <path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> ", "settings-2": " <path d=\"M14 17H5\" /> <path d=\"M19 7h-9\" /> <circle cx=\"17\" cy=\"17\" r=\"3\" /> <circle cx=\"7\" cy=\"7\" r=\"3\" /> ", "shield": " <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /> ", "shield-check": " <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /> <path d=\"m9 12 2 2 4-4\" /> ", "signal": " <path d=\"M2 20h.01\" /> <path d=\"M7 20v-4\" /> <path d=\"M12 20v-8\" /> <path d=\"M17 20V8\" /> <path d=\"M22 4v16\" /> ", "sliders-horizontal": " <path d=\"M10 5H3\" /> <path d=\"M12 19H3\" /> <path d=\"M14 3v4\" /> <path d=\"M16 17v4\" /> <path d=\"M21 12h-9\" /> <path d=\"M21 19h-5\" /> <path d=\"M21 5h-7\" /> <path d=\"M8 10v4\" /> <path d=\"M8 12H3\" /> ", "snowflake": " <path d=\"m10 20-1.25-2.5L6 18\" /> <path d=\"M10 4 8.75 6.5 6 6\" /> <path d=\"m14 20 1.25-2.5L18 18\" /> <path d=\"m14 4 1.25 2.5L18 6\" /> <path d=\"m17 21-3-6h-4\" /> <path d=\"m17 3-3 6 1.5 3\" /> <path d=\"M2 12h6.5L10 9\" /> <path d=\"m20 10-1.5 2 1.5 2\" /> <path d=\"M22 12h-6.5L14 15\" /> <path d=\"m4 10 1.5 2L4 14\" /> <path d=\"m7 21 3-6-1.5-3\" /> <path d=\"m7 3 3 6h4\" /> ", "split": " <path d=\"M16 3h5v5\" /> <path d=\"M8 3H3v5\" /> <path d=\"M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3\" /> <path d=\"m15 9 6-6\" /> ", "square-terminal": " <path d=\"m7 11 2-2-2-2\" /> <path d=\"M11 13h4\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\" /> ", "stamp": " <path d=\"M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13\" /> <path d=\"M20 15.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1z\" /> <path d=\"M5 22h14\" /> ", "summary": " <path d=\"M15 4H7\" /> <path d=\"m18 16 3 3-3 3\" /> <path d=\"M3 4v13a2 2 0 0 0 2 2h16\" /> <path d=\"M7 14h7\" /> <path d=\"M7 9h12\" /> ", "table": " <path d=\"M12 3v18\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M3 15h18\" /> ", "text": " <path d=\"M21 5H3\" /> <path d=\"M15 12H3\" /> <path d=\"M17 19H3\" /> ", "trash-2": " <path d=\"M10 11v6\" /> <path d=\"M14 11v6\" /> <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" /> <path d=\"M3 6h18\" /> <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" /> ", "trending-up": " <path d=\"M16 7h6v6\" /> <path d=\"m22 7-8.5 8.5-5-5L2 17\" /> ", "triangle-alert": " <path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /> <path d=\"M12 9v4\" /> <path d=\"M12 17h.01\" /> ", "undo-2": " <path d=\"M9 14 4 9l5-5\" /> <path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11\" /> ", "upload": " <path d=\"M12 3v12\" /> <path d=\"m17 8-5-5-5 5\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> ", "watch": " <path d=\"M12 10v2.2l1.6 1\" /> <path d=\"m16.13 7.66-.81-4.05a2 2 0 0 0-2-1.61h-2.68a2 2 0 0 0-2 1.61l-.78 4.05\" /> <path d=\"m7.88 16.36.8 4a2 2 0 0 0 2 1.61h2.72a2 2 0 0 0 2-1.61l.81-4.05\" /> <circle cx=\"12\" cy=\"12\" r=\"6\" /> ", "x": " <path d=\"M18 6 6 18\" /> <path d=\"m6 6 12 12\" /> "};
+const icons={"activity": " <path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\" /> ", "app-window": " <rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /> <path d=\"M14 4v4\" /> <path d=\"M18 4v4\" /> <path d=\"M2 8h20\" /> ", "arrow-down": " <path d=\"M12 5v14\" /> <path d=\"m19 12-7 7-7-7\" /> ", "arrow-down-left": " <path d=\"M17 7 7 17\" /> <path d=\"M17 17H7V7\" /> ", "arrow-left": " <path d=\"m12 19-7-7 7-7\" /> <path d=\"M19 12H5\" /> ", "arrow-right": " <path d=\"M5 12h14\" /> <path d=\"m12 5 7 7-7 7\" /> ", "arrow-up": " <path d=\"m5 12 7-7 7 7\" /> <path d=\"M12 19V5\" /> ", "arrow-up-circle": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"m16 12-4-4-4 4\" /> <path d=\"M12 16V8\" /> ", "arrow-up-right": " <path d=\"M7 7h10v10\" /> <path d=\"M7 17 17 7\" /> ", "bell": " <path d=\"M10.268 21a2 2 0 0 0 3.464 0\" /> <path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\" /> ", "bookmark": " <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" /> ", "bookmark-plus": " <path d=\"M12 7v6\" /> <path d=\"M15 10H9\" /> <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" /> ", "brush": " <path d=\"m11 10 3 3\" /> <path d=\"M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z\" /> <path d=\"M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031\" /> ", "cable": " <path d=\"M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z\" /> <path d=\"M17 21v-2\" /> <path d=\"M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10\" /> <path d=\"M21 21v-2\" /> <path d=\"M3 5V3\" /> <path d=\"M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z\" /> <path d=\"M7 5V3\" /> ", "calendar-check": " <path d=\"M8 2v3\" /> <path d=\"M16 2v3\" /> <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"m9 15 2 2 4-4\" /> ", "calendar-days": " <path d=\"M8 2v3\" /> <path d=\"M16 2v3\" /> <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M8 13h.01\" /> <path d=\"M12 13h.01\" /> <path d=\"M16 13h.01\" /> <path d=\"M8 17h.01\" /> <path d=\"M12 17h.01\" /> <path d=\"M16 17h.01\" /> ", "chart-no-axes-column": " <path d=\"M5 21v-6\" /> <path d=\"M12 21V3\" /> <path d=\"M19 21V9\" /> ", "chart-no-axes-combined": " <path d=\"M12 16v5\" /> <path d=\"M16 14.639V21\" /> <path d=\"M20 10.656V21\" /> <path d=\"m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15\" /> <path d=\"M4 18.463V21\" /> <path d=\"M8 14.656V21\" /> ", "check": " <path d=\"M20 6 9 17l-5-5\" /> ", "chevron-down": " <path d=\"m6 9 6 6 6-6\" /> ", "chevron-left": " <path d=\"m15 18-6-6 6-6\" /> ", "chevron-right": " <path d=\"m9 18 6-6-6-6\" /> ", "circle-question-mark": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5\" /> <path d=\"M12 17h.01\" /> ", "clipboard": " <rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\" /> <path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\" /> ", "copy": " <rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" /> <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" /> ", "cpu": " <path d=\"M12 20v2\" /> <path d=\"M12 2v2\" /> <path d=\"M17 20v2\" /> <path d=\"M17 2v2\" /> <path d=\"M2 12h2\" /> <path d=\"M2 17h2\" /> <path d=\"M2 7h2\" /> <path d=\"M20 12h2\" /> <path d=\"M20 17h2\" /> <path d=\"M20 7h2\" /> <path d=\"M7 20v2\" /> <path d=\"M7 2v2\" /> <rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\" /> <rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\" /> ", "download": " <path d=\"M12 15V3\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> <path d=\"m7 10 5 5 5-5\" /> ", "fingerprint": " <path d=\"M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4\" /> <path d=\"M14 13.12c0 2.38 0 6.38-1 8.88\" /> <path d=\"M17.29 21.02c.12-.6.43-2.3.5-3.02\" /> <path d=\"M2 12a10 10 0 0 1 18-6\" /> <path d=\"M2 16h.01\" /> <path d=\"M21.8 16c.2-2 .131-5.354 0-6\" /> <path d=\"M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2\" /> <path d=\"M8.65 22c.21-.66.45-1.32.57-2\" /> <path d=\"M9 6.8a6 6 0 0 1 9 5.2v2\" /> ", "flag": " <path d=\"M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528\" /> ", "flask-conical": " <path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\" /> <path d=\"M6.453 15h11.094\" /> <path d=\"M8.5 2h7\" /> ", "folder-open": " <path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\" /> ", "ghost": " <path d=\"M15 10v1\" /> <path d=\"M7.528 20.472a1.6 1.6 0 0 1 2.277 0l1.057 1.056a1.6 1.6 0 0 0 2.276 0l1.057-1.056a1.6 1.6 0 0 1 2.277 0l1.114 1.114a1.4 1.4 0 0 0 2.414-1V10a8 8 0 0 0-16 0v10.586a1.4 1.4 0 0 0 2.414 1z\" /> <path d=\"M9 10v1\" /> ", "globe": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" /> <path d=\"M2 12h20\" /> ", "group": " <path d=\"M3 7V5c0-1.1.9-2 2-2h2\" /> <path d=\"M17 3h2c1.1 0 2 .9 2 2v2\" /> <path d=\"M21 17v2c0 1.1-.9 2-2 2h-2\" /> <path d=\"M7 21H5c-1.1 0-2-.9-2-2v-2\" /> <rect width=\"7\" height=\"5\" x=\"7\" y=\"7\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"10\" y=\"12\" rx=\"1\" /> ", "heading": " <path d=\"M18 20V4\" /> <path d=\"M6 12h12\" /> <path d=\"M6 20V4\" /> ", "history": " <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> <path d=\"M12 7v5l4 2\" /> ", "home": " <path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" /> <path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" /> ", "import": " <path d=\"M12 3v12\" /> <path d=\"m8 11 4 4 4-4\" /> <path d=\"M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4\" /> ", "inbox": " <polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" /> <path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11\" /> ", "info": " <circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 16v-4\" /> <path d=\"M12 8h.01\" /> ", "inspect": " <path d=\"M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z\" /> <path d=\"M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6\" /> ", "key": " <path d=\"m2 21 9.6-9.6\" /> <path d=\"m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19\" /> <circle cx=\"15.5\" cy=\"7.5\" r=\"5.5\" /> ", "layers": " <path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" /> <path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" /> <path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" /> ", "layout": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M9 21V9\" /> ", "layout-dashboard": " <rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\" /> ", "link": " <path d=\"m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13\" /> <path d=\"m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11\" /> <path d=\"m9 15 6-6\" /> ", "list-filter": " <path d=\"M2 5h20\" /> <path d=\"M6 12h12\" /> <path d=\"M9 19h6\" /> ", "map": " <path d=\"M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z\" /> <path d=\"M15 5.764v15\" /> <path d=\"M9 3.236v15\" /> ", "maximize-2": " <path d=\"M15 3h6v6\" /> <path d=\"m21 3-7 7\" /> <path d=\"m3 21 7-7\" /> <path d=\"M9 21H3v-6\" /> ", "memory-stick": " <path d=\"M12 12v-2\" /> <path d=\"M12 18v-2\" /> <path d=\"M16 12v-2\" /> <path d=\"M16 18v-2\" /> <path d=\"M2 11h1.5\" /> <path d=\"M20 18v-2\" /> <path d=\"M20.5 11H22\" /> <path d=\"M4 18v-2\" /> <path d=\"M8 12v-2\" /> <path d=\"M8 18v-2\" /> <rect x=\"2\" y=\"6\" width=\"20\" height=\"10\" rx=\"2\" /> ", "menu": " <path d=\"M4 5h16\" /> <path d=\"M4 12h16\" /> <path d=\"M4 19h16\" /> ", "mouse-pointer-2": " <path d=\"M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z\" /> ", "move": " <path d=\"M12 2v20\" /> <path d=\"m15 19-3 3-3-3\" /> <path d=\"m19 9 3 3-3 3\" /> <path d=\"M2 12h20\" /> <path d=\"m5 9-3 3 3 3\" /> <path d=\"m9 5 3-3 3 3\" /> ", "navigation": " <path d=\"M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z\" /> ", "network": " <rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" /> <rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\" /> <rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\" /> <path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\" /> <path d=\"M12 12V8\" /> ", "palette": " <path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\" /> <circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" /> ", "panel-right": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> ", "panel-right-close": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> <path d=\"m8 9 3 3-3 3\" /> ", "panel-right-open": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" /> <path d=\"m10 15-3-3 3-3\" /> ", "panel-top": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> ", "panels-top-left": " <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M9 21V9\" /> ", "pause": " <rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" /> <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" /> ", "pin": " <path d=\"M12 17v5\" /> <path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\" /> ", "pin-off": " <path d=\"M12 17v5\" /> <path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\" /> <path d=\"m2 2 20 20\" /> <path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\" /> ", "play": " <path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" /> ", "plus": " <path d=\"M5 12h14\" /> <path d=\"M12 5v14\" /> ", "presentation": " <path d=\"M2 3h20\" /> <path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\" /> <path d=\"m7 21 5-5 5 5\" /> ", "radio": " <path d=\"M16.247 7.761a6 6 0 0 1 0 8.478\" /> <path d=\"M19.075 4.933a10 10 0 0 1 0 14.134\" /> <path d=\"M4.925 19.067a10 10 0 0 1 0-14.134\" /> <path d=\"M7.753 16.239a6 6 0 0 1 0-8.478\" /> <circle cx=\"12\" cy=\"12\" r=\"2\" /> ", "radio-tower": " <path d=\"M4.9 16.1C1 12.2 1 5.8 4.9 1.9\" /> <path d=\"M7.8 4.7a6.14 6.14 0 0 0-.8 7.5\" /> <circle cx=\"12\" cy=\"9\" r=\"2\" /> <path d=\"M16.2 4.8c2 2 2.26 5.11.8 7.47\" /> <path d=\"M19.1 1.9a9.96 9.96 0 0 1 0 14.1\" /> <path d=\"M9.5 18h5\" /> <path d=\"m8 22 4-11 4 11\" /> ", "refresh-cw": " <path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /> <path d=\"M21 3v5h-5\" /> <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /> <path d=\"M8 16H3v5\" /> ", "repeat": " <path d=\"m17 2 4 4-4 4\" /> <path d=\"M3 11v-1a4 4 0 0 1 4-4h14\" /> <path d=\"m7 22-4-4 4-4\" /> <path d=\"M21 13v1a4 4 0 0 1-4 4H3\" /> ", "ribbon": " <path d=\"M12 11.22C11 9.997 10 9 10 8a2 2 0 0 1 4 0c0 1-.998 2.002-2.01 3.22\" /> <path d=\"m12 18 2.57-3.5\" /> <path d=\"M6.243 9.016a7 7 0 0 1 11.507-.009\" /> <path d=\"M9.35 14.53 12 11.22\" /> <path d=\"M9.35 14.53C7.728 12.246 6 10.221 6 7a6 5 0 0 1 12 0c-.005 3.22-1.778 5.235-3.43 7.5l3.557 4.527a1 1 0 0 1-.203 1.43l-1.894 1.36a1 1 0 0 1-1.384-.215L12 18l-2.679 3.593a1 1 0 0 1-1.39.213l-1.865-1.353a1 1 0 0 1-.203-1.422z\" /> ", "rotate-ccw": " <path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> ", "route": " <path d=\"M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15\" /> <circle cx=\"18\" cy=\"19\" r=\"3\" /> <circle cx=\"6\" cy=\"5\" r=\"3\" /> ", "router": " <rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" /> <path d=\"M6.01 18H6\" /> <path d=\"M10.01 18H10\" /> <path d=\"M15 10v4\" /> <path d=\"M17.84 7.17a4 4 0 0 0-5.66 0\" /> <path d=\"M20.66 4.34a8 8 0 0 0-11.31 0\" /> ", "rss": " <path d=\"M4 11a9 9 0 0 1 9 9\" /> <path d=\"M4 4a16 16 0 0 1 16 16\" /> <circle cx=\"5\" cy=\"19\" r=\"1\" /> ", "scan-line": " <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <path d=\"M7 12h10\" /> ", "scan-search": " <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> <path d=\"m16 16-1.9-1.9\" /> ", "scroll": " <path d=\"M19 17V5a2 2 0 0 0-2-2H4\" /> <path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\" /> ", "search": " <path d=\"m21 21-4.34-4.34\" /> <circle cx=\"11\" cy=\"11\" r=\"8\" /> ", "section": " <path d=\"M16 5a4 3 0 0 0-8 0c0 4 8 3 8 7a4 3 0 0 1-8 0\" /> <path d=\"M8 19a4 3 0 0 0 8 0c0-4-8-3-8-7a4 3 0 0 1 8 0\" /> ", "settings": " <path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" /> ", "settings-2": " <path d=\"M14 17H5\" /> <path d=\"M19 7h-9\" /> <circle cx=\"17\" cy=\"17\" r=\"3\" /> <circle cx=\"7\" cy=\"7\" r=\"3\" /> ", "share-2": " <circle cx=\"18\" cy=\"5\" r=\"3\" /> <circle cx=\"6\" cy=\"12\" r=\"3\" /> <circle cx=\"18\" cy=\"19\" r=\"3\" /> <line x1=\"8.59\" x2=\"15.42\" y1=\"13.51\" y2=\"17.49\" /> <line x1=\"15.41\" x2=\"8.59\" y1=\"6.51\" y2=\"10.49\" /> ", "shield": " <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /> ", "shield-check": " <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /> <path d=\"m9 12 2 2 4-4\" /> ", "signal": " <path d=\"M2 20h.01\" /> <path d=\"M7 20v-4\" /> <path d=\"M12 20v-8\" /> <path d=\"M17 20V8\" /> <path d=\"M22 4v16\" /> ", "sliders-horizontal": " <path d=\"M10 5H3\" /> <path d=\"M12 19H3\" /> <path d=\"M14 3v4\" /> <path d=\"M16 17v4\" /> <path d=\"M21 12h-9\" /> <path d=\"M21 19h-5\" /> <path d=\"M21 5h-7\" /> <path d=\"M8 10v4\" /> <path d=\"M8 12H3\" /> ", "snowflake": " <path d=\"m10 20-1.25-2.5L6 18\" /> <path d=\"M10 4 8.75 6.5 6 6\" /> <path d=\"m14 20 1.25-2.5L18 18\" /> <path d=\"m14 4 1.25 2.5L18 6\" /> <path d=\"m17 21-3-6h-4\" /> <path d=\"m17 3-3 6 1.5 3\" /> <path d=\"M2 12h6.5L10 9\" /> <path d=\"m20 10-1.5 2 1.5 2\" /> <path d=\"M22 12h-6.5L14 15\" /> <path d=\"m4 10 1.5 2L4 14\" /> <path d=\"m7 21 3-6-1.5-3\" /> <path d=\"m7 3 3 6h4\" /> ", "split": " <path d=\"M16 3h5v5\" /> <path d=\"M8 3H3v5\" /> <path d=\"M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3\" /> <path d=\"m15 9 6-6\" /> ", "square-terminal": " <path d=\"m7 11 2-2-2-2\" /> <path d=\"M11 13h4\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\" /> ", "stamp": " <path d=\"M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13\" /> <path d=\"M20 15.5a2.5 2.5 0 0 0-2.5-2.5h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1z\" /> <path d=\"M5 22h14\" /> ", "summary": " <path d=\"M15 4H7\" /> <path d=\"m18 16 3 3-3 3\" /> <path d=\"M3 4v13a2 2 0 0 0 2 2h16\" /> <path d=\"M7 14h7\" /> <path d=\"M7 9h12\" /> ", "table": " <path d=\"M12 3v18\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M3 9h18\" /> <path d=\"M3 15h18\" /> ", "text": " <path d=\"M21 5H3\" /> <path d=\"M15 12H3\" /> <path d=\"M17 19H3\" /> ", "trash-2": " <path d=\"M10 11v6\" /> <path d=\"M14 11v6\" /> <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" /> <path d=\"M3 6h18\" /> <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" /> ", "trending-up": " <path d=\"M16 7h6v6\" /> <path d=\"m22 7-8.5 8.5-5-5L2 17\" /> ", "triangle-alert": " <path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /> <path d=\"M12 9v4\" /> <path d=\"M12 17h.01\" /> ", "undo-2": " <path d=\"M9 14 4 9l5-5\" /> <path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11\" /> ", "upload": " <path d=\"M12 3v12\" /> <path d=\"m17 8-5-5-5 5\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> ", "watch": " <path d=\"M12 10v2.2l1.6 1\" /> <path d=\"m16.13 7.66-.81-4.05a2 2 0 0 0-2-1.61h-2.68a2 2 0 0 0-2 1.61l-.78 4.05\" /> <path d=\"m7.88 16.36.8 4a2 2 0 0 0 2 1.61h2.72a2 2 0 0 0 2-1.61l.81-4.05\" /> <circle cx=\"12\" cy=\"12\" r=\"6\" /> ", "x": " <path d=\"M18 6 6 18\" /> <path d=\"m6 6 12 12\" /> "};
 'use strict';
 const el = (id) => document.getElementById(id),
   esc = (v) =>
@@ -11573,6 +11920,7 @@ function settings() {
         btn(S.live ? 'pause' : 'resume', S.live ? 'Pause' : 'Resume', S.live ? 'pause' : 'play'),
       ) +
       braveSettings() +
+      agentPreference() +
       pref('Provider history', 'Keep a record of when your internet was slow or down. While it is on, small test messages go out at least every 30 seconds.',
          btn('pvOpen', 'Provider history', 'calendar-days')) +
       pref('Browser activity','Review request sources, certificate errors and insecure redirects. Choose which checks to record and when to flag a pattern.',
@@ -11871,6 +12219,7 @@ function render() {
   getIcons();
 }
 function go(next, sub = 'all', app = '', query = '') {
+  agentClose();
   ivClose();
   closeTransport();
   closeCase();
@@ -11938,6 +12287,7 @@ async function refresh(action = 'snapshot', params = {}) {
     const data = await request(action, { span, ...params });
     if (seq !== latest) return;
     ivValidate(action, data);
+    agentSnapshot(data);
     if (read && (rowHeld || actionMenu || frozen || brushing || columnsBusy || splitBusy || studioScrub)) {
       held = data;
       return;
@@ -12034,6 +12384,7 @@ async function traceOpen(action) {
 async function dispatch(b) {
   let a = b.dataset.act,
     v = decode(b.dataset.val || '');
+  if (S && a === 'agentManage') return agentOpen(b);
   if (S && a?.startsWith('transport')) return transportAction(a, v, b);
   if (S && (a === 'incident' || a?.startsWith('case'))) return caseAction(a,v,b);
   if (S && runActions.has(a)) return runAction(a, v);
@@ -12243,7 +12594,7 @@ el('shade').onclick = () => {
   render();
 };
 document.addEventListener('keydown', (e) => {
-  if (caseDialog.open || transportDialog.open || ivDialog.open) return;
+  if (caseDialog.open || transportDialog.open || ivDialog.open || agentDialog.open) return;
   if (paletteKeys(e) || reviewKeys(e)) return;
   if (e.key === 'Escape' && inspect) {
     closeDrawer();
@@ -18426,6 +18777,7 @@ function ivClose() {
   const s = ivSession;
   if (!s) return;
   ivSession = null;
+  agentRelease(s);
   aiRelease(s);
   ivDialog.removeAttribute('aria-busy');
   ivDialog.close();
@@ -18753,6 +19105,7 @@ function ivAlertItem(d, f) {
 }
 
 function ivShow(s, d, initial, scroll = 0) {
+  if (s.data !== d) agentRelease(s);
   const site = d.kind === 'spike',
     chart = s.chart;
   const items = d.findings.map((f) => (site ? ivSpikeItem(s, d, f) : ivAlertItem(d, f)));
@@ -18804,6 +19157,7 @@ function ivShow(s, d, initial, scroll = 0) {
       <div><h1 id="ivHeading" title="${esc(label)}">${esc(label)}</h1><p>${esc(title)}</p>
       </div>
       ${site ? '' : aiHeader()}
+      <button id="ivShare" aria-haspopup="dialog" ${s.live ? '' : 'disabled'}>${icon('share-2')}Share this case</button>
       ${s.nested && !s.history.length ? '' : `<button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>`}
     </div>
     <div class="ivStrip${site ? ' withTrace' : ''}">
@@ -19079,6 +19433,7 @@ ivDialog.addEventListener('click', (e) => {
   if (!s) return;
   if (e.target === ivDialog || b?.id === 'ivClose') return ivClose();
   if (!b || s.pending) return;
+  if (b.id === 'ivShare') return agentOpen(b, s);
   if (b.id === 'ivBack') {
     const prev = s.history.pop();
     return ivShow(s, prev.data, prev.section, prev.scroll);
@@ -19462,6 +19817,273 @@ async function aiWatchTick(s, state, force = false) {
     w.busy = false;
   }
 }
+
+// Only the desktop can approve a request. Pairing codes identify pending
+// clients for the user. Neither credentials nor MCP results enter this page.
+const agentDialog = document.createElement('dialog');
+agentDialog.id = 'agentDialog';
+agentDialog.setAttribute('aria-labelledby', 'agTitle');
+document.body.append(agentDialog);
+let agentSession = null, agentCounts = null;
+el('preferences').insertAdjacentHTML('beforebegin',
+  '<button id="agentStatus" hidden data-act="agentManage" aria-haspopup="dialog">' +
+    icon('cable') + '<span></span></button>');
+
+function agentLabel(access) {
+  if (!access?.enabled) return 'Off';
+  const parts = [];
+  if (access.grants) parts.push(N(access.grants) + ' active');
+  if (access.pending) parts.push(N(access.pending) + ' waiting');
+  return parts.join(' · ') || 'Listening';
+}
+function agentPreference() {
+  return `<div class="preference"><div><h3>Agent access · <span id="agState">${agentLabel(agentCounts)}</span></h3>
+    <p>Choose what Codex or Claude can read through MCP. You can also share a single case from an open investigation.</p></div>
+    ${btn('agentManage', 'Manage access', 'cable', '', '', 'aria-haspopup="dialog"')}</div>`;
+}
+function agentBadge(access) {
+  if (agentCounts && access && agentCounts.enabled === access.enabled &&
+      agentCounts.pending === access.pending && agentCounts.grants === access.grants) return;
+  agentCounts = access;
+  const b = el('agentStatus');
+  const label = agentLabel(access);
+  b.hidden = !access?.enabled;
+  b.dataset.active = access?.grants ? 'yes' : 'no';
+  b.title = 'Agent access · ' + label;
+  b.setAttribute('aria-label', b.title);
+  b.querySelector('span').textContent = 'MCP' + (access?.grants ? ' ' + N(access.grants) : '');
+  if (el('agState')) el('agState').textContent = label;
+}
+function agentSnapshot(state) {
+  agentBadge(state.agentAccess);
+  // A native menu can pause or change the workspace under a modal.
+  if (agentSession && state.live !== S.live) agentClose();
+}
+function agentOpen(button, investigation = null) {
+  if (agentSession) return;
+  if (investigation && !investigation.data?.shareId) {
+    el('ivNote').textContent = 'Reopen the investigation to share this case.';
+    return;
+  }
+  const s = (agentSession = { button, investigation, data: investigation?.data });
+  agentDialog.innerHTML = `<div class="agHead">
+    <div><span class="ivKicker">MCP · Read only</span>
+      <h1 id="agTitle" tabindex="-1">${investigation ? 'Share this case' : 'Agent access'}</h1></div>
+    <button data-ag="close" aria-label="Close agent access">${icon('x')}</button>
+    </div><div id="agBody" role="region" aria-label="Access controls">
+    <div id="agNotice" role="status">Reading access settings…</div>
+    <div id="agPanel"></div>
+    <details id="agHistory" hidden><summary>Recent activity</summary><ol></ol></details>
+    </div>`;
+  agentDialog.showModal();
+  el('agTitle').focus();
+  agentRead(s);
+}
+function agentClose() {
+  const s = agentSession;
+  if (!s) return;
+  agentSession = null;
+  clearTimeout(s.timer);
+  agentDialog.close();
+  agentDialog.replaceChildren();
+  if (s.button.isConnected && !s.button.hidden) s.button.focus({ preventScroll: true });
+}
+function agentRelease(s) {
+  if (agentSession?.investigation === s) agentClose();
+  if (!s.sharedRevision) return;
+  const revision = s.sharedRevision, report = s.data;
+  s.sharedRevision = null;
+  request('agentAccess', { op: 'closeCase', revision }).then(({ replacement }) => {
+    if (report.shareId === revision) report.shareId = replacement;
+  }).catch(() =>
+    toast('Could not confirm revocation. Check Agent access in Settings.'),
+  );
+}
+
+const agentScopes = {
+  live: ['Live traffic', 'Device and app rates, top connections and protocols'],
+  history: ['History', 'App totals, trends and comparisons'],
+  alerts: ['Alerts', 'Rule, relative time and review status'],
+  case: ['Single case', ''],
+};
+const agentButton = (action, label, id = '') =>
+  `<button data-ag="${action}" data-key="${esc(id)}">${esc(label)}</button>`;
+const agentTime = (secs) =>
+  secs < 60 ? N(Math.max(0, Math.ceil(secs))) + ' s' : N(Math.ceil(secs / 60)) + ' min';
+const agentCode = (r) => `<code>${esc(r.code)}</code>`;
+function agentRow(r) {
+  const grant = !!r.scopes;
+  const labels = grant ? r.scopes.map((k) => agentScopes[k][0]) : [];
+  if (grant && r.scopes.some((k) => k === 'alerts' || k === 'history'))
+    labels.push('Past ' + N(r.minutes) + ' min');
+  if (r.names) labels.push('App names');
+  return `<div class="agRow" data-session="${esc(r.id)}">
+    <div><strong>${esc(r.client)}</strong> ${agentCode(r)}
+    ${grant ? '<small>' + labels.join(' · ') + '</small>' : ''}<small data-time></small></div>
+    ${grant ? agentButton('revoke', 'Revoke', r.id) :
+      agentButton('deny', 'Deny', r.id) + agentButton('review', 'Review', r.id)}
+    </div>`;
+}
+function agentHome(s) {
+  const { enabled, live, pending, grants } = s.state;
+  const step = 'Ask it to call <code>sillage_access</code>, then compare the code it shows with the request here.';
+  const status = !live ? 'Monitoring paused' : enabled ? 'Listening for requests' : 'Access is off';
+  const hint = !live ? 'Resume monitoring to receive requests.' :
+    enabled ? 'Pausing monitoring or turning off access revokes every approval.' :
+    'Enable requests for this session. Each client needs your approval before it can read anything.';
+  return `<div class="agSwitch"><div><h2>${status}</h2><p>${hint}</p></div>
+    ${!live ? '' : enabled ? agentButton('disable', 'Turn off') : agentButton('enable', 'Enable requests')}</div>
+    ${grants.length ? '<h3>Active access</h3>' + grants.map(agentRow).join('') : ''}
+    ${pending.length ? '<h3>Requests</h3>' + pending.map(agentRow).join('') : ''}
+    ${!pending.length && live ? `<div class="agHelp"><h3>${enabled ? 'Connect a client' : 'Before you connect'}</h3>
+       <p>Configure the Sillage MCP server in Codex or Claude. ${step}</p>
+       <p>${s.data ? 'Approval here covers this investigation only. Closing or changing the case ends that access.' :
+        'For a single alert or spike, open its investigation and choose Share this case.'} The listener turns off after five idle minutes.</p></div>` : ''}`;
+}
+
+function agentReview(s, item) {
+  const spike = s.data?.kind === 'spike';
+  const field = (id, label, durations) => `<label>${label}
+    <select id="${id}">${durations.map((m) => `<option value="${m}">${m} min</option>`).join('')}</select></label>`;
+  const scopes = ['live', 'history', 'alerts'].map((key) =>
+    `<label class="agChoice"><input type="checkbox" name="scope" value="${key}">
+      <span><strong>${agentScopes[key][0]}</strong><small>${agentScopes[key][1]}</small></span></label>`,
+  ).join('');
+  const subject = spike ? 'Pinned site sample' : 'Selected alert';
+  return `<div class="agPair"><div><h2>${esc(item.client)}</h2><span id="agExpires"></span></div>
+    ${agentCode(item)}</div>
+    <p>Client names are unverified. Deny unexpected requests and mismatched codes.</p>
+    <label class="agChoice"><input type="checkbox" id="agMatch">The code matches the one in my client</label>
+    ${s.data ? `<h3>${subject} only</h3><p>${spike ?
+      'Traffic by destination, measured tab downloads and earlier peaks. Tabs and destinations use aliases.' :
+      'Findings, related rules, process and traffic totals, browser matches and connection errors. Sources and destinations use aliases.'}
+      Changing or closing the investigation ends access.</p>` :
+      `<fieldset><legend>Choose what to share</legend>${scopes}</fieldset>`}
+    <div class="agLimits">${field('agDuration', 'Access lasts', [5, 15, 30])}
+      ${s.data ? '' : field('agMinutes', 'Look back', [5, 15, 60])}</div>
+    ${spike ? '' : `<label class="agChoice"><input type="checkbox" id="agNames">Include app names</label>`}
+    <div class="agPreview"><h3>What the client can read</h3><p id="agPreview" role="status"></p>
+      <p>All chats using this connection share access. The client may send results to its provider or keep copies. Network addresses, hostnames and packet contents are excluded. App names can contain personal text.</p>
+    </div><div class="agActions">${agentButton('back', 'Back')}${agentButton('deny', 'Deny', item.id)}
+      ${agentButton('approve', 'Allow access', item.id)}</div>`;
+}
+function agentSelection(s) {
+  const scopes = s.data ? ['case'] :
+    Array.from(agentDialog.querySelectorAll('input[name="scope"]:checked'), (input) => input.value);
+  return {
+    scopes, names: !!el('agNames')?.checked, minutes: +(el('agMinutes')?.value || 5),
+    duration: +el('agDuration').value,
+    ...(s.data ? { revision: s.data.shareId } : {}),
+  };
+}
+function agentPreview(s) {
+  const { scopes, names, minutes, duration } = agentSelection(s);
+  const recent = scopes.includes('history') || scopes.includes('alerts');
+  if (el('agMinutes')) el('agMinutes').disabled = !recent;
+  const summary = scopes.map((key) => agentScopes[key][0]);
+  if (recent) summary.push('Past ' + minutes + ' min');
+  summary.push(names ? 'App names visible' : 'Names hidden', 'Up to 60 reads');
+  el('agPreview').textContent = scopes.length ? summary.join(' · ') : 'Select at least one source to continue.';
+  const allow = agentDialog.querySelector('[data-ag=approve]');
+  allow.textContent = 'Allow for ' + duration + ' min';
+  allow.disabled = !scopes.length || !el('agMatch').checked;
+}
+
+function agentRender(s) {
+  const state = s.state;
+  // A new request must never inherit someone else’s permissions, even
+  // when two clients report the same name. Keep a valid form mounted.
+  const item = state.pending.find((r) => r.id === s.review?.id &&
+    r.code === s.review.code && r.client === s.review.client);
+  if (s.review && !item) {
+    s.review = null;
+    el('agNotice').textContent = 'The request is no longer available.';
+  }
+  const identity = (r) => [r.id, r.code, r.client, r.scopes, r.minutes, r.names];
+  const key = JSON.stringify(item ? identity(item) :
+    [state.enabled, state.live, state.pending.map(identity), state.grants.map(identity)]);
+  if (s.key !== key) {
+    s.key = key;
+    el('agPanel').innerHTML = item ? agentReview(s, item) : agentHome(s);
+    if (item) agentPreview(s);
+    el('agBody').scrollTop = 0;
+    if (item || !agentDialog.contains(document.activeElement)) el('agTitle').focus({ preventScroll: true });
+  }
+  if (item) el('agExpires').textContent = 'Request expires in ' + agentTime(item.expiresIn);
+  for (const row of el('agPanel').querySelectorAll('[data-session]')) {
+    const r = [...state.pending, ...state.grants].find((r) => r.id === row.dataset.session);
+    row.querySelector('[data-time]').textContent = (r.scopes ? N(r.remaining) + ' reads left · ' : '') +
+      'Expires in ' + agentTime(r.expiresIn);
+  }
+  const log = el('agHistory');
+  log.hidden = !!item || !state.log.length;
+  if (!log.hidden) log.querySelector('ol').innerHTML = state.log.map((r) =>
+    `<li><span>${esc(r.client)} ${r.code ? agentCode(r) : ''}</span><span>${esc(r.event)}</span>
+      <span>${r.age < 1 ? 'Now' : agentTime(r.age) + ' ago'}</span></li>`,
+  ).join('');
+}
+async function agentRead(s, op = 'status', fields = {}) {
+  if (s !== agentSession || s.busy) return;
+  clearTimeout(s.timer);
+  const token = (s.ticket = {});
+  s.busy = op !== 'status';
+  el('agPanel').inert = s.busy;
+  try {
+    const state = await request('agentAccess', { op, ...fields });
+    if (s !== agentSession || s.ticket !== token) return;
+    if (!s.state || s.busy || state.enabled !== s.state.enabled ||
+        state.grants.length !== s.state.grants.length) el('agNotice').textContent = ({
+      approve: 'Access approved. The client can now read the selected records.',
+      deny: 'Request denied.', revoke: 'Access revoked.', disable: 'Access is off.',
+    })[op] || '';
+    s.state = state;
+    if (s.busy) s.review = null;
+    agentBadge({ enabled: state.enabled, grants: state.grants.length, pending: state.pending.length });
+    agentRender(s);
+  } catch (err) {
+    if (s !== agentSession || s.ticket !== token) return;
+    s.key = s.review = s.state = null;
+    el('agNotice').textContent = err.message || 'Check access before continuing.';
+    el('agPanel').innerHTML = agentButton('status', 'Retry');
+    el('agHistory').hidden = true;
+  } finally {
+    if (s === agentSession && s.ticket === token) {
+      s.busy = false;
+      el('agPanel').inert = false;
+      if (s.state?.enabled) s.timer = setTimeout(() => agentRead(s), 2000);
+    }
+  }
+}
+agentDialog.addEventListener('cancel', (e) => {
+  e.preventDefault();
+  agentClose();
+});
+agentDialog.addEventListener('change', () => {
+  if (agentSession?.review) agentPreview(agentSession);
+});
+agentDialog.addEventListener('click', (e) => {
+  const s = agentSession, button = e.target.closest('[data-ag]');
+  if (!s || !button) return;
+  const { ag: action, key: accessId } = button.dataset;
+  if (action === 'close') return agentClose();
+  if (s.busy) return;
+  if (['status', 'enable', 'disable'].includes(action)) return agentRead(s, action);
+  if (['deny', 'revoke'].includes(action)) return agentRead(s, action, { accessId });
+  if (action === 'review' || action === 'back') {
+    s.review = s.state.pending.find((r) => r.id === accessId);
+    el('agNotice').textContent = '';
+    return agentRender(s);
+  }
+  if (action !== 'approve' || s.review?.id !== accessId || !el('agMatch').checked) return;
+  const selection = agentSelection(s);
+  if (!selection.scopes.length) return;
+  if (s.investigation) {
+    if (s.investigation !== ivSession || s.data !== ivSession.data || ivSession.pending) return agentClose();
+    // A close during the round trip still releases this exact revision.
+    s.investigation.sharedRevision = s.data.shareId;
+  }
+  agentRead(s, 'approve', { accessId, ...selection });
+});
 
 // Commands recorded with "sillage run". The page only reads saved records.
 // It never starts a command.

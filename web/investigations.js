@@ -10,6 +10,7 @@ function ivClose() {
   const s = ivSession;
   if (!s) return;
   ivSession = null;
+  agentRelease(s);
   aiRelease(s);
   ivDialog.removeAttribute('aria-busy');
   ivDialog.close();
@@ -337,6 +338,7 @@ function ivAlertItem(d, f) {
 }
 
 function ivShow(s, d, initial, scroll = 0) {
+  if (s.data !== d) agentRelease(s);
   const site = d.kind === 'spike',
     chart = s.chart;
   const items = d.findings.map((f) => (site ? ivSpikeItem(s, d, f) : ivAlertItem(d, f)));
@@ -388,6 +390,7 @@ function ivShow(s, d, initial, scroll = 0) {
       <div><h1 id="ivHeading" title="${esc(label)}">${esc(label)}</h1><p>${esc(title)}</p>
       </div>
       ${site ? '' : aiHeader()}
+      <button id="ivShare" aria-haspopup="dialog" ${s.live ? '' : 'disabled'}>${icon('share-2')}Share this case</button>
       ${s.nested && !s.history.length ? '' : `<button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>`}
     </div>
     <div class="ivStrip${site ? ' withTrace' : ''}">
@@ -663,6 +666,7 @@ ivDialog.addEventListener('click', (e) => {
   if (!s) return;
   if (e.target === ivDialog || b?.id === 'ivClose') return ivClose();
   if (!b || s.pending) return;
+  if (b.id === 'ivShare') return agentOpen(b, s);
   if (b.id === 'ivBack') {
     const prev = s.history.pop();
     return ivShow(s, prev.data, prev.section, prev.scroll);

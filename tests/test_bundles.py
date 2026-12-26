@@ -33,10 +33,10 @@ class BundleTests(unittest.TestCase):
                 bundle.stage_macos(target)
 
     def test_both_desktop_shells_accept_the_requests_from_runs_and_the_map(self):
-        wanted = {found for name in ("runs", "pathmap", "check", "provider") for found in
+        wanted = {found for name in ("runs", "pathmap", "check", "provider", "agent") for found in
                   re.findall(r"request\('(\w+)'", (bundle.ROOT / f"web/{name}.js").read_text(encoding="utf-8"))}
         wanted -= {"copy"}  # Each shell copies text itself.
-        self.assertEqual(wanted, {"runs", "run", "removeRun", "map", "check", "provider"})
+        self.assertEqual(wanted, {"runs", "run", "removeRun", "map", "check", "provider", "agentAccess"})
         for path, start in (("scope/Sillage.swift", "let allowed = ["),
                             ("packages/windows/Workbench.cs", "Actions = new HashSet<string> {")):
             text = (bundle.ROOT / path).read_text(encoding="utf-8").split(start, 1)[1]

@@ -767,6 +767,7 @@ function settings() {
         btn(S.live ? 'pause' : 'resume', S.live ? 'Pause' : 'Resume', S.live ? 'pause' : 'play'),
       ) +
       braveSettings() +
+      agentPreference() +
       pref('Provider history', 'Keep a record of when your internet was slow or down. While it is on, small test messages go out at least every 30 seconds.',
          btn('pvOpen', 'Provider history', 'calendar-days')) +
       pref('Browser activity','Review request sources, certificate errors and insecure redirects. Choose which checks to record and when to flag a pattern.',
@@ -1065,6 +1066,7 @@ function render() {
   getIcons();
 }
 function go(next, sub = 'all', app = '', query = '') {
+  agentClose();
   ivClose();
   closeTransport();
   closeCase();
@@ -1132,6 +1134,7 @@ async function refresh(action = 'snapshot', params = {}) {
     const data = await request(action, { span, ...params });
     if (seq !== latest) return;
     ivValidate(action, data);
+    agentSnapshot(data);
     if (read && (rowHeld || actionMenu || frozen || brushing || columnsBusy || splitBusy || studioScrub)) {
       held = data;
       return;
@@ -1228,6 +1231,7 @@ async function traceOpen(action) {
 async function dispatch(b) {
   let a = b.dataset.act,
     v = decode(b.dataset.val || '');
+  if (S && a === 'agentManage') return agentOpen(b);
   if (S && a?.startsWith('transport')) return transportAction(a, v, b);
   if (S && (a === 'incident' || a?.startsWith('case'))) return caseAction(a,v,b);
   if (S && runActions.has(a)) return runAction(a, v);
@@ -1437,7 +1441,7 @@ el('shade').onclick = () => {
   render();
 };
 document.addEventListener('keydown', (e) => {
-  if (caseDialog.open || transportDialog.open || ivDialog.open) return;
+  if (caseDialog.open || transportDialog.open || ivDialog.open || agentDialog.open) return;
   if (paletteKeys(e) || reviewKeys(e)) return;
   if (e.key === 'Escape' && inspect) {
     closeDrawer();

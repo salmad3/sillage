@@ -92,6 +92,7 @@ test-traffic:
 	PYTHON="$(PYTHON)" "$(NODE)" qa/site-traffic.cjs
 	PYTHON="$(PYTHON)" "$(NODE)" qa/investigations.cjs
 	PYTHON="$(PYTHON)" "$(NODE)" qa/advisor.cjs
+	PYTHON="$(PYTHON)" "$(NODE)" qa/agent.cjs
 	PYTHON="$(PYTHON)" "$(NODE)" qa/runs.cjs
 	PYTHON="$(PYTHON)" "$(NODE)" qa/changes.cjs
 	PYTHON="$(PYTHON)" "$(NODE)" qa/map.cjs

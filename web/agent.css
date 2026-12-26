@@ -1,0 +1,346 @@
+/* Match the workbench's compact instrument strip. Keep the code and
+   requesting client together even on the smallest desktop window. */
+.topnav .utilities #agentStatus {
+  color: var(--accent);
+  padding-inline: 7px;
+  font: 12px var(--mono);
+  gap: 5px;
+}
+.topnav .utilities #agentStatus[data-active='yes'] {
+  background: var(--selection);
+}
+#ivShare {
+  border: 1px solid var(--stroke);
+  border-radius: var(--r);
+}
+#agentDialog {
+  --inset: clamp(18px, 2.3vw, 28px);
+  width: min(610px, 94vw);
+  max-height: min(88dvh, 820px);
+  padding: 0;
+  margin: auto;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-panel);
+  box-shadow: var(--popover);
+  font: 430 14px/1.45 Instrument, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+#agentDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+#agentDialog::backdrop {
+  background: rgb(17 21 18 / 48%);
+}
+#agentDialog :is(button, select) {
+  border-radius: var(--r);
+}
+#agentDialog select,
+#agentDialog button:not([data-ag='close'], [data-ag='deny'], [data-ag='back']) {
+  border: 1px solid var(--stroke);
+}
+#agentDialog :is(button, input, select, summary):focus-visible {
+  outline-offset: 2px;
+  outline: 2px solid var(--accent);
+}
+#agentDialog :is([data-ag='approve'], [data-ag='enable']) {
+  background: var(--fg);
+  color: var(--bg);
+  padding-inline: 14px;
+  font-weight: 535;
+}
+#agentDialog :is([data-ag='approve'], [data-ag='enable']):enabled:hover {
+  background: var(--ink2);
+}
+#agentDialog :is([data-ag='revoke'], [data-ag='deny'], [data-ag='disable']):hover {
+  color: var(--accent);
+  background: var(--ae);
+}
+.agHead,
+.agSwitch,
+.agPair,
+.agRow,
+.agLimits,
+.agActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.agHead,
+.agSwitch,
+.agPair,
+.agLimits {
+  justify-content: space-between;
+}
+.agHead {
+  padding: 16px var(--inset);
+  border-bottom: 1px solid var(--line);
+}
+#agTitle {
+  font-size: 23px;
+  outline: none;
+}
+#agBody {
+  padding: 18px var(--inset);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#agentDialog :is(p, small),
+#agHistory li {
+  color: var(--dim);
+  font-size: 13.5px;
+}
+#agentDialog p {
+  margin-top: 5px;
+}
+#agentDialog :is(h3, legend) {
+  margin-top: 17px;
+  font-weight: 535;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  padding: 0;
+}
+#agNotice:not(:empty) {
+  margin-bottom: 14px;
+  color: var(--accent);
+}
+.agHelp,
+#agHistory,
+.agLimits,
+#agentDialog fieldset {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 16px 0 0;
+  padding: 0;
+}
+.agHelp p + p {
+  margin-top: 10px;
+}
+.agPair {
+  background: var(--screen);
+  color: var(--readout);
+  padding: 12px var(--inset);
+  margin: -18px calc(-1 * var(--inset)) 15px;
+}
+#agentDialog .agPair h2 {
+  color: inherit;
+}
+#agExpires {
+  font-size: 13px;
+  color: var(--phosphor);
+}
+#agentDialog code {
+  font: 13px var(--mono);
+  letter-spacing: 0;
+}
+#agentDialog .agPair code {
+  font-size: 24px;
+  letter-spacing: 0.09em;
+}
+.agRow {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.agRow:last-child {
+  padding-bottom: 0;
+  border: 0;
+}
+.agRow > div,
+.agActions [data-ag='back'] {
+  margin-right: auto;
+}
+.agRow strong {
+  margin-right: 6px;
+  font-size: 16px;
+}
+#agentDialog small {
+  display: block;
+}
+#agentDialog legend {
+  float: left;
+  margin: 12px 0 4px;
+}
+.agChoice {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-block: 6px;
+  cursor: pointer;
+  clear: both;
+}
+.agChoice input {
+  margin: 0;
+  cursor: pointer;
+}
+.agLimits {
+  padding-block: 13px 6px;
+  flex-wrap: wrap;
+}
+.agLimits label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.agLimits select {
+  min-width: 92px;
+}
+.agPreview {
+  background: var(--wash);
+  padding: 12px 15px;
+  border-radius: var(--r);
+  margin-block: 12px 16px;
+}
+#agentDialog .agPreview h3 {
+  margin-top: 0;
+}
+#agentDialog #agPreview {
+  color: var(--fg);
+  font-weight: 465;
+}
+#agHistory summary {
+  margin-top: 12px;
+  padding-left: 16px;
+  cursor: pointer;
+  font-weight: 535;
+}
+#agHistory ol {
+  padding: 0;
+  margin: 8px 0 0;
+}
+#agHistory li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  padding: 7px 0;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+/* Leave room for both the access badge and the longest monitor status. */
+@media (max-width: 1360px) {
+  .topnav:has(#agentStatus:not([hidden])) .command kbd {
+    display: none;
+  }
+}
+@media (max-width: 1330px) {
+  .topnav {
+    gap: 12px;
+  }
+  .topnav .utilities {
+    gap: 3px;
+  }
+  .topnav nav button {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 1190px) {
+  .topnav .utilities #agentStatus span {
+    display: none;
+  }
+  .topnav .utilities #siteTraffic {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 1060px) {
+  .topnav .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  #ivShare svg.i {
+    display: none;
+  }
+}
+@media (max-width: 950px) {
+  .topnav {
+    gap: 6px;
+  }
+  .topnav #pages button {
+    padding-inline: 3px;
+  }
+  .topnav .utilities {
+    gap: 1px;
+  }
+  .topnav .utilities #status {
+    margin-right: 6px;
+  }
+}
+@media (max-width: 879px) {
+  .topnav,
+  .topnav nav,
+  .topnav .utilities {
+    height: auto;
+    flex-wrap: wrap;
+  }
+  .topnav {
+    padding-block: 6px;
+  }
+  .topnav nav {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 480px) {
+  .agSwitch,
+  .agLimits label {
+    flex-direction: column;
+    align-items: start;
+  }
+  .agLimits label {
+    gap: 4px;
+  }
+  .agActions {
+    gap: 4px;
+  }
+}
+@media (max-height: 840px), (max-width: 480px) {
+  #agentDialog {
+    max-height: 94dvh;
+  }
+  .agHead,
+  #agBody {
+    padding-block: 10px;
+  }
+  .agPair {
+    margin-top: -10px;
+    margin-bottom: 9px;
+    padding-block: 7px;
+  }
+  #agentDialog fieldset,
+  .agLimits {
+    margin-top: 6px;
+  }
+  .agChoice {
+    padding-block: 3px;
+  }
+}
+@media (max-height: 840px) and (min-width: 481px) {
+  #agentDialog fieldset strong {
+    display: inline-block;
+    width: 108px;
+  }
+  #agentDialog fieldset small {
+    display: inline;
+  }
+}
+@media (max-height: 680px) and (min-width: 481px) {
+  .agHead > div {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: baseline;
+    gap: 14px;
+  }
+}
+@media (max-height: 680px) {
+  .agPreview {
+    padding-block: 8px;
+    margin-block: 8px 12px;
+  }
+  .agLimits {
+    padding-block: 9px 5px;
+  }
+}

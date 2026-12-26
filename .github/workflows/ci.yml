@@ -51,6 +51,10 @@ jobs:
         run: |
           make macos-release OUT="$RUNNER_TEMP/Sillage desktop"
           /usr/bin/python3 -IB scripts/sign_macos.py --check-only "$RUNNER_TEMP/Sillage desktop/sillage-macos-universal.zip"
+      - name: Check MCP approvals in the extracted Mac app
+        run: |
+          unzip -q "$RUNNER_TEMP/Sillage desktop/sillage-macos-universal.zip" -d "$RUNNER_TEMP/mcp"
+          /usr/bin/python3 -IB qa/agent_roundtrip.py "$RUNNER_TEMP/mcp/Sillage.app/Contents/Resources"
       - name: Install locked QA packages
         run: make deps
       - name: Confirm the packed dashboard matches its sources
@@ -184,6 +188,7 @@ jobs:
           node qa/check.cjs
           node qa/provider.cjs
           node qa/advisor.cjs
+          node qa/agent.cjs
           node qa/companion-view.cjs
           node qa/site-popup.cjs
           node qa/precision-popup.cjs
@@ -211,6 +216,10 @@ jobs:
             if ($file.VersionInfo.FileVersion -ne "$version.0") { throw "Unexpected version for $name" }
           }
           "SILLAGE_DESKTOP=$dir" >> $env:GITHUB_ENV
+      - name: Check MCP approvals with the packaged Windows runtime
+        timeout-minutes: 3
+        run: |
+          & "$env:SILLAGE_DESKTOP/runtime/python.exe" -X utf8 -IB qa/agent_roundtrip.py "$env:SILLAGE_DESKTOP/scope"
       - name: Record a real process tree with the packaged command
         timeout-minutes: 3
         run: |
