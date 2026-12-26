@@ -55,7 +55,9 @@ class RecordTests(unittest.TestCase):
         found = provider.report(self.db, NOON, 14, None)
         self.assertEqual((found["provider"], [row["key"] for row in found["providers"]]), ("maple", ["maple", "birch"]))
         self.assertEqual(found["stretches"], [[NOON - DAY, NOON - DAY + 9000]])
-        self.assertEqual(found["totals"], dict(watched=9000, down=dict(count=1, seconds=600), slow=dict(count=1, seconds=120), unclear=dict(down=dict(count=0, seconds=0), slow=dict(count=0, seconds=0))))
+        # The two marks join on the chart, but the minute between them was unobserved.
+        self.assertEqual(found["totals"], dict(watched=7200 + 1740, down=dict(count=1, seconds=600), slow=dict(count=1, seconds=120), unclear=dict(down=dict(count=0, seconds=0), slow=dict(count=0, seconds=0))))
+        self.assertEqual(found["providers"][0]["watched"], found["totals"]["watched"])
         self.assertEqual([row["place"] for row in found["spells"]], ["beyond", "beyond", "home"])
         self.assertEqual((len(found["edges"]), found["since"]), (15, NOON - DAY))
         self.assertTrue(found["edges"][-2] <= NOON < found["edges"][-1])
@@ -73,6 +75,20 @@ class RecordTests(unittest.TestCase):
         found = provider.report(self.db, NOON, 14, None)
         self.assertEqual((found["totals"]["watched"], found["totals"]["down"]), (NOON - edge, dict(count=1, seconds=400)))
         self.assertEqual((found["totals"]["unclear"]["down"], found["spells"][0]["first"]), (dict(count=1, seconds=300), edge - 600))
+
+    def test_provider_selection_counts_only_observed_time_in_the_requested_days(self):
+        edge = habits.midnight(habits.day_of(NOON) - 13)
+        provider.save_stretch(self.db, edge - 60 * DAY, edge + 60, MAPLE)
+        provider.save_stretch(self.db, NOON - 1800, NOON, OTHER)
+        found = provider.report(self.db, NOON, 14, None)
+        self.assertEqual(found["provider"], OTHER.key)
+        self.assertEqual([p["watched"] for p in found["providers"]], [1800, 60])
+
+    def test_display_joins_cannot_turn_isolated_observations_into_coverage(self):
+        for n in range(10):
+            t = NOON - n * 120
+            provider.save_stretch(self.db, t, t, MAPLE)
+        self.assertEqual(provider.report(self.db, NOON, 14, None)["totals"]["watched"], 0)
 
     def test_an_empty_record(self):
         found = provider.report(self.db, NOON, 90, None)

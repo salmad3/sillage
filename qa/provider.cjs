@@ -149,6 +149,15 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   await page.getByRole('button', { name: 'Try again' }).click();
   await page.getByRole('heading', { name: 'Provider history needs seven days of history' }).waitFor();
   await shot('short');
+  await page.evaluate(() => {
+    test.pages.short.enabled = true;
+    return fetchProvider(true);
+  });
+  assert.match(await page.locator('.pv').innerText(), /resume.*seven days/i);
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await page.getByText('Not recording').waitFor();
+  assert.deepEqual(await turned(), [true, false, false]);
+  await show('short');
   await page.getByRole('button', { name: 'Open Settings' }).click();
   await page.locator('#content [data-act="pvOpen"]').click();
   await page.locator('.pv').waitFor();

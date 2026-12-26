@@ -1363,9 +1363,13 @@ async function dispatch(b) {
         +v < S.retention &&
         !confirm(
           'Permanently remove activity older than the new history window?' +
-            (S.retention < 604800 ? '' : ' This also turns off Changes and erases its daily record.'),
+            (S.retention < 604800 ? '' : ' This also erases the daily record for Changes and provider history.') +
+            (S.providerEnabled ? ' Provider checks pause until you choose seven days again.' : ''),
         )
       )
+        return;
+      if (+v === 604800 && S.providerEnabled &&
+          !confirm('Choosing seven days will resume provider checks. Sillage sends small test messages to your router, provider and companies your apps use. Continue?'))
         return;
       resetExplore();
       historyData = null;

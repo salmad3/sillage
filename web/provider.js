@@ -102,7 +102,9 @@ function providerPage() {
   const back = btn('pvClose', 'Map', 'chevron-left', 'ckBack');
   const alert = pvError ? `<p class="mpNote" role="alert">${esc(pvError)}</p>` : '';
   if (!d.spells) return `<section class="mp pv">${back}${alert}${pvError ? btn('pvReload', 'Try again', 'refresh-cw') : '<div class="blank">Reading the history…</div>'}</section>`;
-  if (!d.kept) return `<section class="mp pv">${back}${pvIntro('Provider history needs seven days of history', 'Choose seven days in Settings, then turn it on here.')}
+  if (!d.kept) return `<section class="mp pv">${back}${alert}${pvIntro('Provider history needs seven days of history', d.enabled ?
+    'Checks are paused. They resume when you choose seven days in Settings.' : 'Choose seven days in Settings, then turn it on here.')}
+    ${d.enabled ? btn('pvOff', 'Stop recording', 'x') : ''}
     ${btn('nav', 'Open Settings', 'settings-2', 'primary', 'settings')}</section>`;
   if (!d.enabled && !d.recorded) return `<section class="mp pv">${back}${alert}${pvIntro('How steady is your internet?', 'Keep a record of when it was slow or down, and whether that began at home or beyond your router.')}
     <div class="ckForm">${btn('pvOn', 'Start recording', 'activity', 'primary')}<p>${pvConsent}</p></div></section>`;

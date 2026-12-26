@@ -59,9 +59,10 @@ def erase(db):
         db.execute("DELETE FROM " + table)
 
 
-def _providers(db, since):
+def _providers(db, since, now):
     """Return every provider in use since then, the most watched first. The latest name counts."""
-    rows = db.execute("SELECT isp,name,last-first FROM net_stretches WHERE last>=? ORDER BY first", (since,)).fetchall()
+    rows = db.execute("""SELECT isp,name,min(last,?)-max(first,?) FROM net_stretches
+                         WHERE last>=? AND first<=? ORDER BY first""", (now, since, since, now))
     found = {}
     for key, name, seconds in rows:
         found[key] = dict(key=key, name=name, watched=found.get(key, {}).get("watched", 0) + seconds)
@@ -124,21 +125,23 @@ def report(db, t, days, chosen):
         raise ValueError("Unknown time range")
     today = habits.day_of(t)
     edges = [habits.midnight(today - days + 1 + index) for index in range(days + 1)]
-    providers = _providers(db, edges[0])
+    providers = _providers(db, edges[0], t)
     if chosen not in [row["key"] for row in providers]:
         chosen = providers[0]["key"] if providers else None
-    where = "WHERE last>=? AND isp=? ORDER BY first"
-    stretches = db.execute("SELECT first,last FROM net_stretches " + where, (edges[0], chosen)).fetchall()
-    rows = db.execute("SELECT first,last,kind,place,app,stop,ms,usual,lost FROM net_spells " + where, (edges[0], chosen)).fetchall()
+    where = "WHERE last>=? AND first<=? AND isp=? ORDER BY first"
+    args = edges[0], t, chosen
+    stretches = db.execute("SELECT first,min(last,?) FROM net_stretches " + where, (t, *args)).fetchall()
+    rows = db.execute("SELECT first,min(last,?),kind,place,app,stop,ms,usual,lost FROM net_spells " + where, (t, *args)).fetchall()
     names = ("first", "last", "kind", "place", "app", "stop", "ms", "usual", "lost")
-    stretches = _joined([tuple(row) for row in stretches])
+    # Join nearby marks for legibility only. Gaps are never observed time.
+    stretches = [tuple(row) for row in stretches]
     found = [dict(zip(names, row)) for row in rows]
     # A long stretch or spell can begin before the first day shown.
     shown = [(max(first, edges[0]), last) for first, last in stretches]
     part = [dict(row, first=max(row["first"], edges[0])) for row in found]
     trouble = [(row["first"], row["last"]) for row in part if row["place"] == "beyond"]
     return dict(
-        now=t, days=days, edges=edges, providers=providers, provider=chosen, stretches=stretches, spells=found,
+        now=t, days=days, edges=edges, providers=providers, provider=chosen, stretches=_joined(stretches), spells=found,
         since=db.execute("SELECT MIN(first) FROM net_stretches WHERE isp=?", (chosen,)).fetchone()[0],
         recorded=db.execute("SELECT EXISTS(SELECT 1 FROM net_stretches)").fetchone()[0] == 1,
         totals=_totals(part, shown), gathered=gathered(trouble, shown),
@@ -165,6 +168,8 @@ class Recorder:
         if not isinstance(enabled, bool):
             raise ValueError("Choose on or off.")
         if enabled:
+            if not habits.kept(self._engine.retention):
+                raise ValueError("Choose seven days of history before recording.")
             self._engine.host.routes()  # Raises an error where this is unavailable.
         with self._engine.db:
             self._engine.db.execute("INSERT OR REPLACE INTO prefs VALUES('provider',?)", (int(enabled),))
@@ -173,6 +178,7 @@ class Recorder:
             self.start(0)
         else:
             self.stop()
+            self.watch.forget()
 
     def _choose(self):
         """Return companies that apps used lately, and the best rates on record."""
@@ -187,7 +193,7 @@ class Recorder:
     def _save(self, stop, name, *values):
         engine = self._engine
         with engine.lock:
-            if stop.is_set():
+            if stop.is_set() or not self.enabled or not engine.live or not habits.kept(engine.retention):
                 return
             try:
                 with engine.db:

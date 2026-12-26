@@ -159,13 +159,13 @@ Provider history is off until you start it. While it is on, Sillage sends small 
 
 - *Beyond your router* includes your modem and the cable to your home as well as your provider. Restart the modem before you call.
 - If your modem and router are one device, a fault in its modem part also counts as beyond your router.
-- Sillage records only while it runs and your computer is awake. After sleep or a new network it waits a minute. The pale bars show the time it watched.
+- Sillage records only while it runs and your computer is awake. The chart joins gaps of up to two minutes for readability. The total time watched excludes those gaps. Local test failures leave gaps too.
 - If your computer wakes during an outage, the outage is added once your provider answers again. Until then Sillage can’t tell whether it is still on the same network.
 - Start and end times can be off by about half a minute.
 - It doesn’t measure download speed. A connection can answer quickly and still be slower than the plan you pay for.
 - It holds while a VPN is on, because the VPN hides your provider.
 - Each provider has its own record, so a laptop can keep home and work apart.
-- The record stays on your computer for 90 days and needs the seven-day history setting. A shorter setting or **Clear history** erases it.
+- The record stays on your computer for 90 days and needs the seven-day history setting. Shortening history erases the record and suspends checks. Choosing seven days again lets you resume them. **Clear history** erases the record and pauses monitoring. Use **Stop recording** to turn off future checks.
 
 ## Work with linked panes
 

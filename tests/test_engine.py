@@ -211,6 +211,21 @@ class EngineTest(unittest.TestCase):
         self.t += 120
         self.assertEqual(self.act("provider")["status"], dict(phase="settling"))
 
+    def test_short_retention_stops_provider_even_if_storage_fails(self):
+        with patch.object(replay, "routes", object), patch.object(self.e.provider.watch, "start"):
+            self.act("provider", enabled=True)
+            with patch.object(self.e.provider.watch, "stop") as stop, patch.object(
+                    self.e, "flush", side_effect=sqlite3.OperationalError("disk full")):
+                with self.assertRaises(sqlite3.OperationalError):
+                    self.act("retention", seconds=86400)
+                stop.assert_called()
+            self.e.provider._save(threading.Event(), "stretch", self.t - 10, self.t, None)
+            self.assertEqual(self.e.val("SELECT COUNT(*) FROM net_stretches"), 0)
+            with self.assertRaises(ValueError):
+                self.act("provider", enabled=True)
+            self.act("provider", enabled=False)
+            self.assertFalse(self.act("snapshot")["providerEnabled"])
+
     def test_the_provider_history_asks_companies_that_apps_used(self):
         self.put(0, processes=[process()], flows=[flow()])
         self.put(3, processes=[process()], flows=[flow(delta=7000)])

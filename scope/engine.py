@@ -1140,6 +1140,10 @@ class Engine:
                     # Lengthening a policy must not resurrect stale rows.
                     self.clean(now())
                 self.retention = r
+                if not habits.kept(r):
+                    # Stop external checks before any fallible disk operation.
+                    self.provider.stop()
+                    self.provider.watch.forget()
                 self.versions = versions.Reader(self.host.app_version)
                 self.graphs.clear()
                 self.investigator.clear()
@@ -1153,8 +1157,6 @@ class Engine:
                 self.clean(now())
                 if habits.kept(r):
                     self.provider.start()
-                else:
-                    self.provider.stop()
             elif action not in ("snapshot", "resume"):
                 raise ValueError("Unsupported request")
             t = now()
@@ -1163,6 +1165,7 @@ class Engine:
                 self.error = "Sampling delayed. Showing the last successful reading."
             dbsize = self.history_path.stat().st_size
             return dict(
+                providerEnabled=self.provider.enabled,
                 live=self.live,
                 error=self.error,
                 tick=self.tick,
