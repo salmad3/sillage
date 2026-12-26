@@ -80,8 +80,11 @@ class Access:
         # own handle for the desktop. The handle is never an MCP credential.
         if self.engine.live:
             case = views.SharedCase(report, self.engine.retention)
-            if checks and "socket_link" in checks:
-                case.summary["socketCheck"] = checks["socket_link"]["facts"]
+            # Only these precomputed checks have a fixed, label-free vocabulary.
+            for name, field_name in (("socket_link", "socketCheck"), ("transport", "browserWarning"),
+                                     ("connection_pattern", "connectionPattern")):
+                if checks and name in checks:
+                    case.summary[field_name] = checks[name]["facts"]
             key = secrets.token_hex(16)
             if len(self.cases) >= 6:
                 self._close_case(next(iter(self.cases)))

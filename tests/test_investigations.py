@@ -94,6 +94,20 @@ class Investigations(unittest.TestCase):
         for value in (SITE, HOST, CHROME, response()["tab"], response()["profile"], "8.8.8.8", first["shareId"]):
             self.assertNotIn(value, text)
 
+    def test_case_totals_distinguish_measured_tabs_from_rows_on_screen(self):
+        for i in range(1, 14):
+            self.e.browser.requests.append(dict(response(i, t=CLOCK - 3, tab=f"{i:024x}"), app=CHROME))
+        self.poll(CLOCK + 3)
+        report = self.detail(self.graph())
+        case = self.e.agents.cases[report["shareId"]]
+        summary = case.read("sillage_case", {}, False)
+        self.assertEqual(summary["sections"]["measured"], 12)
+        self.assertEqual(summary["measured"]["rx"], 1300)
+        self.assertEqual(summary["measured"]["total"], 13)
+        self.assertTrue(summary["measured"]["tabsTruncated"])
+        self.assertEqual(summary["measured"]["state"], "observed")
+        self.assertEqual(summary["other"], {k: report["point"]["other"][k] for k in ("rx", "tx", "newConnections")})
+
     def test_only_two_displayable_graphs_are_retained(self):
         first, second = self.graph(), self.graph(group="destination")
         self.assertNotEqual(first["revision"], second["revision"])

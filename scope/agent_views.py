@@ -190,8 +190,13 @@ class SharedCase:
         self.app = note["app"]
         self.oldest = min([r["before"]["start"]] + [n["t"] for n in r["related"]]
                           + [m["t"] for m in (r["transport"] or {}).get("rows", [])])
-        self.summary = dict(rule=_choice(note["kind"], RULES), priority=_choice(
-            r["assessment"]["level"], ("urgent", "review", "info")), truncated=bool(r["truncated"]),
+        requests_cut = bool((r["browser"] or {}).get("truncated"))
+        transport_cut = bool((r["transport"] or {}).get("truncated"))
+        self.summary = dict(
+            rule=_choice(note["kind"], RULES),
+            priority=_choice(r["assessment"]["level"], ("urgent", "review", "info")),
+            truncated=bool(r["truncated"] or requests_cut or transport_cut),
+            requestsTruncated=requests_cut, transportTruncated=transport_cut,
             scope="public" if r["scope"] == "Internet" else "all", ageAtRead=self.at-note["t"])
         s, alias = self.sections, self.labels.alias
         s["windows"] = [dict(_metrics(r[k], "rx", "tx", "samples", "coverage", "endValid",
@@ -217,10 +222,13 @@ class SharedCase:
         c, p, m = r["comparison"], r["point"], r["measured"]
         self.oldest = min([p["observedFrom"]] + [v["observedFrom"] for v in c["peaks"]])
         alias = self.labels.alias
+        measured = _metrics(m, "rx", "matches", "limited", "settling", "total")
+        measured.update(state=_choice(m["state"], ("observed", "empty", "unavailable", "unsupported")),
+                        tabsTruncated=m["total"] is not None and m["total"] > len(m["tabs"]))
         self.summary = dict(_metrics(p, "rx", "tx", "newConnections", "elapsed", "complete"),
                             ageAtRead=self.at-r["t"], excluded=_metrics(p["excluded"], "rx", "tx", "newConnections"),
                             unresolved=_metrics(p["unresolved"], "rx", "tx", "newConnections"),
-                            measured=_metrics(m, "rx", "matches", "limited", "settling"))
+                            other=_metrics(p["other"], "rx", "tx", "newConnections"), measured=measured)
         self.sections["peers"] = [
             dict(_metrics(v, "rx", "tx", "newConnections"), peer=alias("peer", v["name"])) for v in p["peers"]]
         self.sections["measured"] = [

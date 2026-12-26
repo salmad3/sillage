@@ -183,6 +183,33 @@ class AgentAccessTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.desktop("approve", **dict(good, names=True))
 
+    def test_shared_case_preserves_the_linked_warning_without_the_host(self):
+        from test_transport import CHROME, observation
+        self.e.browser.enabled = True
+        row = observation(signal="ERR_CERT_REVOKED", host="canary.example", app=CHROME)
+        with self.e.db:
+            engine.transport.observe(self.e, CLOCK, [row])
+        note = self.e.val("SELECT id FROM notes WHERE kind='transport'")
+        report = self.e.handle(dict(action="eventDetail", note=note))
+        self.grant("case", revision=report["shareId"])
+        result = self.call("case")
+        self.assertIn("revoked", result["browserWarning"])
+        self.assertIn("hostname", result["connectionPattern"])
+        self.assertNotIn("canary.example", json.dumps(result))
+        self.assertNotIn(CHROME, json.dumps(result))
+        self.private(result)
+
+    def test_incomplete_browser_evidence_is_not_hidden_by_complete_socket_rows(self):
+        report = self.e.handle(dict(action="eventDetail", note=self.fill()))
+        report.update(truncated=False, browser=dict(matches=[], truncated=True),
+                      transport=dict(rows=[], truncated=True))
+        masked = self.e.agents.remember(report)
+        self.grant("case", revision=masked["shareId"])
+        result = self.call("case")
+        self.assertTrue(result["truncated"])
+        self.assertTrue(result["requestsTruncated"])
+        self.assertTrue(result["transportTruncated"])
+
     def test_read_limit_expiry_and_idle_shutdown(self):
         self.grant("live")
         for _ in range(60):
