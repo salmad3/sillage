@@ -16,6 +16,7 @@ from tracer import PROTOCOL_BYTES, Reply, origin  # noqa: F401
 from .system import _LOAD_LIBRARY_SEARCH_SYSTEM32, is_tunnel
 
 _SUCCESS = 0
+_TIMEOUT = 11010  # IP_REQ_TIMED_OUT
 _EXPIRED = 11013  # IP_TTL_EXPIRED_TRANSIT, also IP_HOP_LIMIT_EXCEEDED
 _UNREACHABLE = range(11002, 11006)
 _AF_INET6 = 23
@@ -77,7 +78,7 @@ def result(version, raw, target):
 def _api():
     if sys.platform != "win32":
         raise OSError("Tracing with IP Helper requires Windows")
-    api = c.WinDLL("iphlpapi.dll", winmode=_LOAD_LIBRARY_SEARCH_SYSTEM32)
+    api = c.WinDLL("iphlpapi.dll", winmode=_LOAD_LIBRARY_SEARCH_SYSTEM32, use_last_error=True)
     for create in (api.IcmpCreateFile, api.Icmp6CreateFile):
         create.argtypes, create.restype = [], c.c_void_p
     api.IcmpCloseHandle.argtypes, api.IcmpCloseHandle.restype = [c.c_void_p], c.c_int
@@ -106,7 +107,14 @@ def _probe(target, ttl, wait):
             source = _Socket6(family=_AF_INET6)
             aim = _Socket6(family=_AF_INET6, address=(c.c_ubyte * 16)(*target.packed))
             found = api.Icmp6SendEcho2(handle, None, None, None, c.byref(source), c.byref(aim), *rest)
-        return result(version, reply.raw, target) if found else None
+        if found:
+            return result(version, reply.raw, target)
+        # Zero can mean Windows could not run the check at all. Read the
+        # error before closing the handle, which can replace it.
+        error = c.get_last_error()
+        if error == _TIMEOUT:
+            return None
+        raise OSError(error, "Windows could not complete the connection check")
     finally:
         api.IcmpCloseHandle(handle)
 

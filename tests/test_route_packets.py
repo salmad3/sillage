@@ -10,6 +10,7 @@ from pathlib import Path
 import struct
 import sys
 import unittest
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
 from platforms import macos_route as mac
@@ -29,6 +30,14 @@ def ipv6(target, body):
 
 
 class MacPacketTests(unittest.TestCase):
+    def test_receive_errors_are_not_silence(self):
+        line = mac.Line(V4)
+        line.socket = Mock()
+        line.socket.recvfrom.side_effect = OSError("local receive failure")
+        with patch.object(mac.select, "select", side_effect=[([line.socket], [], []), ([], [], [])]):
+            with self.assertRaises(OSError):
+                line.exchange((1,), 1)
+
     def expired(self, version, ident, sequence, target=None, **more):
         target = target or (V4 if version == 4 else V6)
         inner = (ipv4 if version == 4 else ipv6)(target, mac.message(version, ident, sequence), **more)
@@ -74,6 +83,18 @@ class MacPacketTests(unittest.TestCase):
 
 
 class WindowsReplyTests(unittest.TestCase):
+    def test_missing_reply_differentiates_timeout_from_local_failure(self):
+        for target in (V4, V6):
+            api = Mock()
+            api.IcmpCreateFile.return_value = api.Icmp6CreateFile.return_value = 11
+            api.IcmpSendEcho.return_value = api.Icmp6SendEcho2.return_value = 0
+            with self.subTest(target=target), patch.object(windows, "_api", return_value=api), \
+                    patch.object(ctypes, "get_last_error", create=True, side_effect=[11010, 8]):
+                self.assertIsNone(windows._probe(target, 1, 1))
+                with self.assertRaises(OSError):
+                    windows._probe(target, 1, 1)
+                self.assertEqual(api.IcmpCloseHandle.call_count, 2)
+
     def reply(self, version, address, status, ms):
         packed = ipaddress.ip_address(address).packed
         if version == 4:

@@ -105,6 +105,16 @@ class WatchTests(unittest.TestCase):
         self.assertAlmostEqual(found[3], 11, delta=1)
         self.assertEqual(next(iter(self.spells.values())).isp, "silent")
 
+    def test_windows_failure_to_send_a_probe_leaves_a_gap(self):
+        from platforms.windows import route
+        with patch.object(route, "_api") as api, patch.object(route.c, "get_last_error", create=True, return_value=8):
+            api.return_value.IcmpSendEcho.return_value = 0
+            api.return_value.Icmp6SendEcho2.return_value = 0
+            found = self.play(30, (10, lambda net: setattr(net, "Line", route.Line)))
+            self.assertTrue(api.return_value.IcmpSendEcho.called)
+            self.assertEqual(found, [])
+            self.assertEqual(self.watch.status()["phase"], "unseen")
+
     def test_a_slow_evening(self):
         def slow(net):
             net.ms = dict(router=4, provider=170, Shop=190, News=200, Mail=210, Files=190)

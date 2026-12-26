@@ -104,7 +104,7 @@ class Line:
                 break
             try:
                 data, source = self.socket.recvfrom(2048)
-            except OSError:
+            except BlockingIOError:
                 continue
             at = time.perf_counter()
             found = read(self.version, data, source[0], self.target, self.ident)
