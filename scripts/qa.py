@@ -20,7 +20,7 @@ PORTABLE = (
     "test_engine.EngineTest", "test_engine_closures", "test_evidence", "test_insights", "test_platforms",
     "test_pathmap", "test_popup_site", "test_provider", "test_precision", "test_route_packets", "test_routing", "test_run_access", "test_run_batch",
     "test_runner", "test_runs", "test_sign_macos", "test_sign_windows",
-    "test_alert_findings", "test_alert_tools", "test_investigations", "test_investigator", "test_local_model",
+    "test_alert_snapshots", "test_alert_minute", "test_alert_findings", "test_alert_tools", "test_investigations", "test_investigator", "test_local_model",
     "test_transfer", "test_transfer_baseline", "test_transfer_owner", "test_transfer_service",
     "test_agent_access", "test_agent_ipc", "test_sillage_mcp",
     "test_spells", "test_spike", "test_tabtraffic.MeasurementTests",

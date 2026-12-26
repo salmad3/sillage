@@ -17,7 +17,7 @@ from components import SITE_INSPECTOR
 SHARED = (
     "engine.py", "browserlink.py", "casefile.py", "addresses.py", "closures.py", "evidence.py", "insights.py",
     "investigations.py", "alert_findings.py", "spike.py",
-    "alert_tools.py", "investigator.py", "local_model.py",
+    "alert_minute.py", "alert_snapshots.py", "alert_tools.py", "investigator.py", "local_model.py",
     "transfer_baseline.py", "transfer_owner.py", "transfer_service.py",
     "agent_access.py", "agent_views.py", "agent_tools.py", "agent_ipc.py",
     "routing.py", "routes.bin", "tabtraffic.py", "traffic.py", "transport.py",

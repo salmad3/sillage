@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import insights
+import alert_snapshots
 import triage
 import browserlink
 import changes
@@ -159,6 +160,7 @@ class Engine:
         self.db.executescript(
             "PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE; PRAGMA temp_store=MEMORY; PRAGMA synchronous=NORMAL;"
             + SCHEMA
+            + alert_snapshots.SCHEMA
             + insights.SCHEMA
             + habits.SCHEMA
             + provider.SCHEMA
@@ -166,6 +168,7 @@ class Engine:
         browserlink.initialize_schema(self.db)
         retention = self.val("SELECT val FROM prefs WHERE key='retention'")
         self.retention = retention if retention in (3600, 86400, WEEK) else WEEK
+        self.snapshots = alert_snapshots.Store(self)
         self.thresholds = insights.load_setting(
             self, "rules", insights.DEFAULTS, insights.validate_rules
         )
@@ -314,8 +317,13 @@ class Engine:
                             self.val("SELECT MIN(last) FROM connections") + 1
                         )
                         insights.prune(self, cutoff_detail)
+                    elif table == "notes":
+                        # The delete trigger can remove a snapshot before its
+                        # deadline. Invalidate any in-flight desktop reply.
+                        self.snapshots.revision += 1
                     elif table == "readings":
                         self.coverage_cache = ()
+            self.snapshots.prune(t, self.retention)
             insights.prune(self, cutoff)
             self.browser.prune(self.db, cutoff)
             tabtraffic.prune(self.db, cutoff)
@@ -584,6 +592,8 @@ class Engine:
             # Pending markers remain in memory. Retry on the next poll.
             self.browser.error = "Could not save tab measurement gaps."
         with self._sample_transaction() as completions:
+            last_note = self.val("SELECT MAX(id) FROM notes") or 0
+            previous_listeners = self.listeners
             self.rules(t, apps, s["flows"], network_ok and process_ok, socket_rates)
             # Sparse minute totals let a time filter split a long-lived socket.
             totals = {}
@@ -711,6 +721,7 @@ class Engine:
             self.write_tasks(writes)
             self.tasks = tasks
             self._check_socket_owners(s, t)
+            self.snapshots.record(self, s, t, last_note, previous_listeners)
             if flush:
                 self.last_write = t
         self.current = s
@@ -1066,7 +1077,11 @@ class Engine:
             if action == "eventDetail":
                 self.flush()
                 report = self.investigator.remember(self, investigations.alert(self, t, q))
-                return self.agents.remember(report, self.investigator.checks(report["revision"]))
+                self.agents.remember(report, self.investigator.checks(report["revision"]))
+                # Project the desktop-only snapshot after both consumers have
+                # sealed their own evidence. Never give them a saved report.
+                saved = self.snapshots.read(report["note"], t, self.retention)
+                return dict(report, saved=saved) if saved else report
             if action == "investigator":
                 return self.investigator.handle(self, q, t)
             if action == "braveLink":
@@ -1115,6 +1130,8 @@ class Engine:
                 self.browser.start()
                 self.provider.start()
                 self.active.set()
+            elif action == "alertSnapshots":
+                self.snapshots.configure(q, t)
             elif action == "clear":
                 self.runs.clear()
                 self.reset()
@@ -1126,6 +1143,7 @@ class Engine:
                         "readings",
                         "connections",
                         "tasks",
+                        "alert_snapshots",
                         "notes",
                         "activity",
                         "socket_delta",
@@ -1141,6 +1159,8 @@ class Engine:
                         self.db.execute("DELETE FROM " + table)
                     transport.erase(self)
                     self.db.execute("DELETE FROM settings WHERE key='preferences'")
+                self.snapshots.revision += 1
+                self.snapshots.skipped = False
                 self.browser.request_gaps.clear()
                 self.preferences = {"pins": [], "saved": []}
                 # The deletion is already committed. Compaction can require
@@ -1170,6 +1190,8 @@ class Engine:
                     self.db.execute(
                         "INSERT OR REPLACE INTO prefs VALUES('retention',?)", (r,)
                     )
+                    self.snapshots.prune(t, r)
+                self.snapshots.revision += 1
                 self.flushed_tick = -1
                 self.flush()
                 self.clean(now())
@@ -1185,6 +1207,7 @@ class Engine:
             self.agents.tick(t)
             return dict(
                 agentAccess=self.agents.badge(),
+                alertSnapshots=self.snapshots.status(t, self.retention),
                 providerEnabled=self.provider.enabled,
                 live=self.live,
                 error=self.error,
