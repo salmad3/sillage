@@ -269,6 +269,10 @@ For a destination-count flag, Sillage shows **Lower concern if expected** only w
 
 The 1 MiB cutoff is a display heuristic. A small transfer can still matter. Resource-only alerts primarily warrant a performance check. If you were idle or do not recognize an app, inspect the recipient and process before marking the event reviewed.
 
+## Agent access to the workbench
+
+The [Codex and Claude setup guide](mcp.md) covers Sillage 2.17.0 source builds. In **Settings → Agent access**, approve live traffic, recent history or alerts for one connection. To share just the evidence on screen, open an investigation and choose **Share this case**. The client can send results to its model provider.
+
 ## Read Windows counters
 
 Open **Connections** and select a peer to check the counter status. A dash means Sillage lacks a measurement. An asterisk means the app total covers only some connections. If Windows withholds counters, verify the build before running it as administrator under the same account. Limited access can leave large gaps even when the sampler runs on schedule.
@@ -508,7 +512,7 @@ If a build tool or agent sets the standard `TRACEPARENT` variable, Sillage saves
 }
 ```
 
-An agent that uses a hosted model can include what it reads in its requests, such as program names and addresses.
+This registration gives the client continuing access to saved runs. It may send program names and addresses to its model provider. Remove the registration to stop access. The workbench’s **Revoke** control applies only to [workbench tools](mcp.md).
 
 ### What a run can miss
 
@@ -544,7 +548,8 @@ Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignor
 
 - Every three seconds, Sillage samples the processes and sockets visible to your account. Between samples, macOS and Windows report connections as they close, with their owner and final byte counts. A command that connects for a fraction of a second appears as **Closed** in the next sample. On Windows these reports need administrator access and cover TCP. **Settings → Visibility limits** shows whether they are active. Without them, a short connection can start and end between samples. Protected processes and some UDP peers may be missing.
 - **Monitor** measures physical network interfaces. **Interfaces** separates tunnels, loopback and other links. An app's socket activity can include local traffic and VPN layers, so the totals can differ. Avoid adding physical and VPN totals together.
-- Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. Sillage sends nothing to the internet unless you choose [Trace the routes](#trace-the-routes) [start a check](#find-out-why-something-is-slow) or turn on [Provider history](#keep-a-provider-history). It does not change the VPN, firewall, DNS or proxy settings.
+- Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. Sillage sends nothing to the internet unless you choose [Trace the routes](#trace-the-routes), [start a check](#find-out-why-something-is-slow) or turn on [Provider history](#keep-a-provider-history). It does not change the VPN, firewall, DNS or proxy settings.
+- [Workbench access](mcp.md) is off by default. Approved clients can retain results and send them to a model provider. A separate [saved-run connection](#let-an-agent-read-runs) can read command records independently.
 - The optional [local investigator](#use-the-local-investigator) uses a separate loopback connection to Ollama. The model receives a limited description of the chosen alert.
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 2,000,000 nonzero socket changes, 500,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
 - [Changes](#see-what-changed) keeps a separate daily record for 90 days. It holds app and product names, network owners, times, byte counts and versions, without addresses. [Clearing history or choosing a shorter setting](#what-the-daily-record-holds) erases it.

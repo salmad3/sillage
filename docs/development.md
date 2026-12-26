@@ -151,11 +151,19 @@ Both desktop hosts use the [investigation module](../scope/investigations.py). E
 - `siteTraffic` retains the displayed graph and one replacement in memory. `spikeDetail` accepts its revision, a plotted timestamp and an optional track. The [comparison](../scope/spike.py) uses those points directly. Running the socket query again over a shorter interval could hide a competing site on a reused connection.
 - Precision uses a separate, bounded [query](../scope/tabtraffic.py) for response completions. Individual polls end at the plotted second. A longer bin starts at the plotted second and ends just before the next boundary, clipped to the report. The response includes a separate read time and uses profile and tab numbers local to that sample.
 
-The desktop owns the data and runs the checks locally. A revision identifies a graph inside the running app and grants no external access. Future clients need a separate permission check and a filtered projection of the selected evidence. Keep the engine command dispatcher private. An agent activity record would need its own anchor and a verified link to a process or request before attributing traffic to it. Overlapping times alone establish only coincidence.
+The desktop owns the data and runs the checks locally. A revision identifies a graph inside the running app and grants no external access. An agent activity record would need its own anchor and a verified link to a process or request before attributing traffic to it. Overlapping times alone establish only coincidence.
 
 The [offline replay](../qa/investigations.cjs) opens findings in the packed dashboard using both desktop message formats. It exercises a delayed reply after navigation, an earlier peak without tab measurements and a certificate warning among nearby successful transfers.
 
 The [site fixture](../qa/site-fixture.py) calls the same report query as Site Inspector on an in-memory database. Only the test accepts documentation addresses as public peers. The [popup test](../qa/site-popup.cjs) checks the totals, opens a warning and simulates a response that arrived between samples.
+
+## Workbench MCP server
+
+The [stdio adapter](../scope/sillage_mcp.py) accepts only the [workbench tools](../scope/agent_tools.py). Each process has its own random credential. The [local transport](../scope/agent_ipc.py) uses a private Unix socket and peer checks on macOS or a local named pipe restricted to the account on Windows. Neither endpoint accepts desktop commands. The separate [saved-run server](../scope/run_mcp.py) has its own registration and store.
+
+The [desktop](../scope/agent_access.py) checks the credential, approval, time and arguments before reading. Only the native dashboard can approve a request. The engine returns [selected fields](../scope/agent_views.py), with aliases scoped to a grant or case snapshot. If the same client process hosts multiple chats, the approval covers all of them. The most recent 32 access events stay in memory. See the [setup guide](mcp.md) for the privacy limits.
+
+Run `make test-portable` for authorization, transport and protocol tests. `make test-traffic` exercises the [approval dialog](../qa/agent.cjs) with both desktop message formats. The [package test](../qa/agent_roundtrip.py) starts two adapter processes against a temporary replay, grants different permissions, checks the measurements and revokes access. CI runs it from the extracted Mac and Windows packages.
 
 ## Local alert investigator
 

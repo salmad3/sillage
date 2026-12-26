@@ -151,6 +151,8 @@ An app’s busiest process and its largest recipient can appear in the same minu
 
 The investigator uses Qwen3 8B in Ollama on your computer. It runs only on alerts you select. After a completed analysis, **Watch for a repeat** can follow the same app and rule for up to 30 minutes without calling the model again.
 
+In the [source build](docs/development.md#desktop-build), choose **Share this case** to let [Codex or Claude](docs/mcp.md) check the evidence behind a single alert or spike. You can also approve live traffic, recent history or alerts in **Settings → Agent access**. Access starts off. Your client may send approved results to its model provider.
+
 ## Measured downloads
 
 [Precision](docs/guide.md#measure-one-tab) is an optional build of Site Inspector that requires debugger permission. Start measuring in each tab, then reload the pages you want to compare. Under **Site traffic → Measured**, select a site and a tab to see how many bytes the browser reported for each host’s completed responses.
