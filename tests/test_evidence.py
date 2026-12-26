@@ -313,6 +313,13 @@ class EvidenceTest(unittest.TestCase):
         self.assertTrue(owner["ambiguous"])
         self.assertFalse(owner["present"])
         self.assertNotIn("lifetime", owner)
+        # A later conflict replaces the recorded timestamp. It cannot
+        # restore eligibility for inspection of the earlier transfer.
+        self.push(9, peer, processes=[task])
+        (again,) = self.inspect(note)["processes"]
+        self.assertTrue(again.get("ambiguous"))
+        self.assertFalse(again["present"])
+        self.assertNotIn("lifetime", again)
 
     def test_committed_delta_survives_metadata_lag(self):
         for second in range(0, 121, 3):

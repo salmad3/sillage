@@ -205,7 +205,9 @@ def _processes(engine, now, app, floor, during, owners):
         if present and "lifetime" in live:
             task_id, conflict = engine.current_task(live)
             present = task_id == task_ids[key]
-            if conflict is not None and during.start < conflict <= during.end:
+            # Only the latest conflict is retained. A later one can mask
+            # a mismatch in this minute for the same live task.
+            if conflict is not None and during.start < conflict:
                 p.update(ambiguous=True, ppid=None, cpu=None, rss=None, partial=True)
                 present = False
             if present:
