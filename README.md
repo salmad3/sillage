@@ -147,6 +147,8 @@ Does `sync.example` usually receive most of the upload when downloads peak? Pin 
 
 In [Review](docs/guide.md#investigate-one-alert), open an alert and choose **Investigate** beside the assessment. Each finding takes you to the records behind it. If several processes could account for a transfer, Sillage shows the candidates and leaves the question open.
 
+In the source build, [**Saved snapshot**](docs/guide.md#saved-alert-snapshots) keeps the flagged minute’s totals available when individual connections have dropped out of history. To keep the leading recipients and senders for future uploads, choose **Settings → Alert snapshots → Details**. Snapshots stay on this computer and are excluded from AI and case sharing.
+
 An app’s busiest process and its largest recipient can appear in the same minute without exchanging a single byte. For an upload alert, choose [**Run local AI**](docs/guide.md#use-the-local-investigator). The investigator can check how much the process sent to that address on the sampled sockets. Open a citation to see the records behind the explanation.
 
 The investigator uses Qwen3 8B in Ollama on your computer. It runs only on alerts you select. After a completed analysis, **Watch for a repeat** can follow the same app and rule for up to 30 minutes without calling the model again.

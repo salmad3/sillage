@@ -62,8 +62,10 @@ An approval covers every chat or task that uses that client connection. A client
 | What is moving now? | `sillage_live` | The latest sample, up to 20 apps and 20 open connections. Filter on an app alias for its connections. |
 | When did traffic change? | `sillage_history` | The rolling 5, 15 or 60 minutes you approved. A shorter interval and offset must both fit. |
 | Which rules fired? | `sillage_alerts` | Up to 30 alerts with relative age, app alias and review status. |
-| What supports this finding? | `sillage_case`, `sillage_evidence` | The shared snapshot and its evidence, 12 rows per page. |
+| What supports this finding? | `sillage_case`, `sillage_evidence` | The shared case and its evidence, 12 rows per page. |
 | Was that unusual? | `sillage_compare` | Earlier peaks or adjacent minutes in the case. With history access, two halves of the approved period. |
+
+The agent can read only the evidence in the approved case or time window. [Saved alert snapshots](guide.md#saved-alert-snapshots) stay in the desktop app, even when you choose to include app names.
 
 Sillage substitutes aliases for addresses, request sources, processes and tabs. App aliases are consistent during a traffic approval. A case has its own aliases. The tools omit packet contents, URL paths, raw alert text and exact timestamps. They cannot start a probe, change a rule, run a command or mark an alert reviewed.
 

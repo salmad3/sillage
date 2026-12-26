@@ -242,6 +242,20 @@ For a connection warning, Sillage looks for the browser report that triggered th
   </picture>
 </p>
 
+### Saved alert snapshots
+
+On a busy computer, connection records can reach their limit while the alert is still in Review. In the source build, open the alert and choose **Saved snapshot** to see what Sillage recorded when the rule fired. The snapshot covers new app, traffic, listener and resource alerts. Browser connection warnings use the original Site Inspector records. Sillage cannot rebuild an expired minute for an older alert.
+
+Choose **Settings → Alert snapshots** to control what survives.
+
+- **Totals** keeps the app’s sampled bytes, active address count and coverage for the minute ending at the alert. This is the default. The alert itself still names the app.
+- **Details** can also save up to five public IPs for a traffic alert, process names and IDs for a resource alert, or ports and process IDs for a listener. When one public IP leads uploads, the snapshot keeps up to five sender labels and their byte counts. For up to 30 minutes, Sillage adds later uploads by the same app to that IP. **Other or unknown** includes senders outside the original list. A matching name and ID cannot prove the same process kept running.
+- **Off** deletes the snapshots and stops saving new ones. Switching from **Details** to **Totals** deletes detailed snapshots. **Clear snapshots** removes all snapshots and leaves your setting, alerts and other history intact.
+
+Sillage keeps at most 256 snapshots in the local history database. Each expires when the start of its minute leaves the history window, or sooner if the alert is removed. Shortening the window also shortens existing deadlines. Lengthening it cannot restore or extend them. **Clear history** removes snapshots too.
+
+The local model and MCP clients cannot read snapshots. Snapshots exclude browser reports, file paths and packet contents. If the minute contains more than 60,000 socket changes across the computer, Sillage marks the totals unavailable and omits the ranking.
+
 ### Use the local investigator
 
 On macOS and Windows, you can ask a local model to investigate one alert in **Review**. The investigator chooses checks based on what it finds and links its explanation to the records you can inspect. The workbench, including [earlier peak comparisons](#compare-earlier-peaks), works without a model.
