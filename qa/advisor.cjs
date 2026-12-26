@@ -129,6 +129,18 @@ async function exercise(browser, { snapshot, cases }, windows) {
   await toggle.click();
 
   await control.click();
+  const trace = Object.values(cases).find((r) => r.note.kind === 'burst');
+  const finding = trace.findings.findIndex((f) => f.kind === 'transfer');
+  await answer({
+    ...done,
+    steps: [...steps, { key: 'transfer', label: 'Compare uploads', finding, text: 'Service unconfirmed.' }],
+  });
+  await panel.locator('.aiSources').getByRole('button', { name: 'Upload trace' }).click();
+  assert.equal(await evidence.locator('[data-iv-view=transfer]').count(), 1);
+  assert.match(await evidence.innerText(), /Service unconfirmed/);
+  await toggle.click();
+
+  await control.click();
   const joint = 'The socket counters confirm the overlap. <x-link>';
   await answer({
     ...done,

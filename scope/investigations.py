@@ -12,6 +12,9 @@ from uuid import uuid4
 import alert_findings
 import casefile
 import spike
+import transfer_baseline
+import transfer_owner
+import transfer_service
 
 SCHEMA = "sillage.investigation/v1"
 
@@ -28,6 +31,18 @@ def alert(engine, now, query):
         anchor=dict(note=note["id"], app=note["app"], t=note["t"]),
         findings=alert_findings.describe(report),
     )
+    # Only the original, reconciled ranking can choose a destination.
+    # Ties, clipped evidence and unrelated resource alerts have no trace.
+    recipient = next((f["index"] for f in report["findings"] if f["kind"] == "recipient"), None)
+    if recipient is not None and report["peers"][recipient]["scope"] == "Internet":
+        peer = report["peers"][recipient]
+        report["transfer"] = dict(
+            peer=recipient,
+            owner=transfer_owner.describe(engine, report, peer),
+            service=transfer_service.describe(engine, report, peer),
+            baseline=transfer_baseline.describe(engine, report, peer),
+        )
+        report["findings"].append(dict(kind="transfer", section="transfer", index=None))
     return report
 
 

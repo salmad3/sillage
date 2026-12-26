@@ -69,14 +69,20 @@ function ivOpen(button, transport, oldest) {
   ivDialog.showModal();
   return s;
 }
-function ivAlert(d, button) {
-  const oldest = Math.min(
-    d.before.start,
-    ...d.related.map((r) => r.t),
-    ...(d.transport?.rows || []).map((r) => r.t),
+function ivOldest(d, retention) {
+  return Math.max(
+    d.asOf - retention,
+    Math.min(
+      d.before.start,
+      d.transfer?.baseline.oldest ?? d.before.start,
+      ...d.related.map((r) => r.t),
+      ...(d.transport?.rows || []).map((r) => r.t),
+    ),
   );
+}
+function ivAlert(d, button) {
   const state = held || S;
-  const floor = Math.max(d.asOf - state.retention, oldest);
+  const floor = ivOldest(d, state.retention);
   if (state.now - state.retention > floor) return loadCase(caseState);
   const s = ivOpen(button, null, floor);
   ivShow(s, d, d.findings[0]);
@@ -163,6 +169,7 @@ const ivSections = {
   measured: 'Measured tabs',
   windows: 'Intervals',
   processes: 'Processes',
+  transfer: 'Upload trace',
   requests: 'Request sources',
   listeners: 'Listeners',
   transport: 'Connection check',
@@ -283,6 +290,8 @@ function ivAlertItem(d, f) {
           : 'No unique recipient can be established from the available transfers.',
       );
     }
+    case 'transfer':
+      return item('Upload trace', ivTransferSummary(d));
     case 'process': {
       const p = d.processes[i];
       if (!p) return item('Process evidence', 'No single process stands out in the available records.');
@@ -376,6 +385,8 @@ function ivShow(s, d, initial, scroll = 0) {
   s.data = d;
   s.items = items;
   s.tab = 0;
+  s.owners = 'name';
+  s.signatures = new Map();
   const buttons = items
     .map(
       (item, i) =>
@@ -394,7 +405,7 @@ function ivShow(s, d, initial, scroll = 0) {
       ${s.nested && !s.history.length ? '' : `<button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>`}
     </div>
     <div class="ivStrip${site ? ' withTrace' : ''}">
-      <div>${esc(context)}<br>${esc(when)}</div>${trace}${strip}
+      <div>${esc(context)} <br>${esc(when)}</div>${trace}${strip}
     </div>
     <div class="ivBody">
       <section id="ivFindings" aria-label="Findings">
@@ -539,9 +550,12 @@ function ivExcluded(counts) {
     ' on ambiguous sockets. Ownership is unknown.'
   );
 }
-function ivAlertRows(d, f) {
+function ivAlertRows(s, f) {
+  const d = s.data;
   const i = f.index;
   switch (f.section) {
+    case 'transfer':
+      return ivTransferRows(s);
     case 'windows':
       return [
         ivTable(
@@ -641,7 +655,7 @@ function ivView(s, index) {
   const item = s.items[index];
   s.section = item;
   const evidence = el('ivEvidence');
-  const [html, caption] = s.chart ? ivSpikeRows(s, item) : ivAlertRows(s.data, item);
+  const [html, caption] = s.chart ? ivSpikeRows(s, item) : ivAlertRows(s, item);
   const check = s.ai?.steps.find(
     (step) => step.finding === index && ['socket_link', 'follow_up', 'connection_pattern'].includes(step.key),
   );
@@ -666,6 +680,7 @@ ivDialog.addEventListener('click', (e) => {
   if (!s) return;
   if (e.target === ivDialog || b?.id === 'ivClose') return ivClose();
   if (!b || s.pending) return;
+  if (b.dataset.ivOwners || b.dataset.ivVerify) return ivOwnerAction(s, b);
   if (b.id === 'ivShare') return agentOpen(b, s);
   if (b.id === 'ivBack') {
     const prev = s.history.pop();

@@ -124,6 +124,38 @@ def _follow_up(report, finding):
     return text + " Samples cannot establish continuity or transfer duration."
 
 
+def _transfer(report):
+    """Use only fixed text and numbers. Keep every identity in the desktop."""
+    transfer = report["transfer"]
+    owner, baseline = transfer["owner"], transfer["baseline"]
+    span = baseline["span"]
+    # A short follow-up with no comparison already has its own check.
+    if not (baseline["status"] == "compared" or (span and span["seconds"] > 120)):
+        return None
+    total = (span or baseline)["currentTx"]
+    text = f"One IP received {_size(total)} in samples."
+    if report["follow"]["shortened"]:
+        text += " Limited follow-up."
+    if owner["byName"]:
+        top = owner["byName"][0]
+        text += f" One process name covers {_share(top['duringTx'] + top['followTx'], total)}."
+    else:
+        text += " Sender totals unresolved."
+    text += " Service unconfirmed."
+    for data in (baseline, span):
+        if not data:
+            continue
+        length = data.get("seconds", 60)
+        if data["status"] == "compared":
+            text += (f" {data['atOrAbove']:d} of {data['active']:d} prior active periods"
+                     f" reached the {length:d} s total.")
+        elif data["status"] == "incomplete":
+            text += f" Incomplete coverage over {length:d} s."
+        else:
+            text += f" Too few {length:d} s comparisons."
+    return text
+
+
 def _process(report, finding):
     metric, i = finding["metric"], finding["index"]
     if i is None:
@@ -267,6 +299,10 @@ def tools(engine, report: dict) -> dict[str, Check]:
                 )
             if recipient and finding["metric"] == "tx" and finding["index"] is not None:
                 add("socket_link", "Match sender to recipient", i, _socket_link(engine, report, finding, recipient))
+        elif kind == "transfer":
+            facts = _transfer(report)
+            if facts:
+                add("transfer", "Compare uploads to this address", i, facts)
         elif kind == "requests":
             add("requests", "Trace request source", i, _requests(report, finding))
         elif kind == "listener":
@@ -279,4 +315,8 @@ def tools(engine, report: dict) -> dict[str, Check]:
             key = "other_alert" if "related" in checks else "related"
             label = "Check nearby alert" if key == "related" else "Check second alert"
             add(key, label, i, _related(report, finding))
+    # Keep the eight-check budget even when two independent alerts and
+    # browser matches are present. The trace already includes later bytes.
+    if len(checks) > 8 and "transfer" in checks:
+        checks.pop("follow_up", None)
     return checks

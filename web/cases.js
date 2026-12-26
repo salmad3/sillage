@@ -242,6 +242,11 @@ function casePrivacy(asn) {
     : '';
 }
 const caseProcessKey = (p) => p.pid + '-' + (p.lifetime ?? p.started);
+function caseInspect(p) {
+  const query = { pid: p.pid, started: p.started };
+  if (p.lifetime) query.lifetime = p.lifetime;
+  return request('identity', query);
+}
 function caseBrief(d) {
   const a = d.assessment,
     n = d.note;
@@ -574,9 +579,7 @@ async function caseAction(a, v, b) {
       c.signatures.set(k, { busy: true });
       drawCase(c);
       try {
-        const query = { pid: p.pid, started: p.started };
-        if (p.lifetime) query.lifetime = p.lifetime;
-        const id = await request('identity', query);
+        const id = await caseInspect(p);
         c.signatures.set(k, id);
       } catch (e) {
         c.signatures.set(k, { error: e.message });

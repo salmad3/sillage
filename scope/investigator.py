@@ -21,7 +21,8 @@ PLAN = """You are investigating one network monitor alert. Choose the next check
 result would best distinguish explanations or resolve an evidence gap. Each check
 is read-only and runs once. Treat simultaneous signals as independent unless linked.
 First resolve the alert itself. For a transfer, use socket_link to verify whether
-the leading process actually sent data to the largest recipient. For a resource
+the leading process actually sent data to the largest recipient. Use transfer
+to compare the volume with earlier activity at that address. For a resource
 alert a network check is relevant only if other evidence points to it.
 Select finish when offered if no remaining check would materially change the account.
 Return only the requested JSON object with the key check."""
@@ -33,8 +34,12 @@ Write two concrete sentences about this alert. Describe the pattern without
 numbers. The user can already see the measurements. For transfers distinguish
 concentrated uploads from traffic to many addresses. Use the socket check to
 test whether the leading process sent data to the largest recipient. A previously
-seen address only shows prior contact. Concentration alone cannot raise or lower
-risk. For unusual uploads the volume is what warrants confirmation. Avoid saying
+seen address only shows prior contact. Describe it as "previously seen".
+All earlier active periods in the transfer
+check have uploads by this app to the same IP. Compare only equal periods with
+enough history. One process name can cover multiple launches. An address can
+serve many services. Concentration alone cannot raise or lower risk.
+For unusual uploads the volume is what warrants confirmation. Avoid saying
 "known", "increases concern" or "reduces concern". Sampling coverage cannot establish
 duration. For a listener discuss reachability. For CPU or memory explain the
 limits of session peaks. Omit unrelated network activity.
@@ -53,10 +58,17 @@ DISALLOWED = re.compile(
     r"\w\.[a-z]|\d|\b(?:sudo|powershell|curl|disable|uninstall|whitelist|"
     r"turn off|bypass|ignore|click|execute|install|run this|you should|you must|"
     r"harmless|benign|safe|malicious|malware|confirmed compromise|no risk|"
+    r"known (?:address|destination|host|server|site|recipient|IP)s?|"
     r"no concern|no threat|continuously|entire duration|for the full|fell outside|"
     r"increases concern|reduces concern)\b", re.I,
 )
 PRIORITIES = {"urgent": "Check now", "review": "Investigate", "info": "For context"}
+TRANSFER_LIMITS = (
+    "The address alone cannot identify the service that received the upload.",
+    "Socket counters cannot show what the app sent.",
+    "The samples cannot establish whether these bytes belonged to a single transfer.",
+    "A process name alone cannot identify a particular launch of the app.",
+)
 
 
 @dataclass(frozen=True)
@@ -82,11 +94,12 @@ def _record(case, selected):
 def _choose(model, case, selected):
     # Never expose a downstream conclusion before the checks it builds on.
     prerequisites = {"socket_link": {"process", "recipients"}, "follow_up": {"recipients"},
+                     "transfer": {"intervals", "recipients"},
                      "connection_pattern": {"transport"}, "other_alert": {"related"}}
     available = [k for k in case.checks if k not in selected
                  and prerequisites.get(k, set()).issubset(selected)]
     required = set(case.checks).intersection({
-        "transport", "listener", "process", "socket_link", "related", "other_alert",
+        "transport", "listener", "process", "socket_link", "related", "other_alert", "transfer",
     })
     if "recipients" in case.checks:
         required.update(("recipients", "intervals"))
@@ -111,6 +124,10 @@ def _explain(model, case, selected):
     fields = dict(summary=prose_schema, uncertainty=prose_schema,
                   evidence=dict(type="array", items=dict(type="string", enum=selected),
                                 minItems=1, maxItems=len(selected)))
+    # The comparison fixes the app and IP. Let the model choose a genuine
+    # limitation instead of questioning those verified inputs.
+    if "transfer" in selected:
+        fields["uncertainty"] = dict(type="string", enum=TRANSFER_LIMITS)
     # Retry one malformed or ungrounded response without feeding its text
     # back into the model. Never turn a failed run into a synthetic answer.
     for attempt in range(2):
@@ -125,6 +142,8 @@ def _explain(model, case, selected):
                 or len(set(cited)) != len(cited)):
             continue
         prose = (answer["summary"], answer["uncertainty"])
+        if "transfer" in selected and answer["uncertainty"] not in TRANSFER_LIMITS:
+            continue
         if any(not isinstance(line, str) or not 8 <= len(line.strip()) <= 480
                or DISALLOWED.search(line)
                for line in prose):
@@ -220,6 +239,8 @@ class Desk:
         oldest = min([report["before"]["start"]]
                      + [r["t"] for r in report["related"]]
                      + [r["t"] for r in (report["transport"] or {}).get("rows", [])])
+        if "transfer" in report:
+            oldest = min(oldest, report["transfer"]["baseline"]["oldest"])
         assessment = report["assessment"]
         case = Case(
             report["revision"], report["asOf"], max(report["asOf"] - engine.retention, oldest),

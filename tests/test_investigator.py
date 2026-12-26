@@ -195,7 +195,8 @@ class InvestigatorTests(unittest.TestCase):
         base = dict(summary=SUMMARY, uncertainty=UNKNOWN, evidence=["process"])
         for invalid in (dict(evidence=[]), dict(evidence=["missing"]), dict(evidence=["process"] * 2),
                         dict(evidence=[False]), dict(uncertainty=None), dict(summary="Sent 777 GiB."),
-                        dict(summary="The transfer was safe."), dict(summary="<svg onload=alert()>"),
+                        dict(summary="The transfer was safe."), dict(summary="It used a known address."),
+                        dict(summary="<svg onload=alert()>"),
                         dict(summary="Turn off the firewall."), dict(summary="Contact bogus.example."),
                         dict(summary="A bad surrogate \ud800"), dict(summary="Sent 100 B of data.")):
             self.model = Model()

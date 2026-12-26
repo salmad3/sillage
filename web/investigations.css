@@ -308,3 +308,106 @@
     padding-block: 14px;
   }
 }
+.ivTransfer {
+  line-height: 1.45;
+  font-size: 14px;
+}
+.ivOwnerMode {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  margin-top: 10px;
+}
+.ivOwnerMode span {
+  font-size: 12px;
+  margin-left: auto;
+  color: var(--dim);
+}
+.ivOwnerMode button {
+  padding-inline: 4px;
+  border-radius: 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--dim);
+  font-size: 13px;
+}
+.ivOwnerMode button[aria-pressed='true'] {
+  color: var(--fg);
+  font-weight: 535;
+  border-color: var(--accent);
+}
+#ivDialog .ivTransfer table + p,
+#ivDialog .ivTransfer p + p,
+.ivTransfer [role='status'] {
+  margin-top: 6px;
+}
+#ivEvidence .ivTransfer td:not(:first-child) {
+  white-space: nowrap;
+}
+#ivDialog #ivScroll .ivTransfer h3 {
+  margin-block: 14px 6px;
+}
+@media (max-width: 740px) {
+  .ivHead {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .ivHead > div {
+    flex: 1 0 64%;
+  }
+  .ivHead #ivClose {
+    order: -1;
+  }
+  .ivHead .aiHeader {
+    flex: 1;
+    justify-content: space-between;
+  }
+  .ivHead #aiPrivacy {
+    font-size: 11px;
+    text-align: left;
+  }
+  .ivHead button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+  .ivStrip {
+    grid-template-columns: repeat(4, auto);
+    gap: 6px;
+    font-size: 11px;
+  }
+  .ivStrip > div:first-child {
+    grid-column: 1 / -1;
+  }
+  .ivStrip br {
+    display: none;
+  }
+  .ivStrip strong {
+    font-size: 12px;
+  }
+  .ivBody {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 24%) minmax(0, 1fr);
+  }
+  #ivFindings {
+    border: none;
+    border-bottom: 1px solid var(--stroke);
+  }
+  #ivEvidence {
+    gap: 8px;
+  }
+  #ivEvidence .ivTransfer :is(th, td) {
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+  #ivEvidence .ivTransfer :is(th, td):first-child {
+    width: 32%;
+  }
+  #ivEvidence .ivTransfer td:not(:first-child) {
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+  .ivFooter {
+    padding-block: 6px;
+  }
+}

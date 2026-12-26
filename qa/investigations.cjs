@@ -21,6 +21,10 @@ function bridge({ f, windows }) {
     const owner = f.cases[note.id].processes[0];
     owner.name += ' <x-qa>';
     owner.lifetime = '134413853410012345';
+    const transfer = f.cases[note.id].transfer;
+    transfer.owner.senders[0].lifetime = owner.lifetime;
+    transfer.owner.senders[0].parent = 'Recorded <x-qa>';
+    transfer.service.operator = 'Network <x-qa>';
   }
   function postMessage(m) {
     if (m.action === 'siteTrafficTick') {
@@ -68,7 +72,9 @@ function bridge({ f, windows }) {
       throw Error('Unexpected bridge request ' + m.action);
     }
     const reply = () => deliver({ id: m.id, ok: true, data: structuredClone(data) });
-    if (m.action === 'spikeDetail' && window.test.hold) {
+    if (m.action === 'identity' && window.test.holdIdentity) {
+      window.test.resolveIdentity = reply;
+    } else if (m.action === 'spikeDetail' && window.test.hold) {
       window.test.hold = false;
       window.test.release = reply;
     } else queueMicrotask(reply);
@@ -238,6 +244,50 @@ async function exercise(browser, f, windows) {
   assert.ok((await highlighted.innerText()).includes(detail.peers[0].remote));
   assert.equal(await proof.locator('tbody tr').count(), detail.peers.length);
   await fits();
+  const trace = dialog.locator('[data-iv-section="transfer"]');
+  await trace.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await trace.getAttribute('aria-pressed'), 'true');
+  assert.match(await proof.innerText(), /113 MiB/);
+  assert.match(await proof.innerText(), /Service unconfirmed/);
+  assert.match(await proof.innerText(), /Too few/);
+  assert.ok((await proof.innerText()).includes(detail.peers[detail.transfer.peer].remote));
+  await fits();
+  await click('[data-iv-owners="pid"]');
+  if (windows) {
+    assert.match(await proof.innerText(), /Recorded <x-qa>/);
+    assert.match(await proof.innerText(), /Network <x-qa>/);
+    assert.equal(await dialog.locator('x-qa').count(), 0);
+  }
+  await page.evaluate(() => {
+    window.test.identity = null;
+    window.test.holdIdentity = true;
+  });
+  const verify = proof.getByRole('button', { name: /Verify/ }).first();
+  await verify.focus();
+  await page.keyboard.press('Enter');
+  // AI can cover the evidence pane while the OS checks the signature.
+  await page.evaluate(() => {
+    el('ivEvidence').hidden = true;
+    window.test.resolveIdentity();
+  });
+  await page.evaluate(() => (el('ivEvidence').hidden = false));
+  await proof.getByText(/Signature · valid/).waitFor();
+  const verified = await page.evaluate(() => window.test.identity);
+  assert.equal(verified.pid, identity.pid);
+  assert.equal(verified.started, identity.started);
+  assert.equal(verified.lifetime, identity.lifetime);
+  await fits();
+  const viewport = page.viewportSize();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fits();
+  assert.ok(
+    await proof
+      .locator('#ivScroll')
+      .evaluate((n) => n.clientHeight > 175 && n.scrollWidth <= n.clientWidth + 1),
+  );
+  await page.setViewportSize(viewport);
   await finding('processes');
   assert.ok((await highlighted.innerText()).includes(String(detail.processes[0].pid)));
   if (windows) {
@@ -250,6 +300,15 @@ async function exercise(browser, f, windows) {
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(await page.locator(explain + ':focus').count(), 1);
+
+  await click(explain);
+  await finding('transfer');
+  await page.evaluate(() => {
+    const oldest = ivSession.data.transfer.baseline.oldest;
+    if (oldest >= ivSession.data.before.start) throw Error('The comparison must predate the minute');
+    ivValidate('snapshot', { ...S, now: oldest + S.retention + 1 });
+  });
+  assert.equal(await dialog.isVisible(), false);
 
   // A native menu command can switch workspaces even with a modal open.
   await click(explain);

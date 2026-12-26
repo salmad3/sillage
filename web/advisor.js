@@ -68,7 +68,8 @@ function aiRender(s) {
   el('aiRefresh').hidden = !result;
   if (result && !s.watch) aiWatchView(s);
   const details = el('aiReadout');
-  const links = [...new Set(result?.citations)]
+  const transfer = steps.find((step) => step.key === 'transfer');
+  const links = [...new Set([...(result?.citations || []), ...(transfer ? [transfer.finding] : [])])]
     .map(
       (i) =>
         `<button data-ai-find="${i}" aria-controls="ivEvidence">${esc(s.items[i].title)}${icon('arrow-up-right')}</button>`,
@@ -80,6 +81,7 @@ function aiRender(s) {
   const body = result
     ? `<p class="aiSummary">${esc(result.summary)}</p>
        ${match ? '<h3>Socket check</h3><p>' + esc(match.text) + '</p>' : ''}
+       ${transfer ? '<h3>Earlier uploads</h3><p>' + esc(transfer.text) + '</p>' : ''}
        <h3>What remains unclear</h3><p>${esc(result.uncertainty)}</p>
        <div class="aiSources" role="group" aria-label="Cited evidence">${links}</div>
        <h3 class="aiRule">Sillage priority ${attention(s.data.assessment.level)}</h3>
@@ -262,13 +264,8 @@ async function aiRefresh(s) {
       !d.findings?.length
     )
       throw Error('The refreshed evidence did not match this alert.');
-    const oldest = Math.min(
-      d.before.start,
-      ...d.related.map((r) => r.t),
-      ...(d.transport?.rows || []).map((r) => r.t),
-    );
     const state = held || S;
-    const floor = Math.max(d.asOf - state.retention, oldest);
+    const floor = ivOldest(d, state.retention);
     if (state.now - state.retention > floor) return ivClose();
     const original = old.findings[s.items.indexOf(s.section)];
     const initial = d.findings.find(

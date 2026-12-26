@@ -8905,6 +8905,109 @@ button.msTab[aria-pressed='true'] {
     padding-block: 14px;
   }
 }
+.ivTransfer {
+  line-height: 1.45;
+  font-size: 14px;
+}
+.ivOwnerMode {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  margin-top: 10px;
+}
+.ivOwnerMode span {
+  font-size: 12px;
+  margin-left: auto;
+  color: var(--dim);
+}
+.ivOwnerMode button {
+  padding-inline: 4px;
+  border-radius: 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--dim);
+  font-size: 13px;
+}
+.ivOwnerMode button[aria-pressed='true'] {
+  color: var(--fg);
+  font-weight: 535;
+  border-color: var(--accent);
+}
+#ivDialog .ivTransfer table + p,
+#ivDialog .ivTransfer p + p,
+.ivTransfer [role='status'] {
+  margin-top: 6px;
+}
+#ivEvidence .ivTransfer td:not(:first-child) {
+  white-space: nowrap;
+}
+#ivDialog #ivScroll .ivTransfer h3 {
+  margin-block: 14px 6px;
+}
+@media (max-width: 740px) {
+  .ivHead {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .ivHead > div {
+    flex: 1 0 64%;
+  }
+  .ivHead #ivClose {
+    order: -1;
+  }
+  .ivHead .aiHeader {
+    flex: 1;
+    justify-content: space-between;
+  }
+  .ivHead #aiPrivacy {
+    font-size: 11px;
+    text-align: left;
+  }
+  .ivHead button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+  .ivStrip {
+    grid-template-columns: repeat(4, auto);
+    gap: 6px;
+    font-size: 11px;
+  }
+  .ivStrip > div:first-child {
+    grid-column: 1 / -1;
+  }
+  .ivStrip br {
+    display: none;
+  }
+  .ivStrip strong {
+    font-size: 12px;
+  }
+  .ivBody {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 24%) minmax(0, 1fr);
+  }
+  #ivFindings {
+    border: none;
+    border-bottom: 1px solid var(--stroke);
+  }
+  #ivEvidence {
+    gap: 8px;
+  }
+  #ivEvidence .ivTransfer :is(th, td) {
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+  #ivEvidence .ivTransfer :is(th, td):first-child {
+    width: 32%;
+  }
+  #ivEvidence .ivTransfer td:not(:first-child) {
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+  .ivFooter {
+    padding-block: 6px;
+  }
+}
 
 /* The model's interpretation shares the evidence pane. The assessment
    and the original finding list stay visible throughout a run. */
@@ -16414,6 +16517,11 @@ function casePrivacy(asn) {
     : '';
 }
 const caseProcessKey = (p) => p.pid + '-' + (p.lifetime ?? p.started);
+function caseInspect(p) {
+  const query = { pid: p.pid, started: p.started };
+  if (p.lifetime) query.lifetime = p.lifetime;
+  return request('identity', query);
+}
 function caseBrief(d) {
   const a = d.assessment,
     n = d.note;
@@ -16746,9 +16854,7 @@ async function caseAction(a, v, b) {
       c.signatures.set(k, { busy: true });
       drawCase(c);
       try {
-        const query = { pid: p.pid, started: p.started };
-        if (p.lifetime) query.lifetime = p.lifetime;
-        const id = await request('identity', query);
+        const id = await caseInspect(p);
         c.signatures.set(k, id);
       } catch (e) {
         c.signatures.set(k, { error: e.message });
@@ -18834,14 +18940,20 @@ function ivOpen(button, transport, oldest) {
   ivDialog.showModal();
   return s;
 }
-function ivAlert(d, button) {
-  const oldest = Math.min(
-    d.before.start,
-    ...d.related.map((r) => r.t),
-    ...(d.transport?.rows || []).map((r) => r.t),
+function ivOldest(d, retention) {
+  return Math.max(
+    d.asOf - retention,
+    Math.min(
+      d.before.start,
+      d.transfer?.baseline.oldest ?? d.before.start,
+      ...d.related.map((r) => r.t),
+      ...(d.transport?.rows || []).map((r) => r.t),
+    ),
   );
+}
+function ivAlert(d, button) {
   const state = held || S;
-  const floor = Math.max(d.asOf - state.retention, oldest);
+  const floor = ivOldest(d, state.retention);
   if (state.now - state.retention > floor) return loadCase(caseState);
   const s = ivOpen(button, null, floor);
   ivShow(s, d, d.findings[0]);
@@ -18928,6 +19040,7 @@ const ivSections = {
   measured: 'Measured tabs',
   windows: 'Intervals',
   processes: 'Processes',
+  transfer: 'Upload trace',
   requests: 'Request sources',
   listeners: 'Listeners',
   transport: 'Connection check',
@@ -19048,6 +19161,8 @@ function ivAlertItem(d, f) {
           : 'No unique recipient can be established from the available transfers.',
       );
     }
+    case 'transfer':
+      return item('Upload trace', ivTransferSummary(d));
     case 'process': {
       const p = d.processes[i];
       if (!p) return item('Process evidence', 'No single process stands out in the available records.');
@@ -19141,6 +19256,8 @@ function ivShow(s, d, initial, scroll = 0) {
   s.data = d;
   s.items = items;
   s.tab = 0;
+  s.owners = 'name';
+  s.signatures = new Map();
   const buttons = items
     .map(
       (item, i) =>
@@ -19159,7 +19276,7 @@ function ivShow(s, d, initial, scroll = 0) {
       ${s.nested && !s.history.length ? '' : `<button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>`}
     </div>
     <div class="ivStrip${site ? ' withTrace' : ''}">
-      <div>${esc(context)}<br>${esc(when)}</div>${trace}${strip}
+      <div>${esc(context)} <br>${esc(when)}</div>${trace}${strip}
     </div>
     <div class="ivBody">
       <section id="ivFindings" aria-label="Findings">
@@ -19304,9 +19421,12 @@ function ivExcluded(counts) {
     ' on ambiguous sockets. Ownership is unknown.'
   );
 }
-function ivAlertRows(d, f) {
+function ivAlertRows(s, f) {
+  const d = s.data;
   const i = f.index;
   switch (f.section) {
+    case 'transfer':
+      return ivTransferRows(s);
     case 'windows':
       return [
         ivTable(
@@ -19406,7 +19526,7 @@ function ivView(s, index) {
   const item = s.items[index];
   s.section = item;
   const evidence = el('ivEvidence');
-  const [html, caption] = s.chart ? ivSpikeRows(s, item) : ivAlertRows(s.data, item);
+  const [html, caption] = s.chart ? ivSpikeRows(s, item) : ivAlertRows(s, item);
   const check = s.ai?.steps.find(
     (step) => step.finding === index && ['socket_link', 'follow_up', 'connection_pattern'].includes(step.key),
   );
@@ -19431,6 +19551,7 @@ ivDialog.addEventListener('click', (e) => {
   if (!s) return;
   if (e.target === ivDialog || b?.id === 'ivClose') return ivClose();
   if (!b || s.pending) return;
+  if (b.dataset.ivOwners || b.dataset.ivVerify) return ivOwnerAction(s, b);
   if (b.id === 'ivShare') return agentOpen(b, s);
   if (b.id === 'ivBack') {
     const prev = s.history.pop();
@@ -19443,6 +19564,189 @@ ivDialog.addEventListener('click', (e) => {
     el('ivEvidence').querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
   } else if (b.dataset.item) ivView(s, +b.dataset.item);
 });
+
+// One sampled address, fixed at the flag. Never distribute upload bytes
+// among request hosts, or infer process continuity from a shared name.
+function ivTransferSummary(d) {
+  const { owner, baseline } = d.transfer;
+  const trace = baseline.span || baseline;
+  const first = owner.byName[0];
+  const amount =
+    byte(trace.currentTx) + (d.follow.good ? ' including later samples.' : ' sampled at the flag.');
+  if (!first) return amount + ' Sender totals could not be verified.';
+  if (trace.status === 'compared')
+    return (
+      amount +
+      ' ' +
+      N(trace.atOrAbove) +
+      ' of ' +
+      N(trace.active) +
+      ' earlier active periods reached that amount.'
+    );
+  if (owner.nameCount === 1) return amount + ' Recorded sender · ' + first.name;
+  return amount + ' ' + first.name + ' sent ' + byte(first.duringTx + first.followTx) + '.';
+}
+
+function ivTransferHosts(service, follow) {
+  const render = (label, r) => {
+    if (r.state === 'disabled') return 'Site Inspector is off.';
+    if (r.state === 'unsupported') return 'No browser evidence for this app.';
+    if (r.state === 'none') return label + ' · No matching requests';
+    const state = { shared: 'Shared endpoint', partial: 'Partial evidence', observed: 'Observed' }[r.state];
+    return (
+      label +
+      ' · ' +
+      state +
+      (r.totalTicks ? ' in ' + N(r.matchedTicks) + ' of ' + ivSamples(r.totalTicks, 'sending sample') : '') +
+      (r.hosts.length ? ' · ' + r.hosts.map(esc).join(', ') : '') +
+      (r.truncated ? ' · Limited' : '')
+    );
+  };
+  const lines = [render('Flag', service.during)];
+  if (follow) lines.push(render('Later', service.follow));
+  return [...new Set(lines)].join('<br>');
+}
+
+function ivPriorUploads(baseline) {
+  const prior = (r, label) => {
+    const excluded = (r.minutes ?? r.intervals) - r.covered;
+    const counts =
+      'Uploads seen in ' + N(r.active) + ' of ' + N(r.covered) + ' · ' + N(excluded) + ' excluded';
+    return [
+      label + '<small>' + counts + '</small>',
+      byte(r.currentTx),
+      byte(r.medianTx),
+      r.status === 'compared'
+        ? N(r.atOrAbove) + ' of ' + N(r.active)
+        : r.status === 'incomplete'
+          ? 'Gaps'
+          : 'Too few',
+    ];
+  };
+  const rows = [prior(baseline, 'Flagged minute')];
+  if (baseline.span) rows.push(prior(baseline.span, 'Combined · ' + cfSpan(baseline.span.seconds)));
+  return (
+    ivTable(['Period', 'Sent', 'Prior median', 'At least this much'], rows) +
+    '<p>Earlier uploads by this app to the same IP. Ranking requires 90% poll coverage and ten active periods spanning an hour. Some sockets can go unmeasured.' +
+    (baseline.shortened ? ' History scan limited.' : '') +
+    '</p>'
+  );
+}
+
+function ivSignature(id) {
+  if (!id) return '';
+  if (id.error) return esc(id.error);
+  if (id.busy) return 'Checking…';
+  return (
+    'Signature · ' +
+    esc(id.signature) +
+    (id.developer ? ' · ' + esc(id.developer) : '') +
+    (id.warnings || []).map((w) => '<br>' + esc(w)).join('')
+  );
+}
+
+function ivOwnerTable(s, owner) {
+  if (owner.status !== 'matched')
+    return '<p>Socket totals do not reconcile. Sender details are unavailable.</p>';
+  const pid = s.owners === 'pid';
+  const rows = pid ? owner.senders : owner.byName;
+  const count = pid ? owner.senderCount : owner.nameCount;
+  const choice = (key, label) =>
+    `<button data-iv-owners="${key}" aria-pressed="${s.owners === key}">${label}</button>`;
+  const table = ivTable(
+    [pid ? 'Process ID' : 'Process name', 'At flag', 'Later', 'Total'],
+    rows.map((r, i) => {
+      let name = esc(r.name);
+      if (!pid) {
+        name += '<small>' + ivSamples(r.senders, 'PID') + '</small>';
+      } else {
+        name += '<small>' + (r.pid > 0 ? 'PID ' + r.pid : 'Unknown PID') + '</small>';
+        if (r.continuity !== 'observed')
+          name +=
+            '<small>' +
+            (r.continuity === 'ambiguous' ? 'Conflicting task records' : 'Incomplete task history') +
+            '</small>';
+        else if (r.ppid) name += '<small>Recorded parent · ' + esc(r.parent || 'PID ' + r.ppid) + '</small>';
+        if (r.present && r.continuity === 'observed') {
+          const id = s.signatures.get(caseProcessKey(r));
+          name += `<button data-iv-verify="${i}" aria-label="Verify signature for PID ${r.pid}" aria-disabled="${!!id?.busy}">${id?.busy ? 'Checking…' : 'Verify signature'}</button>`;
+          name += `<small role="status" data-iv-result="${i}">${ivSignature(id)}</small>`;
+        }
+      }
+      return [
+        name,
+        byte(r.duringTx),
+        s.data.follow.good ? byte(r.followTx) : '—',
+        '<strong>' + byte(r.duringTx + r.followTx) + '</strong>',
+      ];
+    }),
+  );
+  return `<div class="ivOwnerMode" role="group" aria-label="Group senders">
+    ${choice('name', 'By name')}${choice('pid', 'By process ID')}
+    ${rows.length < count ? '<span>Top ' + rows.length + ' of ' + N(count) + '</span>' : ''}
+    </div>${table}`;
+}
+
+function ivTransferRows(s) {
+  const { during, follow, peers, transfer } = s.data;
+  const { service, owner, baseline } = transfer;
+  const peer = peers[transfer.peer];
+  const time = ivStamp(during.start, follow.end);
+  const coverage = cfSpan(during.coverage + follow.coverage);
+  const range = time + ' · ' + coverage + ' sampled' + (follow.shortened ? ' · Follow-up shortened' : '');
+  return [
+    `<section class="ivTransfer">
+      <strong>${esc(peer.remote)}</strong> · ${esc(service.operator || 'Network unknown')} · Service unconfirmed
+      <p>${esc(range)}</p>
+      ${ivOwnerTable(s, owner)}
+      <h3>Earlier uploads</h3>
+      ${ivPriorUploads(baseline)}
+      <h3>Request hostnames</h3>
+      <p>${ivTransferHosts(service, peer.followTx)}</p>
+      <p>A network can host many services. Matching requests cannot establish which one received the upload.</p>
+    </section>`,
+    s.owners === 'pid'
+      ? 'A signature checks the current executable on disk. Verification requires a matching live process.'
+      : 'Names can cover several processes. Choose By process ID to inspect individual senders.',
+  ];
+}
+
+async function ivOwnerAction(s, button) {
+  if (s.section.section !== 'transfer') return;
+  const scroll = el('ivScroll').scrollTop;
+  if (button.dataset.ivOwners) {
+    s.owners = button.dataset.ivOwners;
+    ivView(s, s.items.indexOf(s.section));
+    el('ivScroll').scrollTop = scroll;
+    el('ivScroll').querySelector('[aria-pressed=true]').focus({ preventScroll: true });
+    return;
+  }
+  const d = s.data;
+  const row = d.transfer.owner.senders[+button.dataset.ivVerify];
+  if (!row?.present || row.continuity !== 'observed') return;
+  const key = caseProcessKey(row);
+  if (s.signatures.get(key)?.busy) return;
+  s.signatures.set(key, { busy: true });
+  button.setAttribute('aria-disabled', 'true');
+  button.textContent = 'Checking…';
+  let result;
+  try {
+    const { signature, developer, warnings } = await caseInspect(row);
+    result = { signature, developer, warnings };
+  } catch (e) {
+    result = { error: e.message };
+  }
+  if (s !== ivSession || s.data !== d) return;
+  s.signatures.set(key, result);
+  // The pane may be temporarily hidden behind the AI result, or the
+  // user may already be inspecting another sender. Keep focus in place.
+  const index = button.dataset.ivVerify;
+  const current = el('ivEvidence').querySelector('[data-iv-verify="' + index + '"]');
+  if (!current) return;
+  current.setAttribute('aria-disabled', 'false');
+  current.textContent = 'Recheck signature';
+  current.nextElementSibling.innerHTML = ivSignature(result);
+}
 
 // The browser sends only a case revision and a job handle. All model calls
 // and evidence selection belong to the engine. Opt-in lasts one session.
@@ -19514,7 +19818,8 @@ function aiRender(s) {
   el('aiRefresh').hidden = !result;
   if (result && !s.watch) aiWatchView(s);
   const details = el('aiReadout');
-  const links = [...new Set(result?.citations)]
+  const transfer = steps.find((step) => step.key === 'transfer');
+  const links = [...new Set([...(result?.citations || []), ...(transfer ? [transfer.finding] : [])])]
     .map(
       (i) =>
         `<button data-ai-find="${i}" aria-controls="ivEvidence">${esc(s.items[i].title)}${icon('arrow-up-right')}</button>`,
@@ -19526,6 +19831,7 @@ function aiRender(s) {
   const body = result
     ? `<p class="aiSummary">${esc(result.summary)}</p>
        ${match ? '<h3>Socket check</h3><p>' + esc(match.text) + '</p>' : ''}
+       ${transfer ? '<h3>Earlier uploads</h3><p>' + esc(transfer.text) + '</p>' : ''}
        <h3>What remains unclear</h3><p>${esc(result.uncertainty)}</p>
        <div class="aiSources" role="group" aria-label="Cited evidence">${links}</div>
        <h3 class="aiRule">Sillage priority ${attention(s.data.assessment.level)}</h3>
@@ -19708,13 +20014,8 @@ async function aiRefresh(s) {
       !d.findings?.length
     )
       throw Error('The refreshed evidence did not match this alert.');
-    const oldest = Math.min(
-      d.before.start,
-      ...d.related.map((r) => r.t),
-      ...(d.transport?.rows || []).map((r) => r.t),
-    );
     const state = held || S;
-    const floor = Math.max(d.asOf - state.retention, oldest);
+    const floor = ivOldest(d, state.retention);
     if (state.now - state.retention > floor) return ivClose();
     const original = old.findings[s.items.indexOf(s.section)];
     const initial = d.findings.find(
