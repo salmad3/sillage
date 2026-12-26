@@ -21,6 +21,7 @@ import transport
 import traffic
 import investigations
 import investigator
+import agent_access
 import check
 import pathmap
 import platforms
@@ -182,6 +183,7 @@ class Engine:
         self.epoch = 0
         self.graphs = investigations.Graphs()
         self.investigator = investigator.Desk()
+        self.agents = agent_access.Access(self, lambda: now())
         self.start = now()
         self.error = ""
         self.reset()
@@ -210,6 +212,7 @@ class Engine:
         return row[0] if row else None
 
     def reset(self):
+        self.agents.disable(clear=True)
         self.versions = versions.Reader(self.host.app_version)  # Running apps are noted again.
         self.graphs.clear()
         self.investigator.clear()
@@ -713,6 +716,7 @@ class Engine:
         self.apps = apps
         self.previous = t
         self.tick += 1
+        self.agents.tick(now())
         self.first = False
         if t - self.last_prune >= 60:
             self.clean(t)
@@ -987,6 +991,7 @@ class Engine:
         # pruning or flushing history must never leave the collector running.
         self.live = False
         self.epoch += 1
+        self.agents.disable(clear=True)
         self.graphs.clear()
         self.investigator.clear()
         self.check.cancel()
@@ -1020,6 +1025,9 @@ class Engine:
             return self.runs.listing()
         with self.lock:
             t = now()
+            if action == "agentAccess":
+                # Permission changes must still work if storage is unavailable.
+                return self.agents.control(q)
             if action in ("pause", "clear"):
                 self._pause()
             if action != "clear" and (
@@ -1030,7 +1038,7 @@ class Engine:
             if action == "siteTraffic":
                 return self.graphs.remember(traffic.report(self, t, q), q.get("displayed"))
             if action == "spikeDetail":
-                return self.graphs.detail(self, t, q)
+                return self.agents.remember(self.graphs.detail(self, t, q))
             if action == "tabTraffic":
                 return tabtraffic.report(self, t, q)
             if action == "transportOptions":
@@ -1050,10 +1058,12 @@ class Engine:
                 return data
             if action == "eventDetail":
                 self.flush()
-                return self.investigator.remember(self, investigations.alert(self, t, q))
+                report = self.investigator.remember(self, investigations.alert(self, t, q))
+                return self.agents.remember(report, self.investigator.checks(report["revision"]))
             if action == "investigator":
                 return self.investigator.handle(self, q, t)
             if action == "braveLink":
+                self.agents.disable(clear=True)
                 self.graphs.clear()
                 self.investigator.clear()
                 return self.browser.configure(self, q.get("enabled"))
@@ -1144,6 +1154,7 @@ class Engine:
                     # Stop external checks before any fallible disk operation.
                     self.provider.stop()
                     self.provider.watch.forget()
+                self.agents.disable(clear=True)
                 self.versions = versions.Reader(self.host.app_version)
                 self.graphs.clear()
                 self.investigator.clear()
@@ -1164,7 +1175,9 @@ class Engine:
             if self.live and self.current and t - self.current["ts"] > 12:
                 self.error = "Sampling delayed. Showing the last successful reading."
             dbsize = self.history_path.stat().st_size
+            self.agents.tick(t)
             return dict(
+                agentAccess=self.agents.badge(),
                 providerEnabled=self.provider.enabled,
                 live=self.live,
                 error=self.error,
@@ -1234,6 +1247,11 @@ def main(host, folder, *, reader=None, writer=None):
                 continue
             if q.get("action") == "quit":
                 break
+            if q.get("action") == "windowClosed":
+                # The host can keep collecting with no visible dashboard.
+                # End all external access before processing another request.
+                engine.handle(dict(action="agentAccess", op="disable"))
+                continue
             if q.get("action") in ("pickTrace", "demoTrace", "identity"):
                 threading.Thread(target=respond, args=(q,), daemon=True).start()
             else:

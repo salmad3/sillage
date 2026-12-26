@@ -36,7 +36,7 @@ MODULES = (
     "closed", "route", "runs", "tcp_etw", "tcp_events", "udp", "udp_etw", "worker",
 )
 DESKTOP = (
-    *SHARED, *WINDOWS_LIVE, "capture_summary.py", "components.py", "popup_site.py",
+    *SHARED, *WINDOWS_LIVE, "capture_summary.py", "components.py", "popup_site.py", "sillage_mcp.py",
     "windows_workbench.py", "Network-demo.pcapng",
     *("platforms/windows/" + name + ".py" for name in MODULES),
     *("BraveSource/" + name for name in SITE_INSPECTOR),

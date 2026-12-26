@@ -595,7 +595,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             return
         }
         let allowed = ["demoTrace", "snapshot", "history", "clear", "retention", "pause", "resume", "review",
-                       "investigate", "rules", "preferences", "identity", "triage", "ackGroup", "eventDetail", "investigator",
+                       "investigate", "rules", "preferences", "identity", "triage", "ackGroup", "eventDetail", "investigator", "agentAccess",
                        "transportReport", "transportOptions", "siteTraffic", "spikeDetail", "tabTraffic", "runs", "run", "removeRun", "changes", "map", "check", "provider"]
         guard allowed.contains(action) else {
             sendToPage(["id": id, "ok": false, "error": "Unsupported dashboard request."])
@@ -742,6 +742,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     func windowWillClose(_ notification: Notification) {
         guard !closing, (notification.object as? NSWindow) === window else { return }
         if onClose == .keep, !failed, !loadingLocalPage {
+            sendToEngine(["action": "windowClosed"])
             resting = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
                                                             reason: "Recording with the window closed")
             updateMenuBar()

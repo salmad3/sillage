@@ -58,6 +58,8 @@ class PackagingTests(unittest.TestCase):
                 self.assertEqual(names, sorted(set(names)))
                 for name in ("runtime/python.exe", "Sillage.exe", "SiteInspector.exe", "sillage.com",
                              "scope/alert_tools.py", "scope/investigator.py", "scope/local_model.py",
+                             "scope/sillage_mcp.py", "scope/agent_ipc.py", "scope/agent_access.py",
+                             "scope/agent_views.py", "scope/agent_tools.py",
                              "scope/windows_workbench.py", "scope/platforms/windows/udp_etw.py",
                              "scope/Network-demo.pcapng", "scope/platforms/windows/lab.py",
                              "scope/platforms/windows/sandbox.py", "scope/platforms/windows/worker.py",

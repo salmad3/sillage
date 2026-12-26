@@ -230,6 +230,9 @@ class Desk:
         self.cases.append((case, report["note"]["app"], report["note"]["kind"]))
         return report
 
+    def checks(self, revision):
+        return self._find(revision)[0].checks
+
     def _find(self, revision):
         if self.pinned and self.pinned[0].revision == revision:
             return self.pinned

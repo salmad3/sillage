@@ -76,6 +76,24 @@ class Investigations(unittest.TestCase):
         self.assertEqual(self.detail(graph)["point"]["peers"][0]["name"], HOST)
         self.assertEqual(self.e.db.total_changes, writes)
 
+    def test_sharing_a_pin_keeps_one_snapshot_and_masks_measured_tabs(self):
+        self.e.browser.requests.append(dict(response(t=CLOCK - 3), app=CHROME))
+        self.poll(CLOCK + 3)
+        graph = self.graph()
+        first, other = self.detail(graph), self.detail(graph, CLOCK - 6)
+        self.assertNotEqual(first["shareId"], other["shareId"])
+        case = self.e.agents.cases[first["shareId"]]
+        summary = case.read("sillage_case", {}, False)
+        self.assertEqual(summary["measured"]["rx"], 100)
+        self.assertEqual(summary["sections"]["measured"], 1)
+        data = [case.read("sillage_evidence", dict(section=s), False) for s in summary["sections"]]
+        text = json.dumps([summary, data, case.read("sillage_compare", {}, False)])
+        measured = case.read("sillage_evidence", dict(section="measured"), False)["rows"][0]
+        self.assertRegex(measured["tab"], "^tab-[0-9a-f]{16}$")
+        self.assertNotIn("profile", measured)
+        for value in (SITE, HOST, CHROME, response()["tab"], response()["profile"], "8.8.8.8", first["shareId"]):
+            self.assertNotIn(value, text)
+
     def test_only_two_displayable_graphs_are_retained(self):
         first, second = self.graph(), self.graph(group="destination")
         self.assertNotEqual(first["revision"], second["revision"])

@@ -18,6 +18,7 @@ SHARED = (
     "engine.py", "browserlink.py", "casefile.py", "addresses.py", "closures.py", "evidence.py", "insights.py",
     "investigations.py", "alert_findings.py", "spike.py",
     "alert_tools.py", "investigator.py", "local_model.py",
+    "agent_access.py", "agent_views.py", "agent_tools.py", "agent_ipc.py",
     "routing.py", "routes.bin", "tabtraffic.py", "traffic.py", "transport.py",
     "triage.py", "platforms/__init__.py", "index.html",
     "changes.py", "companies.py", "habits.py", "versions.py", "pathmap.py", "tracer.py", "check.py", "verdict.py", "provider.py", "spells.py", "watch.py",
@@ -25,7 +26,7 @@ SHARED = (
 )
 MACOS = (
     "components.py", "platforms/macos.py", "platforms/macos_browser.py", "platforms/macos_events.py", "platforms/macos_route.py",
-    "platforms/macos_runs.py", "sillage",
+    "platforms/macos_runs.py", "sillage", "sillage_mcp.py",
     "collector.py", "procnames.py", "identity.py", "trace.py", "capture_summary.py", "Network-demo.pcapng",
     "brave_host", "browsers.py", "popup_site.py",
 ) + tuple("BraveSource/" + name for name in SITE_INSPECTOR)

@@ -30,7 +30,7 @@ sealed class Workbench : Form
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
     static readonly HashSet<string> Actions = new HashSet<string> {
         "snapshot", "pause", "resume", "clear", "retention", "history", "identity",
-        "preferences", "rules", "triage", "review", "ackGroup", "investigate", "eventDetail", "investigator",
+        "preferences", "rules", "triage", "review", "ackGroup", "investigate", "eventDetail", "investigator", "agentAccess",
         "siteTraffic", "spikeDetail", "tabTraffic", "transportReport", "transportOptions", "braveLink", "demoTrace", "pickTrace",
         "runs", "run", "removeRun", "changes", "map", "check", "provider"
     };
@@ -170,6 +170,10 @@ sealed class Workbench : Form
             Store("onClose", answer == DialogResult.Yes ? "keep" : "quit");
         }
         if (!Equals(settings["onClose"], "keep")) return false;
+        if (connected) {
+            try { requests.WriteLine("{\"action\":\"windowClosed\"}"); }
+            catch (IOException) { Fail("The local engine is unavailable."); return true; }
+        }
         // Hiding a form doesn't tell the web view inside it. Without this the
         // page would keep drawing charts that nobody can see.
         view.Visible = false;
@@ -601,6 +605,8 @@ sealed class Workbench : Form
         const stale = await request('investigator', {op:'start', revision:'0'.repeat(32)})
             .then(() => false, error => error.message.includes('alert has expired'));
         if (!stale) throw Error();
+        const access = await request('agentAccess', {op:'status'});
+        if (access.enabled || access.pending.length || access.grants.length) throw Error();
         go('lab');
         await until(() => el('scroll').querySelector('[data-act=sample]:enabled'));
         step++;
