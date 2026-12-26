@@ -33,6 +33,13 @@ KNOWN = 86400  # Seconds before the routes are traced again
 Plan = namedtuple("Plan", "here router isp ends probes peak at sure")  # Sure: this network is the one that was traced
 
 
+def _jobs(plan):
+    jobs = {end.address: {check.FAR} for end in plan.ends}
+    for address, distance in plan.probes.values():
+        jobs.setdefault(address, set()).add(distance)
+    return {address: tuple(sorted(distances)) for address, distances in jobs.items()}
+
+
 class Watch:
     def __init__(self, platform, sample, choose, save):
         """choose() returns the companies to ask and the best rates. save(stop, name, ...) keeps a result."""
@@ -56,8 +63,10 @@ class Watch:
             self._stop.set()
             self._state = dict(phase="off")
 
-    def forget(self):
-        self._plan = None
+    def forget(self, stop=None):
+        with self._lock:
+            if stop is None or not stop.is_set():
+                self._plan = None
 
     def status(self):
         return dict(self._state)
@@ -92,8 +101,16 @@ class Watch:
         if here is None:
             self._say(stop, "offline")
             return AGAIN
-        plan = self._known(platform, here)
+        plan = self._plan
+        if plan and plan.here == here and plan.router and 0 <= time.time() - plan.at <= KNOWN:
+            if self._blocked(platform, stop, _jobs(plan)):
+                return RETRY
+            plan = self._known(platform, stop, plan)
+        else:
+            plan = None
         if plan is None:
+            if stop.is_set():
+                return 0
             try:
                 ends, peak = self._choose()
             except ValueError:  # Nothing used the internet lately.
@@ -104,18 +121,33 @@ class Watch:
             plan = self._find(platform, stop, here, ends, peak)
         if plan is None:
             return RETRY
-        self._plan = plan
+        with self._lock:
+            if stop.is_set():
+                return 0
+            self._plan = plan
         with ThreadPoolExecutor(ANCHORS + 2) as pool:
             return _Session(self, platform, stop, plan, pool).run()
 
-    def _known(self, platform, here):
+    def _blocked(self, platform, stop, addresses):
+        # Split tunnels can affect only one company. Check each route once,
+        # before sending anything, even if several probes share that route.
+        for address in dict.fromkeys(addresses):
+            if stop.is_set():
+                return True
+            if platform.tunnelled(address):
+                self.forget(stop)
+                self._say(stop, "tunnel")
+                return True
+        return stop.is_set()
+
+    @staticmethod
+    def _known(platform, stop, plan):
         """Return the plan from before if this is the same network, so an outage can be seen at once."""
-        plan = self._plan
-        if not plan or plan.here != here or not plan.router or time.time() - plan.at > KNOWN:
-            return None
         found = {}
         for name, (address, distance) in plan.probes.items():
             with platform.Line(address) as line:
+                if stop.is_set():
+                    return None
                 found[name] = line.exchange((distance,), check.WAIT).get(distance)
         if not found["router"] or found["router"].address != plan.router:
             return None
@@ -129,6 +161,8 @@ class Watch:
         """Trace the routes to a few companies and choose those that answer."""
         self._say(stop, "finding")
         for pause in (*TRIES, 0):
+            if self._blocked(platform, stop, (end.address for end in ends)):
+                return None
             routes = self._trace(platform, stop, ends)
             router, isp, probes = pathmap.nearest(routes, [end.key for end in ends])
             # Routers skip messages when they are busy, for instance with a trace of the map.
@@ -148,6 +182,8 @@ class Watch:
     @staticmethod
     def _trace(platform, stop, ends):
         survey = pathmap.Survey(lambda: platform)
+        if stop.is_set():
+            return {}
         survey.start([(end.key, end.address) for end in ends], time.time())
         end = time.time() + PATIENCE
         while survey.job()["running"]:
@@ -162,7 +198,8 @@ class _Session:
 
     def __init__(self, watch, platform, stop, plan, pool):
         self.watch, self.platform, self.stop, self.plan, self.pool = watch, platform, stop, plan, pool
-        self.line, self.calm, self.count = spells.START, 0, 0
+        self.jobs = _jobs(plan)
+        self.line, self.calm = spells.START, 0
         self.begun = None  # When this stretch of watching began
         self.failing = None  # When nobody answered for the first time
         self.answered = dict(router=deque(maxlen=RECENT), isp=deque(maxlen=RECENT))
@@ -179,18 +216,16 @@ class _Session:
                 return SETTLE
             if self.platform.origin() != self.plan.here:
                 return BRISK
-            self.count += 1
-            if self.count % RECENT == 0 and self.platform.tunnelled(self.plan.ends[0].address):
-                self.watch.forget()
-                return BRISK
             found = self._round(now)
             if self.stop.is_set():
                 return 0
+            if found is None:
+                return RETRY
             if time.time() - now > GAP:  # Asleep in the middle of a round
                 self.watch._say(self.stop, "settling")
                 return SETTLE
             if not self._note(found):
-                self.watch.forget()
+                self.watch.forget(self.stop)
                 return AGAIN
             pace = BRISK if self.calm < (SOON if self.line.kind == "fine" else LONG) else PACE
             due = time.time() + pace
@@ -199,17 +234,17 @@ class _Session:
 
     def _ask(self, job):
         address, distances = job
-        try:
-            with self.platform.Line(str(tracer.destination(address))) as line:
-                return address, line.exchange(distances, check.WAIT)
-        except (OSError, ValueError):  # No way to the internet is an answer too.
-            return address, {}
+        # A timeout returns an empty map. A local failure to probe ends
+        # the stretch instead of contributing a missed answer to an outage.
+        with self.platform.Line(str(tracer.destination(address))) as line:
+            return address, {} if self.stop.is_set() else line.exchange(distances, check.WAIT)
 
     def _round(self, now):
-        jobs = {end.address: {check.FAR} for end in self.plan.ends}
-        for address, distance in self.plan.probes.values():
-            jobs = {**jobs, address: jobs.get(address, set()) | {distance}}
-        replies = dict(self.pool.map(self._ask, [(address, tuple(sorted(ttls))) for address, ttls in jobs.items()]))
+        if self.watch._blocked(self.platform, self.stop, self.jobs):
+            return None
+        replies = dict(self.pool.map(self._ask, self.jobs.items()))
+        address, distance = self.plan.probes.get("router", (None, None))
+        self.router = replies.get(address, {}).get(distance)
         address, distance = self.plan.probes.get("isp", (None, None))
         self.beyond = replies.get(address, {}).get(distance)
         ends = tuple(self._answer(end, replies[end.address].get(check.FAR)) for end in self.plan.ends)
@@ -248,14 +283,14 @@ class _Session:
     def _note(self, found):
         """Take in one round. Return False once these companies are no use any more."""
         seen, before = spells.look(found), self.line.kind
+        if not self._recognized(seen):
+            return False
         bad = sum(map(spells._bad, found.ends))
         self.line, ended = spells.step(self.line, found)
         if seen == "fine" and not bad:
             self._learn(found)
         surprise = seen != before or (seen == "fine" and bad) or self.line.kind != before
         self.calm = 0 if surprise else self.calm + 1
-        if not self.sure and not self._recognized(seen):
-            return False
         if seen is None:
             self._keep(found, ended)
             self.silent = {key: count + 1 for key, count in self.silent.items()}
@@ -273,10 +308,14 @@ class _Session:
             self.times[end.key].append(answer.ms)
 
     def _recognized(self, seen):
-        """Compare this network with the traced one as soon as the provider answers. Return False if it is another."""
-        if self.beyond:
+        """A provider or router can change while the local address stays the same."""
+        if self.router and self.router.address != self.plan.router:
+            return False
+        if self.beyond and not self.beyond.refused:
             self.sure = pathmap.owner_of(self.beyond.address) == self.plan.isp
             return self.sure
+        if self.sure:
+            return True
         self.doubts += seen != "down"
         return self.doubts < spells.NEED
 

@@ -183,6 +183,28 @@ class WatchTests(unittest.TestCase):
         self.play(60, (20, move), (22, arrive))
         self.assertEqual(self.isp.name, "Files")
 
+    def test_a_provider_change_without_losing_the_local_address(self):
+        def change(net):
+            net.answer = lambda target, ttl, old=net.answer: old(target, ttl) if ttl != 2 else watch.tracer.Reply("11.6.0.9", 9, False)
+            net.ms.update(Shop=190, News=200, Mail=210)
+        (found,) = self.play(40, (20, change))
+        self.assertEqual(found[:2], ("slow", "beyond"))
+        self.assertEqual((self.isp.name, len(self.stretches)), ("Files", 2))
+        self.assertLess(max(self.stretches.values()) - max(self.stretches), 20 * 60)
+
+    def test_a_different_router_ends_the_previous_stretch(self):
+        def move(net):
+            net.answer = lambda target, ttl, old=net.answer: old(target, ttl) if ttl != 1 else watch.tracer.Reply("192.168.2.1", 3, False)
+        self.assertEqual(self.play(40, (20, move)), [])
+        self.assertEqual((self.watch._plan.router, len(self.stretches)), ("192.168.2.1", 2))
+
+    def test_a_local_probe_error_is_not_an_outage(self):
+        def broken(net):
+            net.broken = True
+        self.assertEqual(self.play(30, (10, broken)), [])
+        self.assertLessEqual(max(self.stretches.values()), 1_800_000_000 + 10 * 60)
+        self.assertEqual(self.watch.status()["phase"], "unseen")
+
     def test_a_cafe_with_the_same_addresses_is_not_your_provider(self):
         def move(net):
             net.here = None
@@ -205,6 +227,52 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(self.watch.status()["phase"], "tunnel")
         (first, last), = self.stretches.items()
         self.assertLess(last - first, 27 * 60)
+
+    def test_a_new_tunnel_is_neither_probed_nor_counted_as_an_outage(self):
+        def hide(net):
+            self.down(net)
+            net.hidden = True
+            net.asked.clear()
+        self.assertEqual(self.play(30, (12, hide)), [])
+        self.assertEqual((self.net.asked, self.watch.status()["phase"]), ([], "tunnel"))
+
+    def test_a_split_tunnel_holds_the_whole_round(self):
+        def hide(net):
+            net.tunnelled = lambda address: address == TARGETS[1].address
+            net.asked.clear()
+        self.assertEqual(self.play(30, (12, hide)), [])
+        self.assertEqual((self.net.asked, self.watch.status()["phase"]), ([], "tunnel"))
+
+    def test_a_split_tunnel_on_waking_prevents_even_the_cached_probes(self):
+        def sleep(net):
+            self.clock.t += 7200
+            net.tunnelled = lambda address: address == TARGETS[1].address
+            net.asked.clear()
+        self.assertEqual(self.play(180, (30, sleep)), [])
+        self.assertEqual((self.net.asked, self.watch.status()["phase"]), ([], "tunnel"))
+
+    def test_stopping_while_confirming_cannot_restore_a_forgotten_plan(self):
+        def sleep(net):
+            self.clock.t += 7200
+            net.asked.clear()
+            def answer(target, ttl, original=net.answer):
+                self.watch.stop()
+                self.watch.forget()
+                return original(target, ttl)
+            net.answer = answer
+        self.assertEqual(self.play(180, (30, sleep)), [])
+        self.assertEqual((len(self.net.asked), self.watch._plan, self.watch.status()["phase"]), (1, None, "off"))
+
+    def test_stopping_while_choosing_prevents_the_trace(self):
+        net = Network_()
+        def choose():
+            recorder.stop()
+            return TARGETS, QUIET
+        recorder = watch.Watch(lambda: net, lambda: None, choose, lambda *args: self.fail("saved after stopping"))
+        recorder._stop.clear()
+        with patch.object(companies, "lookup", lookup):
+            recorder._session(net, recorder._stop)
+        self.assertEqual((net.asked, recorder._plan, recorder.status()["phase"]), ([], None, "off"))
 
     def test_a_network_that_ignores_test_messages(self):
         self.play(20, Shop=0, News=0, Mail=0, Files=0)
