@@ -26,6 +26,7 @@ class BundleTests(unittest.TestCase):
                 self.assertTrue(os.access(target / name, os.X_OK))
             self.assertEqual((target / "VERSION").read_bytes(), (bundle.ROOT / "VERSION").read_bytes())
             for name in ("alert_tools.py", "investigator.py", "local_model.py", "sillage_mcp.py",
+                         "transfer_owner.py", "transfer_service.py", "transfer_baseline.py",
                          "agent_ipc.py", "agent_tools.py", "agent_views.py", "agent_access.py"):
                 self.assertEqual((target / name).read_bytes(), (bundle.SCOPE / name).read_bytes())
             self.assertFalse((target / "Precision").exists())
@@ -76,6 +77,8 @@ class BundleTests(unittest.TestCase):
                 self.assertEqual(names, sorted(set(names)))
                 self.assertIn("scope/platforms/windows/tcp.py", names)
                 self.assertIn("scope/platforms/replay.py", names)
+                for name in ("transfer_owner.py", "transfer_service.py", "transfer_baseline.py"):
+                    self.assertIn("scope/" + name, names)
                 self.assertNotIn("scope/sillage_mcp.py", names)
                 for name in bundle.SHARED:
                     self.assertEqual(archive.read("scope/" + name), (bundle.SCOPE / name).read_bytes())
