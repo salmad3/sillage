@@ -240,16 +240,14 @@
   .topnav .utilities #agentStatus span {
     display: none;
   }
-  .topnav .utilities #siteTraffic {
+}
+@media (max-width: 1150px) {
+  .topnav .brand {
     font-size: 0;
     gap: 0;
   }
 }
 @media (max-width: 1060px) {
-  .topnav .brand {
-    font-size: 0;
-    gap: 0;
-  }
   #ivShare svg.i {
     display: none;
   }
