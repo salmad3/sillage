@@ -20,9 +20,36 @@ function ivClose() {
   const origin = s.button.isConnected ? s.button : caseHost()?.querySelector('[data-act=caseExplain]');
   origin?.focus({ preventScroll: true });
 }
+function ivSavedValid(d, state) {
+  const policy = state?.alertSnapshots;
+  const r = d.saved;
+  return (
+    Number.isSafeInteger(policy?.revision) &&
+    policy.revision === r.revision &&
+    (policy.mode === 'details' || policy.mode === 'totals') &&
+    (r.mode === 'totals' || r.mode === policy.mode) &&
+    r.at === d.note.t &&
+    r.at <= state.now &&
+    r.at - 60 >= state.now - state.retention &&
+    Number.isSafeInteger(r.expires) &&
+    r.expires <= r.at - 60 + state.retention &&
+    state.now <= r.expires
+  );
+}
+function ivCheckSaved(d) {
+  // A delayed case reply can cross an erase or arrive while updates are held.
+  if (d.saved && (!ivSavedValid(d, S) || (held && !ivSavedValid(d, held)))) delete d.saved;
+}
 function ivValidate(action, state) {
   aiValidateSession(action, state);
   const s = ivSession;
+  const stale = (d) => d?.saved && !ivSavedValid(d, state);
+  const expired = stale(s?.data);
+  if (stale(caseState?.detail)) {
+    delete caseState.detail.saved;
+    drawCase(caseState);
+  }
+  if (expired) return ivClose();
   if (!s) return;
   if (
     action !== 'snapshot' ||
@@ -80,13 +107,15 @@ function ivOldest(d, retention) {
     ),
   );
 }
-function ivAlert(d, button) {
+function ivAlert(d, button, saved = false) {
   const state = held || S;
   const floor = ivOldest(d, state.retention);
-  if (state.now - state.retention > floor) return loadCase(caseState);
+  ivCheckSaved(d);
+  if (state.now - state.retention > floor || (saved && !d.saved)) return loadCase(caseState);
   const s = ivOpen(button, null, floor);
-  ivShow(s, d, d.findings[0]);
-  if (aiAutomatic) aiStart(s);
+  const preferSaved = d.saved && (saved || !d.during.good || d.during.coverage < d.saved.coverage);
+  ivShow(s, d, preferSaved ? 'saved' : d.findings[0]);
+  if (aiAutomatic && !preferSaved) aiStart(s);
 }
 function ivSpike(c, t, button) {
   const d = c.traffic.data;
@@ -164,6 +193,7 @@ const ivPart = (value, total) =>
   total ? ((100 * value) / total).toLocaleString('en-US', { maximumFractionDigits: 1 }) + '%' : '—';
 const ivItem = (section, title, text, index = null) => ({ section, title, text, index });
 const ivSections = {
+  saved: 'Saved snapshot',
   peers: 'Destinations',
   comparison: 'Earlier peaks',
   measured: 'Measured tabs',
@@ -346,6 +376,24 @@ function ivAlertItem(d, f) {
   }
 }
 
+function ivMetric(label, value) {
+  return '<span>' + label + '<strong>' + esc(value) + '</strong></span>';
+}
+function ivMinuteStrip(d, saved) {
+  const r = saved ? d.saved : d.during;
+  const show = r.good && !r.limited;
+  const scope = saved
+    ? r.scope === 'All' ? 'Measured sockets' : 'Measured public IPs'
+    : d.scope === 'All' ? 'All sockets' : 'Public IPs';
+  return (
+    '<div>' + scope + ' · Minute ending' +
+    ' <br>' + ts(d.note.t, true) + '</div>' +
+    ivMetric('Received', show ? byte(r.rx) : '—') +
+    ivMetric('Sent', show ? byte(r.tx) : '—') +
+    ivMetric('Active addresses', show ? N(r.active) : '—') +
+    ivMetric(saved ? 'Coverage' : 'Detail', r.limited ? '—' : caseCoverage(r) + '%')
+  );
+}
 function ivShow(s, d, initial, scroll = 0) {
   if (s.data !== d) agentRelease(s);
   const site = d.kind === 'spike',
@@ -357,25 +405,19 @@ function ivShow(s, d, initial, scroll = 0) {
     : d.note.title;
   const when = site ? ivStamp(d.start, d.end) : ts(d.note.t, true);
   const graph = site ? s.transport.traffic.graph : null;
-  const p = site ? d.point : d.during;
-  const metric = (name, value) => '<span>' + name + '<strong>' + esc(value) + '</strong></span>';
-  const strip = site
-    ? metric('Down', graph.sharedOnly ? '—' : sgRate(p.rx / p.elapsed)) +
-      metric('Up', graph.sharedOnly ? '—' : sgRate(p.tx / p.elapsed)) +
-      metric('New connections', graph.sharedOnly ? '—' : N(p.newConnections)) +
-      metric('Sampled', N(+p.elapsed.toFixed(2)) + ' s')
-    : metric('Received', p.good ? byte(p.rx) : '—') +
-      metric('Sent', p.good ? byte(p.tx) : '—') +
-      metric('Active addresses', p.good ? N(p.active) : '—') +
-      metric('Detail', caseCoverage(p) + '%');
-  const context = site
-    ? 'Estimated rates'
-    : (d.scope === 'All' ? 'All sockets' : 'Public IPs') + ' · Minute ending';
+  const p = d.point;
   const trace = site
     ? '<div id="ivTrace" class="ivTrace" role="img" aria-label="Pinned sample on the original graph. Each track has its own scale." title="Download, upload and new connections · Separate scales">' +
       ivTrace(s, p, Math.max((held || S).now, s.opened)) +
       '</div>'
     : '';
+  const strip = site
+    ? '<div>Estimated rates <br>' + esc(when) + '</div>' + trace +
+      ivMetric('Down', graph.sharedOnly ? '—' : sgRate(p.rx / p.elapsed)) +
+      ivMetric('Up', graph.sharedOnly ? '—' : sgRate(p.tx / p.elapsed)) +
+      ivMetric('New connections', graph.sharedOnly ? '—' : N(p.newConnections)) +
+      ivMetric('Sampled', N(+p.elapsed.toFixed(2)) + ' s')
+    : ivMinuteStrip(d, false);
   const note = site
     ? 'Graph read at ' + ts(d.asOf) + ' · ' + ivStamp(chart.start, chart.end)
     : 'Read at ' +
@@ -387,14 +429,14 @@ function ivShow(s, d, initial, scroll = 0) {
   s.tab = 0;
   s.owners = 'name';
   s.signatures = new Map();
-  const buttons = items
-    .map(
-      (item, i) =>
-        `<button data-iv-section="${esc(item.section)}" data-item="${i}" aria-controls="ivEvidence">
+  // Negative index keeps the local snapshot out of all model citation indices.
+  const button = (item, i) =>
+    `<button data-iv-section="${esc(item.section)}" data-item="${i}" aria-controls="ivEvidence">
       <span><strong>${esc(item.title)}</strong>${esc(item.text)}</span>${icon('chevron-right')}
-    </button>`,
-    )
-    .join('');
+    </button>`;
+  const saved = d.saved && ivItem('saved', ivSections.saved,
+    d.saved.mode === 'totals' ? 'Minute totals only' : d.saved.trace ? 'Minute totals and upload trace' : 'Details at the flag');
+  const buttons = (saved ? button(saved, -1) : '') + items.map(button).join('');
   ivDialog.innerHTML = `<section class="ivShell">
     <div class="ivHead">
       ${s.history.length ? '<button id="ivBack">' + icon('arrow-left') + 'Back</button>' : s.nested ? ivReturn : ''}
@@ -405,7 +447,7 @@ function ivShow(s, d, initial, scroll = 0) {
       ${s.nested && !s.history.length ? '' : `<button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>`}
     </div>
     <div class="ivStrip${site ? ' withTrace' : ''}">
-      <div>${esc(context)} <br>${esc(when)}</div>${trace}${strip}
+      ${strip}
     </div>
     <div class="ivBody">
       <section id="ivFindings" aria-label="Findings">
@@ -416,9 +458,12 @@ function ivShow(s, d, initial, scroll = 0) {
       <section id="ivEvidence" aria-label="Linked evidence"></section>
       ${site ? '' : aiPanel()}
     </div>
-    <div class="ivFooter"><span id="ivNote" role="status">${esc(note)}</span>${site ? '' : aiOption()}</div>
+    <div class="ivFooter">
+      <span id="ivNote" role="status">${esc(note)}</span>${site ? '' : aiOption()}
+      ${saved ? '<span class="ivSavedExpiry">Local only · Excluded from AI and case sharing · Expires by ' + ts(d.saved.expires, true) + '</span>' : ''}
+    </div>
   </section>`;
-  ivView(s, Math.max(0, d.findings.indexOf(initial)));
+  ivView(s, saved && initial === 'saved' ? -1 : Math.max(0, d.findings.indexOf(initial)));
   if (scroll) el('ivScroll').scrollTop = scroll;
   const heading = el('ivHeading');
   heading.tabIndex = -1;
@@ -550,10 +595,71 @@ function ivExcluded(counts) {
     ' on ambiguous sockets. Ownership is unknown.'
   );
 }
+function ivSavedRows(d) {
+  const r = d.saved;
+  const shown = r.good && !r.limited;
+  const partial = r.coverage < 54 || r.good < r.samples;
+  const summary = r.limited
+    ? 'The scan reached its limit. Minute totals are unavailable.'
+    : !r.good
+      ? 'No socket samples covered the flagged minute.'
+      : N(r.good) + ' of ' + ivSamples(r.samples, 'poll') + ' with detail' +
+        (partial ? ' · Partial coverage' : '');
+  const rows = ['<p>' + ivStamp(r.at - 60, r.at) + ' · ' + summary + '</p>'];
+  if (shown) rows.push('<p>Coverage measures sampling time. Some sockets may be missing.</p>');
+  const process = (p) => esc(p.name) + '<small>PID ' + esc(p.pid) + '</small>';
+  const address = (p) => esc(p.remote) + '<small>' + esc(p.operator || 'Unmapped network') + '</small>';
+  if (shown && r.scope === 'All')
+    rows.push(ivTable(['Socket scope', 'Received', 'Sent'], [
+      ['All', byte(r.rx), byte(r.tx)],
+      ['Public IPs only', byte(r.publicRx), byte(r.publicTx)],
+    ]));
+  if (r.mode === 'totals') {
+    if (shown && r.scope === 'Internet' && r.rx + r.tx)
+      rows.push('<h3>Public traffic</h3>', ivTable(['Direction', 'Volume', 'Share'], [
+        ['Received', byte(r.rx), ivPart(r.rx, r.rx + r.tx)],
+        ['Sent', byte(r.tx), ivPart(r.tx, r.rx + r.tx)],
+      ]));
+    return [rows.join(''), 'Totals only. The snapshot excludes process names, IDs and addresses.'];
+  }
+  const trace = r.trace;
+  if (shown && trace) {
+    const later = trace.coverage > 0;
+    const amounts = (name, tx, extra) => [
+      name, byte(tx), later ? byte(extra) : '—', byte(tx + extra),
+    ];
+    const senders = trace.senders.map((p) => amounts(process(p), p.tx, p.later));
+    if (trace.otherTx || trace.otherLater)
+      senders.push(amounts('Other or unknown', trace.otherTx, trace.otherLater));
+    senders.push(amounts('<strong>Total to this IP</strong>', trace.tx, trace.later));
+    rows.push(
+      '<h3>Upload trace</h3><strong>' + esc(trace.remote) + '</strong> · ' +
+        esc(trace.operator || 'Unmapped network') + ' · Service unconfirmed',
+      ivTable(['Sender', 'At flag', 'Later', 'Total'], senders),
+      '<p>' + (later
+        ? 'Later uploads to this IP · ' + ivStamp(r.at, trace.until) + ' · ' + cfSpan(trace.coverage) + ' sampled'
+        : 'No later samples recorded.') + '</p>',
+    );
+  }
+  if (shown && r.peers.length)
+    rows.push('<h3>Top public addresses at the flag</h3>',
+      ivTable(['Address', 'Received', 'Sent'], r.peers.map((p) => [address(p), byte(p.rx), byte(p.tx)])));
+  if (r.processes.length)
+    rows.push('<h3>Leading processes at the flag</h3>',
+      ivTable(['Process', 'CPU', 'Memory'], r.processes.map((p) => [process(p), pct(p.cpu), byte(p.rss)])));
+  if (r.listeners.length)
+    rows.push('<h3>Listeners at the flag</h3>',
+      ivTable(['Protocol', 'Port', 'PID'], r.listeners.map((p) => [esc(p.proto), esc(p.port), esc(p.pid)])));
+  return [rows.join(''), r.listeners.length
+    ? 'A saved listener cannot establish whether another device could reach the port.'
+    : 'Process names and IDs can be reused. Saved records cannot verify a live process.'];
+}
 function ivAlertRows(s, f) {
   const d = s.data;
   const i = f.index;
   switch (f.section) {
+    case 'saved':
+      return ivSavedRows(d);
     case 'transfer':
       return ivTransferRows(s);
     case 'windows':
@@ -652,7 +758,12 @@ function ivAlertRows(s, f) {
 }
 function ivView(s, index) {
   if (s.ai) aiShow(s, false);
-  const item = s.items[index];
+  const saved = index === -1;
+  const item = saved ? { section: 'saved' } : s.items[index];
+  if (s.data.saved) {
+    ivDialog.querySelector('.ivShell').classList.toggle('ivLocal', saved);
+    ivDialog.querySelector('.ivStrip').innerHTML = ivMinuteStrip(s.data, saved);
+  }
   s.section = item;
   const evidence = el('ivEvidence');
   const [html, caption] = s.chart ? ivSpikeRows(s, item) : ivAlertRows(s, item);

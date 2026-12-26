@@ -33,6 +33,7 @@ function mockBridge(f) {
   const s = f.snapshot,
     shortSeries = s.series;
   s.menuBar = false;
+  s.alertSnapshots = { mode: 'totals', count: 2, limit: 256, skipped: false, revision: 0, seconds: s.retention };
   function matches(row, m) {
     return (
       (!m.app || row.app === m.app) &&
@@ -194,7 +195,13 @@ function mockBridge(f) {
         return true;
       case 'retention':
         s.retention = +m.seconds;
+        s.alertSnapshots.seconds = s.retention;
         s.triage = triage({}, 5);
+        return s;
+      case 'alertSnapshots':
+        if (m.clear || m.mode === 'off') s.alertSnapshots.count = 0;
+        if (m.mode) s.alertSnapshots.mode = m.mode;
+        s.alertSnapshots.revision++;
         return s;
       case 'preferences':
         for (const key of ['pins', 'saved']) if (key in m) s.preferences[key] = m[key];
@@ -256,7 +263,12 @@ function mockBridge(f) {
       console.log('ERROR', String(e));
       errors.push(String(e));
     });
-    page.on('dialog', (d) => d.accept());
+    let cancel = false;
+    const dialogs = [];
+    page.on('dialog', (d) => {
+      dialogs.push(d.message());
+      return cancel ? d.dismiss() : d.accept();
+    });
     page.setDefaultTimeout(5000);
     await page.route(/^https?:/, (route) => {
       errors.push('Unexpected network request');
@@ -720,6 +732,45 @@ function mockBridge(f) {
     assert.equal(await page.locator('html').getAttribute('data-ink'), 'dark');
     await click('appearance', 'system');
     await shot('settings');
+    const snapshotMode = () => page.locator('[data-act=snapshotMode][aria-pressed=true]').getAttribute('data-val');
+    assert.equal(await snapshotMode(), 'totals');
+    assert.match(await page.innerText('#snapshotCount'), /2 of 256/);
+    cancel = true;
+    await click('snapshotMode', 'details');
+    assert.match(dialogs.at(-1), /process names.*public IP/i);
+    assert.equal(await last('alertSnapshots'), undefined);
+    cancel = false;
+    await button('snapshotMode', 'details').press('Enter');
+    await page.locator('[data-act=snapshotMode][data-val=details][aria-pressed=true]').waitFor();
+    assert.equal((await last('alertSnapshots')).mode, 'details');
+    assert.equal(await page.locator('[data-act=snapshotMode]:focus').getAttribute('data-val'), 'details');
+    cancel = true;
+    for (const mode of ['totals', 'off']) {
+      await click('snapshotMode', mode);
+      assert.match(dialogs.at(-1), /delete/i);
+      assert.equal(await snapshotMode(), 'details');
+    }
+    await click('clearSnapshots');
+    assert.equal((await last('alertSnapshots')).mode, 'details');
+    cancel = false;
+    await click('clearSnapshots');
+    assert.equal((await last('alertSnapshots')).clear, true);
+    assert.equal(await last('clear'), undefined);
+    assert.equal(await snapshotMode(), 'details');
+    assert(await button('clearSnapshots').isDisabled());
+    await click('snapshotMode', 'off');
+    assert.equal(await snapshotMode(), 'off');
+    await click('snapshotMode', 'totals');
+    assert.equal(await snapshotMode(), 'totals');
+    // A mutation can commit even if its dashboard request times out.
+    // The next poll must show the policy the engine actually applied.
+    await page.evaluate(async () => {
+      await request('alertSnapshots', { mode: 'details' });
+      await refresh();
+    });
+    assert.equal(await snapshotMode(), 'details');
+    await click('snapshotMode', 'totals');
+    assert.equal(await snapshotMode(), 'totals');
     // Wait for the bridge reply and the rendered state before toggling again.
     await button('menu').click();
     await page.locator('[data-act="menu"].highlight').waitFor();
@@ -745,6 +796,8 @@ function mockBridge(f) {
     assert.equal(await page.inputValue('#cpu_threshold'), String(fixture.rules.defaults.cpu.threshold));
     assert(await page.isChecked('#first_enabled'));
     await click('retention', '3600');
+    assert.match(dialogs.at(-1), /snapshots?.*flagged minute/i);
+    assert.match(await page.innerText('#snapshotInfo'), /up to 1 hour/);
     await click('pause');
     assert.equal(await status(), 'Paused');
     await click('resume');

@@ -11,6 +11,8 @@ const { dashboardInput } = require('./dashboard-input.cjs');
 
 function bridge({ f, windows }) {
   const { source, spikes } = f.traffic;
+  // Periodic refreshes must echo the policy used by the saved-case fixture.
+  f.snapshot.alertSnapshots = { mode: 'details', revision: 4 };
   const group = f.triage.groups[0];
   const invalid = [];
   let deliver;
@@ -61,7 +63,7 @@ function bridge({ f, windows }) {
         if (m.app === group.app) data = (m.scope ? f.publicEvidence : f.reviewEvidence)[group.key];
         break;
       case 'eventDetail': {
-        data = [f.cases[m.note], f.traffic.alert].find(
+        data = [window.test.savedCase, f.cases[m.note], f.traffic.alert].find(
           (item) => item?.note.id === m.note && item.note.app === m.app && item.note.t === m.time,
         );
         break;
@@ -358,6 +360,95 @@ async function exercise(browser, f, windows) {
   assert.equal(listen.listeners[0].confirmed, false);
   assert.ok((await proof.innerText()).includes(String(listen.listeners[0].lport)));
   assert.equal(await highlighted.count(), 0, 'An unconfirmed listener cannot identify a trigger');
+  await closeAlert();
+
+  // Saved evidence is a local view, outside the finding indices used by AI.
+  const at = burst.t, expires = at - 60 + 86400;
+  const saved = {
+    at, expires, revision: 4, mode: 'details', scope: 'Internet', limited: false,
+    samples: 20, good: 20, coverage: 60, active: 1, rx: 300, tx: 8192, publicRx: 300, publicTx: 8192,
+    peers: [{ remote: '2001:db8::1', operator: 'Network <x-qa>', rx: 300, tx: 8192 }],
+    processes: [], listeners: [],
+    trace: {
+      remote: '2001:db8::1', operator: 'Network <x-qa>', tx: 8192, later: 2048, until: at + 90,
+      coverage: 81, senders: [{ pid: 19, name: 'Uploader <x-qa>', tx: 8192, later: 1024 }],
+      otherTx: 0, otherLater: 1024,
+    },
+  };
+  const snapshot = dialog.locator('[data-iv-section="saved"]');
+  await page.evaluate(({ detail, saved }) => {
+    window.test.savedCase = { ...detail, saved };
+  }, { detail, saved });
+  await openAlert(detail);
+  assert.equal(await snapshot.getAttribute('aria-pressed'), 'false');
+  await snapshot.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await snapshot.getAttribute('aria-pressed'), 'true');
+  assert.match(await proof.innerText(), /Uploader <x-qa>/);
+  assert.match(await proof.innerText(), /Network <x-qa>/);
+  assert.match(await proof.innerText(), /10\.0 KiB/);
+  assert.equal(await dialog.locator('x-qa, [data-iv-verify]').count(), 0);
+  assert.equal(await dialog.locator('#ivShare:visible, #aiOpen:visible, #aiAuto:visible').count(), 0);
+  await page.evaluate(() => {
+    ivSession.watch = { since: S.now - 30, last: S.now - 30, until: S.now + 60 };
+    ivValidate('snapshot', S);
+    ivSession.watch = null;
+  });
+  await fits();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fits();
+  assert.ok(await proof.locator('#ivScroll').evaluate((n) => n.scrollWidth <= n.clientWidth + 1));
+  await page.setViewportSize(viewport);
+  await finding('transfer');
+  assert.equal(await dialog.locator('#ivShare:visible, #aiOpen:visible').count(), 2);
+  await closeAlert();
+  await page.evaluate(() => {
+    const d = window.test.savedCase;
+    d.during = { ...d.during, coverage: 0, good: 0, endValid: false };
+    d.findings = [d.findings[0]];
+    aiAutomatic = true;
+  });
+  await openAlert(detail);
+  assert.equal(await snapshot.getAttribute('aria-pressed'), 'true');
+  assert.match(await dialog.locator('.ivStrip:visible').innerText(), /8\.00 KiB/);
+  await page.evaluate((now) => ivValidate('snapshot', { ...S, now }), expires + 1);
+  assert.equal(await dialog.isVisible(), false);
+  assert.equal(await page.evaluate(() => !!caseState.detail.saved), false);
+  assert.equal(await page.locator('#caseDetached [data-act=caseSaved]').count(), 0);
+  await click('[data-act="caseClose"]');
+
+  // Earlier totals never turn into detailed records after a settings upgrade.
+  await page.evaluate(() => {
+    const d = window.test.savedCase;
+    Object.assign(d.saved, { mode: 'totals', peers: [], trace: null, good: 12, coverage: 36 });
+  });
+  await page.evaluate((n) => detachedCase(n), detail.note);
+  await click('#caseDetached [data-act=caseSaved]');
+  assert.match(await proof.innerText(), /Partial coverage/);
+  assert.match(await proof.innerText(), /Totals only/);
+  assert.doesNotMatch(await proof.innerText(), /Uploader|2001:db8/);
+  await page.evaluate(() => {
+    ivValidate('alertSnapshots', { ...S, alertSnapshots: { ...S.alertSnapshots, revision: 5 } });
+  });
+  assert.equal(await dialog.isVisible(), false);
+  assert.equal(await page.evaluate(() => aiAutomatic), false);
+  assert.equal(await page.evaluate(() => !!caseState.detail.saved), false);
+  await click('[data-act="caseClose"]');
+
+  // A late eventDetail reply cannot undo an erase while display updates are held.
+  await page.evaluate(() => {
+    held = { ...S, retention: 3600 };
+  });
+  await openAlert(detail);
+  assert.equal(await snapshot.count(), 0);
+  assert.equal(await page.evaluate(() => !!caseState.detail.saved), false);
+  await closeAlert();
+  await page.evaluate(() => {
+    held = { ...S, alertSnapshots: { mode: 'off', revision: 5 } };
+  });
+  await openAlert(detail);
+  assert.equal(await snapshot.count(), 0);
+  assert.equal(await page.evaluate(() => !!caseState.detail.saved), false);
   await closeAlert();
   assert.deepEqual(await page.evaluate(() => window.test.invalid), []);
   assert.deepEqual(errors, []);

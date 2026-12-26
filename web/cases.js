@@ -82,6 +82,7 @@ async function loadCase(c) {
     if (!caseSame(n, d.note) || (d.findings && (d.schema !== 'sillage.investigation/v1' ||
        d.kind !== 'alert' || d.anchor.note !== n.id || d.anchor.app !== n.app || d.anchor.t !== n.t)))
       throw Error('Event changed. Refresh Review.');
+    ivCheckSaved(d);
     c.detail = d;
     c.note = d.note;
   } catch (e) {
@@ -271,7 +272,8 @@ function caseBrief(d) {
       : '';
   return `<div class="cfFinding ${a.level}">
       <div class="ivTitle"><h2>${icon(a.level === 'urgent' ? 'triangle-alert' : a.level === 'info' ? 'info' : 'flag')}${esc(a.title)}</h2>
-        ${d.findings?.length ? caseButton('caseExplain', 'Investigate', '', 'Inspect the evidence behind this alert') : ''}</div>
+        <div>${d.saved ? caseButton('caseSaved', 'Saved snapshot') : ''}
+        ${d.findings?.length ? caseButton('caseExplain', 'Investigate', '', 'Inspect the evidence behind this alert') : ''}</div></div>
       <div class="cfAdvice"><p>${esc(a.reason)}</p><p>${esc(a.action)}</p></div>
     </div>
     <div class="cfRule"><time>${ts(n.t)}</time><span><strong>${esc(n.title)}</strong> · ${esc(n.body)}</span></div>
@@ -511,8 +513,9 @@ async function caseAction(a, v, b) {
   }
   if (!c) return;
   switch (a) {
+    case 'caseSaved':
     case 'caseExplain':
-      if (c.detail && caseSame(c.note, c.detail.note)) ivAlert(c.detail, b);
+      if (c.detail && caseSame(c.note, c.detail.note)) ivAlert(c.detail, b, a === 'caseSaved');
       return;
     case 'caseNearby':
     case 'casePick': {

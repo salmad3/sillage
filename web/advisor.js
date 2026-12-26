@@ -13,6 +13,7 @@ function aiValidateSession(action, state) {
     return;
   }
   const s = ivSession;
+  if (s?.section?.section === 'saved') return;
   if (s?.watch && state.now >= s.opened && state.now - state.retention <= s.oldest) aiWatchTick(s, state);
 }
 
@@ -267,15 +268,16 @@ async function aiRefresh(s) {
     const state = held || S;
     const floor = ivOldest(d, state.retention);
     if (state.now - state.retention > floor) return ivClose();
+    ivCheckSaved(d);
     const original = old.findings[s.items.indexOf(s.section)];
     const initial = d.findings.find(
       (f) =>
-        f.kind === original.kind &&
+        f.kind === original?.kind &&
         (f.kind !== 'related' || d.related[f.index]?.id === old.related[original.index]?.id),
     );
     s.oldest = floor;
     s.ai = null;
-    ivShow(s, d, initial || d.findings[0]);
+    ivShow(s, d, s.section.section === 'saved' ? 'saved' : initial || d.findings[0]);
     el('ivNote').textContent = 'Refreshed at ' + ts(d.asOf) + ' · ' + aiChanges(old, d);
     if (caseState?.detail === old && !caseState.pending) {
       caseState.detail = d;

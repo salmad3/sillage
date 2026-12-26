@@ -39,6 +39,7 @@ class BundleTests(unittest.TestCase):
                   re.findall(r"request\('(\w+)'", (bundle.ROOT / f"web/{name}.js").read_text(encoding="utf-8"))}
         wanted -= {"copy"}  # Each shell copies text itself.
         self.assertEqual(wanted, {"runs", "run", "removeRun", "map", "check", "provider", "agentAccess"})
+        wanted.add("alertSnapshots")
         for path, start in (("scope/Sillage.swift", "let allowed = ["),
                             ("packages/windows/Workbench.cs", "Actions = new HashSet<string> {")):
             text = (bundle.ROOT / path).read_text(encoding="utf-8").split(start, 1)[1]

@@ -8606,6 +8606,21 @@ button.msTab[aria-pressed='true'] {
 .ivTitle button {
   margin-bottom: 8px;
 }
+.ivTitle > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+}
+.ivShell:not(.ivLocal) .ivSavedExpiry,
+.ivLocal :is(#ivNote, #aiWatch, .aiOption, #ivShare, .aiHeader) {
+  display: none;
+}
+.ivLocal #ivScroll > table {
+  width: 100%;
+}
+#ivDialog .ivLocal #ivScroll > table + p {
+  margin-top: 6px;
+}
 #stGraph #sgInvestigate {
   color: var(--tr-readout);
   border-color: var(--cal);
@@ -8946,6 +8961,9 @@ button.msTab[aria-pressed='true'] {
   margin-block: 14px 6px;
 }
 @media (max-width: 740px) {
+  #ivDialog .ivLocal #ivFindings h2 + p {
+    display: none;
+  }
   .ivHead {
     flex-wrap: wrap;
     gap: 8px;
@@ -11999,6 +12017,19 @@ function labPage() {
     ) + tools
   );
 }
+const historyWindows = { 3600: '1 hour', 86400: '1 day', 604800: '7 days' };
+function snapshotCount(s) {
+  return N(s.count) + ' of ' + N(s.limit) + ' saved' + (s.skipped ? ' · Some snapshots were skipped' : '');
+}
+function snapshotPreference(s) {
+  if (!s) return '';
+  return `<div class="preference actionline" role="group" aria-labelledby="snapshotTitle" aria-describedby="snapshotInfo">
+    <div style="flex:1 1 380px"><h3 id="snapshotTitle">Alert snapshots · <span id="snapshotCount">${snapshotCount(s)}</span></h3>
+    <p id="snapshotInfo">Keep the flagged minute’s totals on this computer for up to ${historyWindows[s.seconds]}. Detailed snapshots can include process names, PIDs, ports and public IPs, plus up to 30 minutes of uploads to the top public recipient. AI and MCP never receive snapshots.</p></div>
+    <div class="row actionline">
+    ${segments('snapshotMode', { off: 'Off', totals: 'Totals', details: 'Details' }, s.mode)}
+    ${btn('clearSnapshots', 'Clear snapshots', '', 'danger', '', s.count ? '' : 'disabled')}</div></div>`;
+}
 function settings() {
   const pref = (label, info, action = '') =>
     `<div class="preference"><div><h3>${esc(label)}</h3><p>${esc(info)}</p></div>${action}</div>`;
@@ -12044,8 +12075,9 @@ function settings() {
       pref(
         'History window',
         'Older records expire while open and on the next launch. Limits of 500,000 sockets, 2,000,000 socket deltas, 100,000 processes, 250,000 app minutes and 10,000 alerts can shorten this window.',
-        segments('retention', { 3600: '1 hour', 86400: '1 day', 604800: '7 days' }, S.retention),
+        segments('retention', historyWindows, S.retention),
       ) +
+      snapshotPreference(S.alertSnapshots) +
       pref(
         'Local database · ' + byte(S.size),
         'Clearing history removes all recorded activity, the daily record for Changes, the provider history, pinned apps and saved views. It also closes the open trace and pauses collection.',
@@ -12411,6 +12443,16 @@ async function refresh(action = 'snapshot', params = {}) {
       el('caseInline')?.replaceChildren('Event expired.');
     }
     if (el('braveStatus')) el('braveStatus').textContent = braveStateLabel(S.brave||{});
+    if (read && el('snapshotCount') && S.alertSnapshots) {
+      el('snapshotCount').textContent = snapshotCount(S.alertSnapshots);
+      document.querySelector('[data-act=clearSnapshots]').disabled = !S.alertSnapshots.count;
+      for (const button of document.querySelectorAll('[data-act=snapshotMode]')) {
+        const selected = button.dataset.val === S.alertSnapshots.mode;
+        if (button.classList.contains('selected') === selected) continue;
+        button.classList.toggle('selected', selected);
+        button.setAttribute('aria-pressed', String(selected));
+      }
+    }
     updateCoverage();
     span = Math.min(span, S.retention);
     hSpan = Math.min(hSpan, S.retention);
@@ -12615,12 +12657,33 @@ async function dispatch(b) {
       }
       break;
     }
+    case 'snapshotMode':
+    case 'clearSnapshots': {
+      const clear = a === 'clearSnapshots';
+      if (mutating || !S.alertSnapshots || (!clear && v === S.alertSnapshots.mode)) break;
+      let prompt;
+      if (clear)
+        prompt = 'Permanently delete all saved snapshots? Alerts, other history and your snapshot setting stay unchanged.';
+      else if (v === 'details')
+        prompt = 'Save process names, PIDs, listening ports and public IPs with future alerts? These details can outlast individual connection records. Snapshots exclude browser hostnames and file paths.';
+      else if (v === 'off')
+        prompt = 'Stop saving snapshots and permanently delete all existing snapshots? Alerts and other history will remain.';
+      else if (S.alertSnapshots.mode === 'details')
+        prompt = 'Switch to Totals and permanently delete snapshots saved in Details mode? Alerts and other history will remain.';
+      if (prompt && !confirm(prompt)) break;
+      if (await refresh('alertSnapshots', clear ? { clear: true } : { mode: v })) {
+        document.querySelector('[data-act=snapshotMode][aria-pressed=true]')?.focus({ preventScroll: true });
+        if (clear) toast('Snapshots cleared. Alerts and other history remain.');
+      }
+      break;
+    }
     case 'retention':
       if (+v === S.retention) break;
       if (
         +v < S.retention &&
         !confirm(
           'Permanently remove activity older than the new history window?' +
+            (S.alertSnapshots ? ' This deletes any snapshot whose flagged minute starts before the new window.' : '') +
             (S.retention < 604800 ? '' : ' This also erases the daily record for Changes and provider history.') +
             (S.providerEnabled ? ' Provider checks pause until you choose seven days again.' : ''),
         )
@@ -12642,7 +12705,7 @@ async function dispatch(b) {
       }
       if (
         !confirm(
-          'Permanently delete all Sillage history, the daily record for Changes, alerts, recorded runs, pins and saved views, discard the open trace and pause monitoring? The original capture file stays unchanged.',
+          'Permanently delete all Sillage history, the daily record for Changes, alerts, snapshots, recorded runs, pins and saved views, discard the open trace and pause monitoring? The original capture file stays unchanged.',
         )
       )
         return;
@@ -16357,6 +16420,7 @@ async function loadCase(c) {
     if (!caseSame(n, d.note) || (d.findings && (d.schema !== 'sillage.investigation/v1' ||
        d.kind !== 'alert' || d.anchor.note !== n.id || d.anchor.app !== n.app || d.anchor.t !== n.t)))
       throw Error('Event changed. Refresh Review.');
+    ivCheckSaved(d);
     c.detail = d;
     c.note = d.note;
   } catch (e) {
@@ -16546,7 +16610,8 @@ function caseBrief(d) {
       : '';
   return `<div class="cfFinding ${a.level}">
       <div class="ivTitle"><h2>${icon(a.level === 'urgent' ? 'triangle-alert' : a.level === 'info' ? 'info' : 'flag')}${esc(a.title)}</h2>
-        ${d.findings?.length ? caseButton('caseExplain', 'Investigate', '', 'Inspect the evidence behind this alert') : ''}</div>
+        <div>${d.saved ? caseButton('caseSaved', 'Saved snapshot') : ''}
+        ${d.findings?.length ? caseButton('caseExplain', 'Investigate', '', 'Inspect the evidence behind this alert') : ''}</div></div>
       <div class="cfAdvice"><p>${esc(a.reason)}</p><p>${esc(a.action)}</p></div>
     </div>
     <div class="cfRule"><time>${ts(n.t)}</time><span><strong>${esc(n.title)}</strong> · ${esc(n.body)}</span></div>
@@ -16786,8 +16851,9 @@ async function caseAction(a, v, b) {
   }
   if (!c) return;
   switch (a) {
+    case 'caseSaved':
     case 'caseExplain':
-      if (c.detail && caseSame(c.note, c.detail.note)) ivAlert(c.detail, b);
+      if (c.detail && caseSame(c.note, c.detail.note)) ivAlert(c.detail, b, a === 'caseSaved');
       return;
     case 'caseNearby':
     case 'casePick': {
@@ -18891,9 +18957,36 @@ function ivClose() {
   const origin = s.button.isConnected ? s.button : caseHost()?.querySelector('[data-act=caseExplain]');
   origin?.focus({ preventScroll: true });
 }
+function ivSavedValid(d, state) {
+  const policy = state?.alertSnapshots;
+  const r = d.saved;
+  return (
+    Number.isSafeInteger(policy?.revision) &&
+    policy.revision === r.revision &&
+    (policy.mode === 'details' || policy.mode === 'totals') &&
+    (r.mode === 'totals' || r.mode === policy.mode) &&
+    r.at === d.note.t &&
+    r.at <= state.now &&
+    r.at - 60 >= state.now - state.retention &&
+    Number.isSafeInteger(r.expires) &&
+    r.expires <= r.at - 60 + state.retention &&
+    state.now <= r.expires
+  );
+}
+function ivCheckSaved(d) {
+  // A delayed case reply can cross an erase or arrive while updates are held.
+  if (d.saved && (!ivSavedValid(d, S) || (held && !ivSavedValid(d, held)))) delete d.saved;
+}
 function ivValidate(action, state) {
   aiValidateSession(action, state);
   const s = ivSession;
+  const stale = (d) => d?.saved && !ivSavedValid(d, state);
+  const expired = stale(s?.data);
+  if (stale(caseState?.detail)) {
+    delete caseState.detail.saved;
+    drawCase(caseState);
+  }
+  if (expired) return ivClose();
   if (!s) return;
   if (
     action !== 'snapshot' ||
@@ -18951,13 +19044,15 @@ function ivOldest(d, retention) {
     ),
   );
 }
-function ivAlert(d, button) {
+function ivAlert(d, button, saved = false) {
   const state = held || S;
   const floor = ivOldest(d, state.retention);
-  if (state.now - state.retention > floor) return loadCase(caseState);
+  ivCheckSaved(d);
+  if (state.now - state.retention > floor || (saved && !d.saved)) return loadCase(caseState);
   const s = ivOpen(button, null, floor);
-  ivShow(s, d, d.findings[0]);
-  if (aiAutomatic) aiStart(s);
+  const preferSaved = d.saved && (saved || !d.during.good || d.during.coverage < d.saved.coverage);
+  ivShow(s, d, preferSaved ? 'saved' : d.findings[0]);
+  if (aiAutomatic && !preferSaved) aiStart(s);
 }
 function ivSpike(c, t, button) {
   const d = c.traffic.data;
@@ -19035,6 +19130,7 @@ const ivPart = (value, total) =>
   total ? ((100 * value) / total).toLocaleString('en-US', { maximumFractionDigits: 1 }) + '%' : '—';
 const ivItem = (section, title, text, index = null) => ({ section, title, text, index });
 const ivSections = {
+  saved: 'Saved snapshot',
   peers: 'Destinations',
   comparison: 'Earlier peaks',
   measured: 'Measured tabs',
@@ -19217,6 +19313,24 @@ function ivAlertItem(d, f) {
   }
 }
 
+function ivMetric(label, value) {
+  return '<span>' + label + '<strong>' + esc(value) + '</strong></span>';
+}
+function ivMinuteStrip(d, saved) {
+  const r = saved ? d.saved : d.during;
+  const show = r.good && !r.limited;
+  const scope = saved
+    ? r.scope === 'All' ? 'Measured sockets' : 'Measured public IPs'
+    : d.scope === 'All' ? 'All sockets' : 'Public IPs';
+  return (
+    '<div>' + scope + ' · Minute ending' +
+    ' <br>' + ts(d.note.t, true) + '</div>' +
+    ivMetric('Received', show ? byte(r.rx) : '—') +
+    ivMetric('Sent', show ? byte(r.tx) : '—') +
+    ivMetric('Active addresses', show ? N(r.active) : '—') +
+    ivMetric(saved ? 'Coverage' : 'Detail', r.limited ? '—' : caseCoverage(r) + '%')
+  );
+}
 function ivShow(s, d, initial, scroll = 0) {
   if (s.data !== d) agentRelease(s);
   const site = d.kind === 'spike',
@@ -19228,25 +19342,19 @@ function ivShow(s, d, initial, scroll = 0) {
     : d.note.title;
   const when = site ? ivStamp(d.start, d.end) : ts(d.note.t, true);
   const graph = site ? s.transport.traffic.graph : null;
-  const p = site ? d.point : d.during;
-  const metric = (name, value) => '<span>' + name + '<strong>' + esc(value) + '</strong></span>';
-  const strip = site
-    ? metric('Down', graph.sharedOnly ? '—' : sgRate(p.rx / p.elapsed)) +
-      metric('Up', graph.sharedOnly ? '—' : sgRate(p.tx / p.elapsed)) +
-      metric('New connections', graph.sharedOnly ? '—' : N(p.newConnections)) +
-      metric('Sampled', N(+p.elapsed.toFixed(2)) + ' s')
-    : metric('Received', p.good ? byte(p.rx) : '—') +
-      metric('Sent', p.good ? byte(p.tx) : '—') +
-      metric('Active addresses', p.good ? N(p.active) : '—') +
-      metric('Detail', caseCoverage(p) + '%');
-  const context = site
-    ? 'Estimated rates'
-    : (d.scope === 'All' ? 'All sockets' : 'Public IPs') + ' · Minute ending';
+  const p = d.point;
   const trace = site
     ? '<div id="ivTrace" class="ivTrace" role="img" aria-label="Pinned sample on the original graph. Each track has its own scale." title="Download, upload and new connections · Separate scales">' +
       ivTrace(s, p, Math.max((held || S).now, s.opened)) +
       '</div>'
     : '';
+  const strip = site
+    ? '<div>Estimated rates <br>' + esc(when) + '</div>' + trace +
+      ivMetric('Down', graph.sharedOnly ? '—' : sgRate(p.rx / p.elapsed)) +
+      ivMetric('Up', graph.sharedOnly ? '—' : sgRate(p.tx / p.elapsed)) +
+      ivMetric('New connections', graph.sharedOnly ? '—' : N(p.newConnections)) +
+      ivMetric('Sampled', N(+p.elapsed.toFixed(2)) + ' s')
+    : ivMinuteStrip(d, false);
   const note = site
     ? 'Graph read at ' + ts(d.asOf) + ' · ' + ivStamp(chart.start, chart.end)
     : 'Read at ' +
@@ -19258,14 +19366,14 @@ function ivShow(s, d, initial, scroll = 0) {
   s.tab = 0;
   s.owners = 'name';
   s.signatures = new Map();
-  const buttons = items
-    .map(
-      (item, i) =>
-        `<button data-iv-section="${esc(item.section)}" data-item="${i}" aria-controls="ivEvidence">
+  // Negative index keeps the local snapshot out of all model citation indices.
+  const button = (item, i) =>
+    `<button data-iv-section="${esc(item.section)}" data-item="${i}" aria-controls="ivEvidence">
       <span><strong>${esc(item.title)}</strong>${esc(item.text)}</span>${icon('chevron-right')}
-    </button>`,
-    )
-    .join('');
+    </button>`;
+  const saved = d.saved && ivItem('saved', ivSections.saved,
+    d.saved.mode === 'totals' ? 'Minute totals only' : d.saved.trace ? 'Minute totals and upload trace' : 'Details at the flag');
+  const buttons = (saved ? button(saved, -1) : '') + items.map(button).join('');
   ivDialog.innerHTML = `<section class="ivShell">
     <div class="ivHead">
       ${s.history.length ? '<button id="ivBack">' + icon('arrow-left') + 'Back</button>' : s.nested ? ivReturn : ''}
@@ -19276,7 +19384,7 @@ function ivShow(s, d, initial, scroll = 0) {
       ${s.nested && !s.history.length ? '' : `<button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>`}
     </div>
     <div class="ivStrip${site ? ' withTrace' : ''}">
-      <div>${esc(context)} <br>${esc(when)}</div>${trace}${strip}
+      ${strip}
     </div>
     <div class="ivBody">
       <section id="ivFindings" aria-label="Findings">
@@ -19287,9 +19395,12 @@ function ivShow(s, d, initial, scroll = 0) {
       <section id="ivEvidence" aria-label="Linked evidence"></section>
       ${site ? '' : aiPanel()}
     </div>
-    <div class="ivFooter"><span id="ivNote" role="status">${esc(note)}</span>${site ? '' : aiOption()}</div>
+    <div class="ivFooter">
+      <span id="ivNote" role="status">${esc(note)}</span>${site ? '' : aiOption()}
+      ${saved ? '<span class="ivSavedExpiry">Local only · Excluded from AI and case sharing · Expires by ' + ts(d.saved.expires, true) + '</span>' : ''}
+    </div>
   </section>`;
-  ivView(s, Math.max(0, d.findings.indexOf(initial)));
+  ivView(s, saved && initial === 'saved' ? -1 : Math.max(0, d.findings.indexOf(initial)));
   if (scroll) el('ivScroll').scrollTop = scroll;
   const heading = el('ivHeading');
   heading.tabIndex = -1;
@@ -19421,10 +19532,71 @@ function ivExcluded(counts) {
     ' on ambiguous sockets. Ownership is unknown.'
   );
 }
+function ivSavedRows(d) {
+  const r = d.saved;
+  const shown = r.good && !r.limited;
+  const partial = r.coverage < 54 || r.good < r.samples;
+  const summary = r.limited
+    ? 'The scan reached its limit. Minute totals are unavailable.'
+    : !r.good
+      ? 'No socket samples covered the flagged minute.'
+      : N(r.good) + ' of ' + ivSamples(r.samples, 'poll') + ' with detail' +
+        (partial ? ' · Partial coverage' : '');
+  const rows = ['<p>' + ivStamp(r.at - 60, r.at) + ' · ' + summary + '</p>'];
+  if (shown) rows.push('<p>Coverage measures sampling time. Some sockets may be missing.</p>');
+  const process = (p) => esc(p.name) + '<small>PID ' + esc(p.pid) + '</small>';
+  const address = (p) => esc(p.remote) + '<small>' + esc(p.operator || 'Unmapped network') + '</small>';
+  if (shown && r.scope === 'All')
+    rows.push(ivTable(['Socket scope', 'Received', 'Sent'], [
+      ['All', byte(r.rx), byte(r.tx)],
+      ['Public IPs only', byte(r.publicRx), byte(r.publicTx)],
+    ]));
+  if (r.mode === 'totals') {
+    if (shown && r.scope === 'Internet' && r.rx + r.tx)
+      rows.push('<h3>Public traffic</h3>', ivTable(['Direction', 'Volume', 'Share'], [
+        ['Received', byte(r.rx), ivPart(r.rx, r.rx + r.tx)],
+        ['Sent', byte(r.tx), ivPart(r.tx, r.rx + r.tx)],
+      ]));
+    return [rows.join(''), 'Totals only. The snapshot excludes process names, IDs and addresses.'];
+  }
+  const trace = r.trace;
+  if (shown && trace) {
+    const later = trace.coverage > 0;
+    const amounts = (name, tx, extra) => [
+      name, byte(tx), later ? byte(extra) : '—', byte(tx + extra),
+    ];
+    const senders = trace.senders.map((p) => amounts(process(p), p.tx, p.later));
+    if (trace.otherTx || trace.otherLater)
+      senders.push(amounts('Other or unknown', trace.otherTx, trace.otherLater));
+    senders.push(amounts('<strong>Total to this IP</strong>', trace.tx, trace.later));
+    rows.push(
+      '<h3>Upload trace</h3><strong>' + esc(trace.remote) + '</strong> · ' +
+        esc(trace.operator || 'Unmapped network') + ' · Service unconfirmed',
+      ivTable(['Sender', 'At flag', 'Later', 'Total'], senders),
+      '<p>' + (later
+        ? 'Later uploads to this IP · ' + ivStamp(r.at, trace.until) + ' · ' + cfSpan(trace.coverage) + ' sampled'
+        : 'No later samples recorded.') + '</p>',
+    );
+  }
+  if (shown && r.peers.length)
+    rows.push('<h3>Top public addresses at the flag</h3>',
+      ivTable(['Address', 'Received', 'Sent'], r.peers.map((p) => [address(p), byte(p.rx), byte(p.tx)])));
+  if (r.processes.length)
+    rows.push('<h3>Leading processes at the flag</h3>',
+      ivTable(['Process', 'CPU', 'Memory'], r.processes.map((p) => [process(p), pct(p.cpu), byte(p.rss)])));
+  if (r.listeners.length)
+    rows.push('<h3>Listeners at the flag</h3>',
+      ivTable(['Protocol', 'Port', 'PID'], r.listeners.map((p) => [esc(p.proto), esc(p.port), esc(p.pid)])));
+  return [rows.join(''), r.listeners.length
+    ? 'A saved listener cannot establish whether another device could reach the port.'
+    : 'Process names and IDs can be reused. Saved records cannot verify a live process.'];
+}
 function ivAlertRows(s, f) {
   const d = s.data;
   const i = f.index;
   switch (f.section) {
+    case 'saved':
+      return ivSavedRows(d);
     case 'transfer':
       return ivTransferRows(s);
     case 'windows':
@@ -19523,7 +19695,12 @@ function ivAlertRows(s, f) {
 }
 function ivView(s, index) {
   if (s.ai) aiShow(s, false);
-  const item = s.items[index];
+  const saved = index === -1;
+  const item = saved ? { section: 'saved' } : s.items[index];
+  if (s.data.saved) {
+    ivDialog.querySelector('.ivShell').classList.toggle('ivLocal', saved);
+    ivDialog.querySelector('.ivStrip').innerHTML = ivMinuteStrip(s.data, saved);
+  }
   s.section = item;
   const evidence = el('ivEvidence');
   const [html, caption] = s.chart ? ivSpikeRows(s, item) : ivAlertRows(s, item);
@@ -19763,6 +19940,7 @@ function aiValidateSession(action, state) {
     return;
   }
   const s = ivSession;
+  if (s?.section?.section === 'saved') return;
   if (s?.watch && state.now >= s.opened && state.now - state.retention <= s.oldest) aiWatchTick(s, state);
 }
 
@@ -20017,15 +20195,16 @@ async function aiRefresh(s) {
     const state = held || S;
     const floor = ivOldest(d, state.retention);
     if (state.now - state.retention > floor) return ivClose();
+    ivCheckSaved(d);
     const original = old.findings[s.items.indexOf(s.section)];
     const initial = d.findings.find(
       (f) =>
-        f.kind === original.kind &&
+        f.kind === original?.kind &&
         (f.kind !== 'related' || d.related[f.index]?.id === old.related[original.index]?.id),
     );
     s.oldest = floor;
     s.ai = null;
-    ivShow(s, d, initial || d.findings[0]);
+    ivShow(s, d, s.section.section === 'saved' ? 'saved' : initial || d.findings[0]);
     el('ivNote').textContent = 'Refreshed at ' + ts(d.asOf) + ' · ' + aiChanges(old, d);
     if (caseState?.detail === old && !caseState.pending) {
       caseState.detail = d;

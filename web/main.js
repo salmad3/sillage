@@ -745,6 +745,19 @@ function labPage() {
     ) + tools
   );
 }
+const historyWindows = { 3600: '1 hour', 86400: '1 day', 604800: '7 days' };
+function snapshotCount(s) {
+  return N(s.count) + ' of ' + N(s.limit) + ' saved' + (s.skipped ? ' · Some snapshots were skipped' : '');
+}
+function snapshotPreference(s) {
+  if (!s) return '';
+  return `<div class="preference actionline" role="group" aria-labelledby="snapshotTitle" aria-describedby="snapshotInfo">
+    <div style="flex:1 1 380px"><h3 id="snapshotTitle">Alert snapshots · <span id="snapshotCount">${snapshotCount(s)}</span></h3>
+    <p id="snapshotInfo">Keep the flagged minute’s totals on this computer for up to ${historyWindows[s.seconds]}. Detailed snapshots can include process names, PIDs, ports and public IPs, plus up to 30 minutes of uploads to the top public recipient. AI and MCP never receive snapshots.</p></div>
+    <div class="row actionline">
+    ${segments('snapshotMode', { off: 'Off', totals: 'Totals', details: 'Details' }, s.mode)}
+    ${btn('clearSnapshots', 'Clear snapshots', '', 'danger', '', s.count ? '' : 'disabled')}</div></div>`;
+}
 function settings() {
   const pref = (label, info, action = '') =>
     `<div class="preference"><div><h3>${esc(label)}</h3><p>${esc(info)}</p></div>${action}</div>`;
@@ -790,8 +803,9 @@ function settings() {
       pref(
         'History window',
         'Older records expire while open and on the next launch. Limits of 500,000 sockets, 2,000,000 socket deltas, 100,000 processes, 250,000 app minutes and 10,000 alerts can shorten this window.',
-        segments('retention', { 3600: '1 hour', 86400: '1 day', 604800: '7 days' }, S.retention),
+        segments('retention', historyWindows, S.retention),
       ) +
+      snapshotPreference(S.alertSnapshots) +
       pref(
         'Local database · ' + byte(S.size),
         'Clearing history removes all recorded activity, the daily record for Changes, the provider history, pinned apps and saved views. It also closes the open trace and pauses collection.',
@@ -1157,6 +1171,16 @@ async function refresh(action = 'snapshot', params = {}) {
       el('caseInline')?.replaceChildren('Event expired.');
     }
     if (el('braveStatus')) el('braveStatus').textContent = braveStateLabel(S.brave||{});
+    if (read && el('snapshotCount') && S.alertSnapshots) {
+      el('snapshotCount').textContent = snapshotCount(S.alertSnapshots);
+      document.querySelector('[data-act=clearSnapshots]').disabled = !S.alertSnapshots.count;
+      for (const button of document.querySelectorAll('[data-act=snapshotMode]')) {
+        const selected = button.dataset.val === S.alertSnapshots.mode;
+        if (button.classList.contains('selected') === selected) continue;
+        button.classList.toggle('selected', selected);
+        button.setAttribute('aria-pressed', String(selected));
+      }
+    }
     updateCoverage();
     span = Math.min(span, S.retention);
     hSpan = Math.min(hSpan, S.retention);
@@ -1361,12 +1385,33 @@ async function dispatch(b) {
       }
       break;
     }
+    case 'snapshotMode':
+    case 'clearSnapshots': {
+      const clear = a === 'clearSnapshots';
+      if (mutating || !S.alertSnapshots || (!clear && v === S.alertSnapshots.mode)) break;
+      let prompt;
+      if (clear)
+        prompt = 'Permanently delete all saved snapshots? Alerts, other history and your snapshot setting stay unchanged.';
+      else if (v === 'details')
+        prompt = 'Save process names, PIDs, listening ports and public IPs with future alerts? These details can outlast individual connection records. Snapshots exclude browser hostnames and file paths.';
+      else if (v === 'off')
+        prompt = 'Stop saving snapshots and permanently delete all existing snapshots? Alerts and other history will remain.';
+      else if (S.alertSnapshots.mode === 'details')
+        prompt = 'Switch to Totals and permanently delete snapshots saved in Details mode? Alerts and other history will remain.';
+      if (prompt && !confirm(prompt)) break;
+      if (await refresh('alertSnapshots', clear ? { clear: true } : { mode: v })) {
+        document.querySelector('[data-act=snapshotMode][aria-pressed=true]')?.focus({ preventScroll: true });
+        if (clear) toast('Snapshots cleared. Alerts and other history remain.');
+      }
+      break;
+    }
     case 'retention':
       if (+v === S.retention) break;
       if (
         +v < S.retention &&
         !confirm(
           'Permanently remove activity older than the new history window?' +
+            (S.alertSnapshots ? ' This deletes any snapshot whose flagged minute starts before the new window.' : '') +
             (S.retention < 604800 ? '' : ' This also erases the daily record for Changes and provider history.') +
             (S.providerEnabled ? ' Provider checks pause until you choose seven days again.' : ''),
         )
@@ -1388,7 +1433,7 @@ async function dispatch(b) {
       }
       if (
         !confirm(
-          'Permanently delete all Sillage history, the daily record for Changes, alerts, recorded runs, pins and saved views, discard the open trace and pause monitoring? The original capture file stays unchanged.',
+          'Permanently delete all Sillage history, the daily record for Changes, alerts, snapshots, recorded runs, pins and saved views, discard the open trace and pause monitoring? The original capture file stays unchanged.',
         )
       )
         return;

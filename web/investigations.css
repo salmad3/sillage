@@ -9,6 +9,21 @@
 .ivTitle button {
   margin-bottom: 8px;
 }
+.ivTitle > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+}
+.ivShell:not(.ivLocal) .ivSavedExpiry,
+.ivLocal :is(#ivNote, #aiWatch, .aiOption, #ivShare, .aiHeader) {
+  display: none;
+}
+.ivLocal #ivScroll > table {
+  width: 100%;
+}
+#ivDialog .ivLocal #ivScroll > table + p {
+  margin-top: 6px;
+}
 #stGraph #sgInvestigate {
   color: var(--tr-readout);
   border-color: var(--cal);
@@ -349,6 +364,9 @@
   margin-block: 14px 6px;
 }
 @media (max-width: 740px) {
+  #ivDialog .ivLocal #ivFindings h2 + p {
+    display: none;
+  }
   .ivHead {
     flex-wrap: wrap;
     gap: 8px;

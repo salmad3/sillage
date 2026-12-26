@@ -594,7 +594,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             }
             return
         }
-        let allowed = ["demoTrace", "snapshot", "history", "clear", "retention", "pause", "resume", "review",
+        let allowed = ["demoTrace", "snapshot", "history", "clear", "retention", "alertSnapshots", "pause", "resume", "review",
                        "investigate", "rules", "preferences", "identity", "triage", "ackGroup", "eventDetail", "investigator", "agentAccess",
                        "transportReport", "transportOptions", "siteTraffic", "spikeDetail", "tabTraffic", "runs", "run", "removeRun", "changes", "map", "check", "provider"]
         guard allowed.contains(action) else {

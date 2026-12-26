@@ -29,7 +29,7 @@ sealed class Workbench : Form
     const int MiB = 1024 * 1024;
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
     static readonly HashSet<string> Actions = new HashSet<string> {
-        "snapshot", "pause", "resume", "clear", "retention", "history", "identity",
+        "snapshot", "pause", "resume", "clear", "retention", "alertSnapshots", "history", "identity",
         "preferences", "rules", "triage", "review", "ackGroup", "investigate", "eventDetail", "investigator", "agentAccess",
         "siteTraffic", "spikeDetail", "tabTraffic", "transportReport", "transportOptions", "braveLink", "demoTrace", "pickTrace",
         "runs", "run", "removeRun", "changes", "map", "check", "provider"
@@ -579,6 +579,10 @@ sealed class Workbench : Form
           if (name === 'history') await until(() => !!historyData);
         }
         await until(() => windowsHost && el('braveSetup') && !S.brave.enabled);
+        step++;
+        if (!el('snapshotCount') || S.alertSnapshots.mode !== 'totals') throw Error();
+        const off = await request('alertSnapshots', {mode: 'off'});
+        if (off.alertSnapshots.mode !== 'off' || off.alertSnapshots.count !== 0) throw Error();
         step++;
         const stored = await request('layout', {layout: defaultLayout});
         if (stored.split !== defaultLayout.split) throw Error();
