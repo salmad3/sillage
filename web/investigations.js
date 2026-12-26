@@ -113,7 +113,7 @@ function ivAlert(d, button, saved = false) {
   ivCheckSaved(d);
   if (state.now - state.retention > floor || (saved && !d.saved)) return loadCase(caseState);
   const s = ivOpen(button, null, floor);
-  const preferSaved = d.saved && (saved || !d.during.good || d.during.coverage < d.saved.coverage);
+  const preferSaved = d.saved && (saved || !d.during.good || caseMoreCoverage(d));
   ivShow(s, d, preferSaved ? 'saved' : d.findings[0]);
   if (aiAutomatic && !preferSaved) aiStart(s);
 }
@@ -309,6 +309,8 @@ function ivAlertItem(d, f) {
       );
     case 'recipient': {
       const p = d.peers[i];
+      if (!p && caseMoreCoverage(d))
+        return item('Destinations', 'The remaining records cannot rank recipients for the whole minute.');
       return item(
         'Largest recipient',
         p
@@ -324,6 +326,8 @@ function ivAlertItem(d, f) {
       return item('Upload trace', ivTransferSummary(d));
     case 'process': {
       const p = d.processes[i];
+      if (!p && caseMoreCoverage(d) && ['tx', 'rx'].includes(f.metric))
+        return item('Process evidence', 'The connection history has gaps in per-process traffic.');
       if (!p) return item('Process evidence', 'No single process stands out in the available records.');
       const metric = {
         tx: byte(p.tx) + ' sent',
@@ -436,7 +440,8 @@ function ivShow(s, d, initial, scroll = 0) {
     </button>`;
   const saved = d.saved && ivItem('saved', ivSections.saved,
     d.saved.mode === 'totals' ? 'Minute totals only' : d.saved.trace ? 'Minute totals and upload trace' : 'Details at the flag');
-  const buttons = (saved ? button(saved, -1) : '') + items.map(button).join('');
+  const history = caseMoreCoverage(d) ? '<h3 class="ivHistory">Remaining history</h3>' : '';
+  const buttons = (saved ? button(saved, -1) : '') + history + items.map(button).join('');
   ivDialog.innerHTML = `<section class="ivShell">
     <div class="ivHead">
       ${s.history.length ? '<button id="ivBack">' + icon('arrow-left') + 'Back</button>' : s.nested ? ivReturn : ''}
@@ -602,7 +607,7 @@ function ivSavedRows(d) {
   const summary = r.limited
     ? 'The scan reached its limit. Minute totals are unavailable.'
     : !r.good
-      ? 'No socket samples covered the flagged minute.'
+      ? 'No traffic counters covered the flagged minute.'
       : N(r.good) + ' of ' + ivSamples(r.samples, 'poll') + ' with detail' +
         (partial ? ' · Partial coverage' : '');
   const rows = ['<p>' + ivStamp(r.at - 60, r.at) + ' · ' + summary + '</p>'];
@@ -641,9 +646,10 @@ function ivSavedRows(d) {
         : 'No later samples recorded.') + '</p>',
     );
   }
-  if (shown && r.peers.length)
+  if (!r.limited && r.peers.length)
     rows.push('<h3>Top public addresses at the flag</h3>',
-      ivTable(['Address', 'Received', 'Sent'], r.peers.map((p) => [address(p), byte(p.rx), byte(p.tx)])));
+      ivTable(['Address', 'Received', 'Sent'], r.peers.map((p) =>
+        [address(p), shown ? byte(p.rx) : '—', shown ? byte(p.tx) : '—'])));
   if (r.processes.length)
     rows.push('<h3>Leading processes at the flag</h3>',
       ivTable(['Process', 'CPU', 'Memory'], r.processes.map((p) => [process(p), pct(p.cpu), byte(p.rss)])));

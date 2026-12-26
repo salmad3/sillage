@@ -177,7 +177,7 @@ def assess(r):
         return result(
             "review",
             "Limited evidence",
-            "The saved socket detail is incomplete for this minute.",
+            "Connection history is incomplete for this minute.",
             "Use the original rule reading. Check a later sample before drawing conclusions about volume or cause.",
         )
     if kind == "upload":

@@ -8671,6 +8671,9 @@ button.msTab[aria-pressed='true'] {
   grid-template-columns: minmax(0, 1fr);
   height: min(670px, 88dvh);
 }
+.ivShell:has([data-iv-section='saved']) {
+  height: min(840px, 88dvh);
+}
 /* The panel that opened this one waits behind it, unseen. */
 :root:has(#ivDialog[open]) :is(#transportDialog, #caseDialog) {
   visibility: hidden;
@@ -8798,6 +8801,11 @@ button.msTab[aria-pressed='true'] {
 }
 #ivDialog #ivFindings h2 {
   padding: 18px var(--gutter) 6px;
+}
+#ivDialog #ivFindings .ivHistory {
+  padding: 16px var(--gutter) 0;
+  font-size: 14px;
+  color: var(--dim);
 }
 #ivDialog #ivFindings p {
   padding: 0 var(--gutter) 16px;
@@ -16494,9 +16502,22 @@ function cfSpan(seconds) {
   const n = Math.floor(seconds);
   return !n ? '0s' : (n >= 60 ? Math.floor(n / 60) + 'm ' : '') + (n % 60 ? (n % 60) + 's' : '');
 }
+function caseMoreCoverage(d) {
+  return d.saved && !d.saved.limited && d.saved.coverage > d.during.coverage;
+}
 function caseCompare(d) {
   const windows = [d.before, d.during, d.after];
   const maximum = Math.max(...windows.map((w) => w.rx + w.tx), 1);
+  const detail = [];
+  if (caseMoreCoverage(d))
+    detail.push('The snapshot covers more of this minute than the remaining connection records.');
+  if (d.during.good) {
+    detail.push(N(d.during.visible) + ' visible IPs', N(d.during.active) + ' moved data');
+    detail.push(d.during.new == null ? 'New IP comparison unavailable'
+      : N(d.during.new) + ' new to this app since ' + ts(d.historyStart, true, false));
+  } else if (!detail.length) detail.push('No retained socket measurements in the flagged minute.');
+  if (d.during.coverage < 54 || !d.during.endValid) detail.push('Incomplete detail');
+  if (d.after.end > d.asOf) detail.push('Follow-up in progress');
   return `<div class="cfCaption"><h3>${d.scope === 'All' ? 'All sockets' : 'Public IPs'} · 60-second windows</h3><small>${N(d.during.good)} of ${N(d.during.samples)} polls with detail</small></div>
     <div class="cfMatrix" role="group" aria-label="Traffic comparison over three consecutive minutes">
       <div class="cfCols cfKey"><span>Period</span><span>Active</span><span>New</span><span>Received</span><span>Sent</span><span>Detail</span><span class="cfScale">Total volume</span></div>
@@ -16510,7 +16531,7 @@ function caseCompare(d) {
         })
         .join('')}
     </div>
-    <small class="cfSmall">${d.during.good ? `${N(d.during.visible)} visible IPs · ${N(d.during.active)} moved data · ${d.during.new == null ? 'New IP comparison unavailable' : N(d.during.new) + ' new to this app since ' + ts(d.historyStart, true, false)}` : 'No retained socket measurements in the flagged minute.'}${d.during.coverage < 54 || !d.during.endValid ? ' · Incomplete detail' : ''}${d.after.end > d.asOf ? ' · Follow-up in progress' : ''}</small>`;
+    <small class="cfSmall">${detail.join(' · ')}</small>`;
 }
 function caseGroups(peers) {
   const networks = new Map();
@@ -19050,7 +19071,7 @@ function ivAlert(d, button, saved = false) {
   ivCheckSaved(d);
   if (state.now - state.retention > floor || (saved && !d.saved)) return loadCase(caseState);
   const s = ivOpen(button, null, floor);
-  const preferSaved = d.saved && (saved || !d.during.good || d.during.coverage < d.saved.coverage);
+  const preferSaved = d.saved && (saved || !d.during.good || caseMoreCoverage(d));
   ivShow(s, d, preferSaved ? 'saved' : d.findings[0]);
   if (aiAutomatic && !preferSaved) aiStart(s);
 }
@@ -19246,6 +19267,8 @@ function ivAlertItem(d, f) {
       );
     case 'recipient': {
       const p = d.peers[i];
+      if (!p && caseMoreCoverage(d))
+        return item('Destinations', 'The remaining records cannot rank recipients for the whole minute.');
       return item(
         'Largest recipient',
         p
@@ -19261,6 +19284,8 @@ function ivAlertItem(d, f) {
       return item('Upload trace', ivTransferSummary(d));
     case 'process': {
       const p = d.processes[i];
+      if (!p && caseMoreCoverage(d) && ['tx', 'rx'].includes(f.metric))
+        return item('Process evidence', 'The connection history has gaps in per-process traffic.');
       if (!p) return item('Process evidence', 'No single process stands out in the available records.');
       const metric = {
         tx: byte(p.tx) + ' sent',
@@ -19373,7 +19398,8 @@ function ivShow(s, d, initial, scroll = 0) {
     </button>`;
   const saved = d.saved && ivItem('saved', ivSections.saved,
     d.saved.mode === 'totals' ? 'Minute totals only' : d.saved.trace ? 'Minute totals and upload trace' : 'Details at the flag');
-  const buttons = (saved ? button(saved, -1) : '') + items.map(button).join('');
+  const history = caseMoreCoverage(d) ? '<h3 class="ivHistory">Remaining history</h3>' : '';
+  const buttons = (saved ? button(saved, -1) : '') + history + items.map(button).join('');
   ivDialog.innerHTML = `<section class="ivShell">
     <div class="ivHead">
       ${s.history.length ? '<button id="ivBack">' + icon('arrow-left') + 'Back</button>' : s.nested ? ivReturn : ''}
@@ -19539,7 +19565,7 @@ function ivSavedRows(d) {
   const summary = r.limited
     ? 'The scan reached its limit. Minute totals are unavailable.'
     : !r.good
-      ? 'No socket samples covered the flagged minute.'
+      ? 'No traffic counters covered the flagged minute.'
       : N(r.good) + ' of ' + ivSamples(r.samples, 'poll') + ' with detail' +
         (partial ? ' · Partial coverage' : '');
   const rows = ['<p>' + ivStamp(r.at - 60, r.at) + ' · ' + summary + '</p>'];
@@ -19578,9 +19604,10 @@ function ivSavedRows(d) {
         : 'No later samples recorded.') + '</p>',
     );
   }
-  if (shown && r.peers.length)
+  if (!r.limited && r.peers.length)
     rows.push('<h3>Top public addresses at the flag</h3>',
-      ivTable(['Address', 'Received', 'Sent'], r.peers.map((p) => [address(p), byte(p.rx), byte(p.tx)])));
+      ivTable(['Address', 'Received', 'Sent'], r.peers.map((p) =>
+        [address(p), shown ? byte(p.rx) : '—', shown ? byte(p.tx) : '—'])));
   if (r.processes.length)
     rows.push('<h3>Leading processes at the flag</h3>',
       ivTable(['Process', 'CPU', 'Memory'], r.processes.map((p) => [process(p), pct(p.cpu), byte(p.rss)])));

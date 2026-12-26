@@ -156,9 +156,22 @@ function cfSpan(seconds) {
   const n = Math.floor(seconds);
   return !n ? '0s' : (n >= 60 ? Math.floor(n / 60) + 'm ' : '') + (n % 60 ? (n % 60) + 's' : '');
 }
+function caseMoreCoverage(d) {
+  return d.saved && !d.saved.limited && d.saved.coverage > d.during.coverage;
+}
 function caseCompare(d) {
   const windows = [d.before, d.during, d.after];
   const maximum = Math.max(...windows.map((w) => w.rx + w.tx), 1);
+  const detail = [];
+  if (caseMoreCoverage(d))
+    detail.push('The snapshot covers more of this minute than the remaining connection records.');
+  if (d.during.good) {
+    detail.push(N(d.during.visible) + ' visible IPs', N(d.during.active) + ' moved data');
+    detail.push(d.during.new == null ? 'New IP comparison unavailable'
+      : N(d.during.new) + ' new to this app since ' + ts(d.historyStart, true, false));
+  } else if (!detail.length) detail.push('No retained socket measurements in the flagged minute.');
+  if (d.during.coverage < 54 || !d.during.endValid) detail.push('Incomplete detail');
+  if (d.after.end > d.asOf) detail.push('Follow-up in progress');
   return `<div class="cfCaption"><h3>${d.scope === 'All' ? 'All sockets' : 'Public IPs'} · 60-second windows</h3><small>${N(d.during.good)} of ${N(d.during.samples)} polls with detail</small></div>
     <div class="cfMatrix" role="group" aria-label="Traffic comparison over three consecutive minutes">
       <div class="cfCols cfKey"><span>Period</span><span>Active</span><span>New</span><span>Received</span><span>Sent</span><span>Detail</span><span class="cfScale">Total volume</span></div>
@@ -172,7 +185,7 @@ function caseCompare(d) {
         })
         .join('')}
     </div>
-    <small class="cfSmall">${d.during.good ? `${N(d.during.visible)} visible IPs · ${N(d.during.active)} moved data · ${d.during.new == null ? 'New IP comparison unavailable' : N(d.during.new) + ' new to this app since ' + ts(d.historyStart, true, false)}` : 'No retained socket measurements in the flagged minute.'}${d.during.coverage < 54 || !d.during.endValid ? ' · Incomplete detail' : ''}${d.after.end > d.asOf ? ' · Follow-up in progress' : ''}</small>`;
+    <small class="cfSmall">${detail.join(' · ')}</small>`;
 }
 function caseGroups(peers) {
   const networks = new Map();

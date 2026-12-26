@@ -74,6 +74,9 @@
   grid-template-columns: minmax(0, 1fr);
   height: min(670px, 88dvh);
 }
+.ivShell:has([data-iv-section='saved']) {
+  height: min(840px, 88dvh);
+}
 /* The panel that opened this one waits behind it, unseen. */
 :root:has(#ivDialog[open]) :is(#transportDialog, #caseDialog) {
   visibility: hidden;
@@ -201,6 +204,11 @@
 }
 #ivDialog #ivFindings h2 {
   padding: 18px var(--gutter) 6px;
+}
+#ivDialog #ivFindings .ivHistory {
+  padding: 16px var(--gutter) 0;
+  font-size: 14px;
+  color: var(--dim);
 }
 #ivDialog #ivFindings p {
   padding: 0 var(--gutter) 16px;

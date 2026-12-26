@@ -405,17 +405,36 @@ async function exercise(browser, f, windows) {
   await page.evaluate(() => {
     const d = window.test.savedCase;
     d.during = { ...d.during, coverage: 0, good: 0, endValid: false };
-    d.findings = [d.findings[0]];
+    d.findings = [
+      { kind: 'window', section: 'windows', comparable: false },
+      { kind: 'recipient', section: 'peers', index: null },
+      { kind: 'process', section: 'processes', index: null, metric: 'tx' },
+    ];
     aiAutomatic = true;
   });
   await openAlert(detail);
   assert.equal(await snapshot.getAttribute('aria-pressed'), 'true');
   assert.match(await dialog.locator('.ivStrip:visible').innerText(), /8\.00 KiB/);
+  assert.match(await page.locator('#caseDetached').textContent(), /snapshot covers more/i);
+  assert.match(await dialog.locator('#ivFindings').innerText(), /Remaining history/);
+  assert.doesNotMatch(await dialog.locator('#ivFindings').innerText(), /No unique recipient|No single process/);
+  assert.match(await proof.innerText(), /Uploader <x-qa>/);
   await page.evaluate((now) => ivValidate('snapshot', { ...S, now }), expires + 1);
   assert.equal(await dialog.isVisible(), false);
   assert.equal(await page.evaluate(() => !!caseState.detail.saved), false);
   assert.equal(await page.locator('#caseDetached [data-act=caseSaved]').count(), 0);
   await click('[data-act="caseClose"]');
+
+  // An established first contact can be visible before byte counters work.
+  await page.evaluate(() => {
+    const r = window.test.savedCase.saved;
+    Object.assign(r, { trace: null, coverage: 0, good: 0, rx: 0, tx: 0, publicRx: 0, publicTx: 0, active: 0 });
+    Object.assign(r.peers[0], { rx: 0, tx: 0 });
+  });
+  await openAlert(detail);
+  assert.match(await proof.innerText(), /2001:db8::1/);
+  assert.doesNotMatch(await proof.innerText(), /0 B/);
+  await closeAlert();
 
   // Earlier totals never turn into detailed records after a settings upgrade.
   await page.evaluate(() => {
