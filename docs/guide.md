@@ -218,7 +218,13 @@ Change individual rules, thresholds or durations in **Settings → Alert rules**
 
 Choose an item in **Review**. A group can contain several events. Select the event by rule and time above the tabs. The default is the most actionable rule in the group. Click an alert marker in a timeline, an app’s recent alert in Monitor, or a row in **All events** for an individual investigation. Escape closes that view. Reading evidence leaves review status unchanged.
 
-Choose **Investigate** beside the assessment. For an upload, select **Largest recipient** to find the address that received the most data. **Process evidence** shows which process sent the most. Those totals describe the same minute. They cannot establish which process sent bytes to a particular address.
+Choose **Investigate** beside the assessment. **Largest recipient** and **Process evidence** rank addresses and processes separately for the flagged minute. The busiest process may have sent its data elsewhere.
+
+When one public IP clearly received the most data, open **Upload trace** to see which processes sent bytes to that address. **At flag** covers the minute ending at the alert. **Later** counts subsequent samples for the same app and IP. The combined total can include several transfers. Select **By process ID** to see individual senders and any recorded parent. **Verify signature** checks the executable on disk if Sillage can still match the running process.
+
+**Earlier uploads** compares the flagged minute and the combined period separately. Each row counts how often the same app sent at least that much to the same IP in earlier periods of equal length. Sillage ranks the volume only with at least ten active periods spanning an hour. Periods with less than 90% poll coverage drop out. The median includes only periods with a recorded upload. A successful poll can still miss individual sockets. If the volume stands out, check what the app was doing at the time.
+
+Several services can share an IP. **Request hostnames** shows what Site Inspector saw for the same browser, address and port during samples with uploads. A match can suggest where to look, but it cannot establish which service received the bytes. Process names, hostnames and signature results stay out of the local model’s input. Sharing a case over MCP excludes the upload trace.
 
 For a connection warning, Sillage looks for the browser report that triggered the alert. If that report has expired, another connection to the same host can’t explain the warning. The table shows the remaining observations without highlighting a replacement.
 
