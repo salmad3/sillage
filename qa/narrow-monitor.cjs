@@ -87,6 +87,8 @@ async function slowHistory(page, { now, series }) {
     return window.__backgroundRefresh();
   });
   assert.equal(await axis(), label(9), 'The graph waited for history');
+  assert.equal(await page.locator('#sharedPlot svg').getAttribute('aria-label'),
+    'Synchronized activity history through ' + label(9));
   assert.equal(await page.locator('#status').textContent(), 'Graph only');
   assert.equal(await page.locator('#trackLabels small').first().textContent(), 'Saved peak');
   assert.deepEqual(await page.locator('#values strong').allTextContents(), ['4.00KiB/s', '2.00KiB/s']);
@@ -135,6 +137,8 @@ async function slowHistory(page, { now, series }) {
   assert.equal(await axis(), label(9), 'A frozen graph moved');
   await page.evaluate(() => window.__freeze());
   assert.equal(await axis(), label(12));
+  assert.equal(await page.locator('#sharedPlot svg').getAttribute('aria-label'),
+    'Synchronized activity history through ' + label(12));
   assert.equal(await page.evaluate(() => S.series.at(-1).t), now + 12);
   assert.equal(await page.locator('#status').textContent(), 'Live');
 

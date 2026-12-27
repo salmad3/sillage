@@ -133,7 +133,7 @@ function drawTracks() {
     rh = (h - 26) / keys.length;
   const x = (t) => x0 + cl((t - first) / (t1 - first), 0, 1) * (x1 - x0),
     at = (xx) => Math.round(first + cl((xx - x0) / (x1 - x0), 0, 1) * (t1 - first));
-  let g = `<svg role="img" aria-label="Synchronized activity history" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`;
+  let g = `<svg role="img" aria-label="Synchronized activity history through ${ts(t1)}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`;
   let scales = [];
   const axis = h - 25;
   const days = t1 - t0 >= 86400;
