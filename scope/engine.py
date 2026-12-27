@@ -1285,7 +1285,11 @@ def main(host, folder, *, reader=None, writer=None):
                 resp, allow_nan=False, ensure_ascii=True, separators=(",", ":")
             )
         except Exception as e:
-            raw = json.dumps(dict(id=q.get("id"), ok=False, error=str(e)[:350]))
+            failure = dict(id=q.get("id"), ok=False, error=str(e)[:350])
+            # Recording may have changed before building the snapshot failed.
+            if q.get("action") in ("pause", "resume", "clear"):
+                failure["live"] = engine.live
+            raw = json.dumps(failure)
         with out:
             print(raw, file=writer, flush=True)
 

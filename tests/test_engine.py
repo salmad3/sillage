@@ -1,6 +1,7 @@
 """Sillage engine checks. All synthetic unless MAC_ENGINE_SMOKE=1."""
 
 import copy
+import io
 import json
 import os
 import sqlite3
@@ -867,6 +868,24 @@ class EngineTest(unittest.TestCase):
             self.e.done.set()
             self.e.active.set()
             worker.join(2)
+
+
+class EngineProtocolTest(unittest.TestCase):
+    @patch.object(engine.Engine, "loop", lambda self: None)
+    @patch.object(replay, "collector", None, create=True)
+    def test_failed_transitions_report_the_actual_recording_state(self):
+        actions = ("pause", "resume", "clear", "snapshot")
+        requests = [json.dumps(dict(id=i, action=a)) for i, a in enumerate(actions)]
+        output = io.StringIO()
+        # Fail while building each snapshot, after the state change took effect.
+        with tempfile.TemporaryDirectory() as folder, patch.object(replay, "tools", side_effect=OSError("busy")):
+            engine.main(replay, folder, reader=requests, writer=output)
+        self.assertEqual([json.loads(line) for line in output.getvalue().splitlines()], [
+            dict(id=0, ok=False, error="busy", live=False),
+            dict(id=1, ok=False, error="busy", live=True),
+            dict(id=2, ok=False, error="busy", live=False),
+            dict(id=3, ok=False, error="busy"),
+        ])
 
 
 class LiveSmoke(unittest.TestCase):

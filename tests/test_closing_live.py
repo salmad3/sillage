@@ -69,6 +69,21 @@ class ClosingTests(unittest.TestCase):
     def test_hidden_graph_advances_without_menu_bar_rates(self):
         self.run_plan("background", "hidden graph reading 2 without menu bar rates")
 
+    def test_minimized_recording_stays_current_without_menu_bar_rates(self):
+        output = self.run_plan("minimized", "resume starts a new activity")
+        marks = {name: float(value) for name, value in
+                 (line.split() for line in output.splitlines() if line.startswith(("minimized ", "checked ")))}
+        start, end = marks["minimized"], marks["checked"]
+        self.assertGreaterEqual(end - start, 79)
+        history = next(self.home.rglob("history.sqlite"))
+        with sqlite3.connect(f"file:{history}?mode=ro", uri=True) as db:
+            samples = [row[0] for row in db.execute(
+                "SELECT t FROM readings WHERE t BETWEEN ? AND ? ORDER BY t", (start, end))]
+        # A final fresh point can hide a stall in the middle of the recording.
+        self.assertGreaterEqual(len(samples), 20)
+        ticks = [start, *samples, end]
+        self.assertLessEqual(max(b - a for a, b in zip(ticks, ticks[1:])), 12)
+
     def test_recording_continues_while_the_window_is_closed(self):
         output = self.run_plan("keep", "reopens again")
         marks = {name: float(value) for name, value in

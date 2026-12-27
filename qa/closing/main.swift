@@ -7,7 +7,8 @@ signal(SIGPIPE, SIG_IGN)
 setvbuf(stdout, nil, _IOLBF, 0)
 let app = NSApplication.shared
 let host = AppDelegate()
-app.setActivationPolicy(.accessory)
+let plan = CommandLine.arguments.dropFirst().first ?? "keep"
+app.setActivationPolicy(plan == "minimized" ? .regular : .accessory)
 app.delegate = host
 
 @MainActor private func until(_ what: String, _ seconds: Double = 30, _ test: @MainActor () async -> Bool) async {
@@ -31,6 +32,57 @@ app.delegate = host
 
 @MainActor private func check(_ plan: String) async {
     await until("dashboard ready") { await page("return !!S?.sample") as? Bool == true }
+    if plan == "minimized" {
+        guard let activity = host.recordingActivity else { print("failed recording activity"); exit(1) }
+        host.window.miniaturize(nil)
+        await until("minimized with rates off") {
+            guard host.window.isMiniaturized, host.menuBar == nil else { return false }
+            // Observe actual axis changes. Polling from the test could wake WebKit.
+            return await page("""
+                const axis = () => Array.from(document.querySelectorAll('#sharedPlot svg text')).at(-1)?.textContent;
+                let label = axis(), last = performance.now(), longest = 0;
+                if (!label || !document.hidden || !S.live || S.menuBar) return false;
+                const observer = new MutationObserver(() => {
+                  const next = axis();
+                  if (!next || next === label) return;
+                  const now = performance.now();
+                  longest = Math.max(longest, now - last);
+                  last = now;
+                  label = next;
+                });
+                observer.observe(el('tape'), {childList: true, subtree: true});
+                window.endGraphCheck = () => {
+                  observer.disconnect();
+                  return document.hidden && S.live && !S.menuBar && Date.now() / 1000 - S.sample.ts <= 12 &&
+                    Math.max(longest, performance.now() - last) <= 12000;
+                };
+                return true;
+                """) as? Bool == true
+        }
+        // Leave both the native window and WebKit alone for the whole interval.
+        print("minimized", Date().timeIntervalSince1970)
+        try? await Task.sleep(nanoseconds: 80_000_000_000)
+        print("checked", Date().timeIntervalSince1970)
+        guard host.window.isMiniaturized, host.menuBar == nil, host.recordingActivity === activity,
+              await page("return window.endGraphCheck()") as? Bool == true else {
+            print("failed minimized graph")
+            exit(1)
+        }
+        host.showWindow()
+        await until("restored without restarting recording") {
+            !host.window.isMiniaturized && host.recordingActivity === activity
+        }
+        await until("pause releases the activity") {
+            await page("if (S.live) await refresh('pause'); return !S.live") as? Bool == true &&
+                host.recordingActivity == nil
+        }
+        await until("resume starts a new activity") {
+            await page("if (!S.live) await refresh('resume'); return S.live") as? Bool == true &&
+                host.recordingActivity != nil && host.recordingActivity !== activity
+        }
+        app.terminate(nil)
+        return
+    }
     if plan == "background" {
         // Hide the open workbench without closing it to the menu bar. Read
         // only the rendered chart so the test cannot trigger a snapshot.
@@ -96,6 +148,6 @@ app.delegate = host
 }
 
 DispatchQueue.main.async {
-    Task { @MainActor in await check(CommandLine.arguments.dropFirst().first ?? "keep") }
+    Task { @MainActor in await check(plan) }
 }
 app.run()

@@ -97,13 +97,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private static let ratesPreference = "MacScope.ShowRates"
     private var showsRates = UserDefaults.standard.bool(forKey: AppDelegate.ratesPreference)
     private var onClose = OnClose(rawValue: UserDefaults.standard.string(forKey: OnClose.preference) ?? "")
-    // Held while the window is closed, so macOS doesn't slow the recording.
-    private var resting: NSObjectProtocol?
+    private var windowClosed = false
+    private(set) var recordingActivity: NSObjectProtocol?
     private var refreshTimer: Timer?
     private var trafficTimer: Timer?
     private var deferredTrafficTick: NSNumber?
     private var pauseMenu: NSMenuItem?
-    private var live = true
+    private var live: Bool { recordingActivity != nil }
     private var statusTitle = "Sillage"
     private var statusDetail = "Sillage is starting"
     private var lastReading = Date.distantPast
@@ -162,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         html.insert(contentsOf: csp, at: head?.upperBound ?? html.startIndex)
         do {
             try runEngine(resources)
+            setRecording(true)
             startRefreshTimer()
             updateMenuBar()
             web.loadHTMLString(html, baseURL: nil)
@@ -250,20 +251,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        guard let activity = resting else { return }
-        ProcessInfo.processInfo.endActivity(activity)
-        resting = nil
+        guard windowClosed else { return }
+        windowClosed = false
         updateMenuBar()
         deliverTrafficTick()
     }
 
     private func reopen() {
-        if resting != nil { showWindow() }
+        if windowClosed { showWindow() }
+    }
+
+    // Recording continues when the window is minimized, covered or closed.
+    // Keep one activity per live session. The Mac can still sleep normally.
+    private func setRecording(_ running: Bool) {
+        guard running != live else { return }
+        if running {
+            recordingActivity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "Recording network activity")
+        } else if let activity = recordingActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            recordingActivity = nil
+        }
     }
 
     // A closed dashboard always leaves a visible sign that Sillage is recording.
     private func updateMenuBar() {
-        guard showsRates || resting != nil else {
+        guard showsRates || windowClosed else {
             menuBar?.remove()
             menuBar = nil
             return
@@ -282,7 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     @objc private func refreshHidden(_ timer: Timer) {
-        guard live, resting == nil || showsRates else { return }
+        guard live, !windowClosed || showsRates else { return }
         // A suspended web view or busy engine must not leave a stale rate
         // displayed as current, even if the next request never returns.
         if showsRates, let stamp = rateTimestamp, !Self.fresh(stamp) {
@@ -318,7 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     private func deliverTrafficTick() {
         guard let id = deferredTrafficTick, !closing, !failed,
-              !window.isMiniaturized, resting == nil else { return }
+              !window.isMiniaturized, !windowClosed else { return }
         deferredTrafficTick = nil
         web.callAsyncJavaScript("window.__siteTrafficTick?.(id); return true;", arguments: ["id": id],
                                 in: nil, in: .page, completionHandler: nil)
@@ -346,7 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     private func observeSnapshot(_ data: Packet) {
         guard let running = data["live"] as? Bool else { return }
-        live = running
+        setRecording(running)
         lastReading = Date()
         rateTimestamp = nil
         if !running {
@@ -436,6 +449,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             data["appearance"] = theme.rawValue
             data["layout"] = layout
             packet["data"] = data
+        } else if packet["ok"] as? Bool == false, packet["live"] is Bool {
+            // A pause can stop the sampler before history maintenance fails.
+            observeSnapshot(packet)
         }
         // Bind untrusted strings as structured arguments, never as source code.
         web.callAsyncJavaScript("window.receive(packet); return true;", arguments: ["packet": packet],
@@ -672,7 +688,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         guard !closing && !failed else { return }
         failed = true
         stopEngine()
-        if resting != nil { NSApp.activate(ignoringOtherApps: true) }
+        if windowClosed { NSApp.activate(ignoringOtherApps: true) }
         let alert = NSAlert()
         alert.alertStyle = .critical
         alert.messageText = "Sillage stopped"
@@ -683,6 +699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     private func stopEngine() {
+        setRecording(false)
         guard engine.isRunning else { return }
         let file = input.fileHandleForWriting
         writer.async { try? file.close() }
@@ -744,8 +761,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         guard !closing, (notification.object as? NSWindow) === window else { return }
         if onClose == .keep, !failed, !loadingLocalPage {
             sendToEngine(["action": "windowClosed"])
-            resting = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
-                                                            reason: "Recording with the window closed")
+            windowClosed = true
             updateMenuBar()
             return
         }
