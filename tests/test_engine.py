@@ -11,7 +11,7 @@ import time
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -829,6 +829,81 @@ class EngineTest(unittest.TestCase):
         self.act("resume")
         self.assertIsInstance(self.e.collector, FakeCollector)
 
+    def test_slow_history_write_does_not_stop_polling_or_reorder_samples(self):
+        writing = threading.Event()
+        release = threading.Event()
+        collected = threading.Event()
+        saved = threading.Event()
+        ticks = []
+        ingest = self.e.ingest
+
+        def poll():
+            ticks.append(CLOCK + len(ticks) * 3)
+            if len(ticks) == 4:
+                collected.set()
+            return sample(ticks[-1])
+
+        def write(reading):
+            if not writing.is_set():
+                writing.set()
+                release.wait(5)
+            ingest(reading)
+            if self.e.tick == 4:
+                saved.set()
+
+        self.e.collector = Mock(sample=poll, spec=["sample"])
+        with patch.object(engine, "PERIOD", 0.01), patch.object(self.e, "ingest", write):
+            worker = threading.Thread(target=self.e.loop, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(writing.wait(2))
+                self.assertTrue(collected.wait(2), "polling stopped behind SQLite")
+                release.set()
+                self.assertTrue(saved.wait(2))
+                with self.e.lock:
+                    rows = self.e.rows("SELECT t FROM readings ORDER BY t LIMIT 4")
+                    self.assertEqual([r["t"] for r in rows], ticks[:4])
+            finally:
+                release.set()
+                self.e._stop_sampling()
+                worker.join(2)
+            self.assertFalse(worker.is_alive())
+
+    def test_full_queue_waits_and_pause_discards_unsaved_polls(self):
+        writing = threading.Event()
+        release = threading.Event()
+        overflow = threading.Event()
+        ticks = []
+
+        def poll():
+            ticks.append(CLOCK + len(ticks) * 3)
+            if len(ticks) > 3:
+                overflow.set()
+            return sample(ticks[-1])
+
+        def versions(epoch):
+            writing.set()
+            release.wait(10)
+
+        self.e.collector = Mock(sample=poll, spec=["sample"])
+        with patch.object(engine, "PERIOD", 0.01), patch.object(engine, "MAX_PENDING_POLLS", 2), \
+                patch.object(self.e, "note_versions", versions):
+            worker = threading.Thread(target=self.e.loop, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(writing.wait(5))
+                with self.e._polls:
+                    self.assertTrue(self.e._polls.wait_for(lambda: len(self.e._pending) == 2, 3))
+                self.assertFalse(overflow.wait(0.5))
+                self.act("pause")
+                self.assertFalse(self.e._pending)
+                self.assertEqual(self.e.val("SELECT count(*) FROM readings"), 1)
+            finally:
+                release.set()
+                self.e._stop_sampling()
+                worker.join(2)
+            self.assertFalse(worker.is_alive())
+
     def test_late_sample_cannot_repopulate_after_clear(self):
         started = threading.Event()
         release = threading.Event()
@@ -865,12 +940,48 @@ class EngineTest(unittest.TestCase):
             self.assertEqual(self.history("processes", app="New")["total"], 1)
         finally:
             release.set()
-            self.e.done.set()
-            self.e.active.set()
+            self.e._stop_sampling()
             worker.join(2)
 
 
 class EngineProtocolTest(unittest.TestCase):
+    def test_pause_reaches_collector_while_snapshot_waits_for_a_write(self):
+        writing, paused, release = threading.Event(), threading.Event(), threading.Event()
+        extra = threading.Event()
+        output = io.StringIO()
+
+        def poll():
+            if paused.is_set():
+                extra.set()
+            return sample(engine.now())
+
+        def slow_write(self, reading):
+            writing.set()
+            release.wait(10)
+
+        def requests():
+            writing.wait(10)
+            yield '{"id":1,"action":"snapshot"}'
+            yield '{"id":2,"action":"pause"}'
+            paused.set()
+            release.wait(10)
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(engine, "PERIOD", 0.01), \
+                patch.object(engine.Engine, "ingest", slow_write), \
+                patch.object(replay, "collector", lambda: Mock(sample=poll, spec=["sample"]), create=True):
+            worker = threading.Thread(target=engine.main, args=(replay, folder),
+                                      kwargs=dict(reader=requests(), writer=output), daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(writing.wait(15))
+                self.assertTrue(paused.wait(2), "pause blocked behind snapshot")
+                self.assertFalse(extra.wait(0.7))
+            finally:
+                release.set()
+                worker.join(10)
+            self.assertFalse(worker.is_alive())
+            self.assertFalse(json.loads(output.getvalue().splitlines()[-1])["data"]["live"])
+
     @patch.object(engine.Engine, "loop", lambda self: None)
     @patch.object(replay, "collector", None, create=True)
     def test_failed_transitions_report_the_actual_recording_state(self):

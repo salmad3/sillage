@@ -38,6 +38,23 @@ def encode(items):
 
 
 class EnvelopeTests(unittest.TestCase):
+    def test_delayed_writer_keeps_events_for_later_polls(self):
+        b = link.History()
+        b.enabled = True
+        rows, _ = link.decode_packet(encode(dict(app=CHROME, rows=[response(CLOCK)])), CLOCK, 0)
+        b.pending.extend(rows)
+        for queue in (b.requests, b.signals):
+            queue.extend([dict(t=CLOCK), dict(t=CLOCK + 30)])
+        with patch.object(link.time, "time", return_value=CLOCK):
+            for tick in (CLOCK - 30, CLOCK - 6):
+                b.record(None, tick, [], tick == CLOCK - 6, 3)
+                self.assertEqual(list(b.pending), rows)
+                self.assertEqual(b.drain_requests(tick), [])
+                self.assertEqual(b.drain_signals(tick), [])
+            self.assertEqual(b.drain_requests(CLOCK), [dict(t=CLOCK)])
+            self.assertEqual(b.drain_signals(CLOCK), [dict(t=CLOCK)])
+            self.assertFalse(b.requests or b.signals)
+
     def test_browser_labels_survive_identical_response_batches(self):
         batch = [response(CLOCK)]
         for app in link.APPS:

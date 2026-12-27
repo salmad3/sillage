@@ -262,11 +262,14 @@ class History:
     @staticmethod
     def _drain(queue, tick):
         items = []
+        # A slow history write can leave several polls waiting. Keep newer
+        # events for their own poll, without widening the matching window.
+        through = max(tick + 3, int(time.time()))
         for _ in range(len(queue)):
             row = queue.popleft()
             if row["t"] <= tick:
                 items.append(row)
-            elif row["t"] <= tick + 3:
+            elif row["t"] <= through:
                 queue.append(row)
         return items
 
@@ -307,9 +310,13 @@ class History:
     def record(self, db, tick, flows, valid, elapsed):
         if not self.enabled:
             return
+        through = max(tick + 3, int(time.time()))
         if not valid or not 0 < elapsed <= 4:
             self.recent.clear()
-            self.pending.clear()
+            for _ in range(len(self.pending)):
+                row = self.pending.popleft()
+                if tick < row[0] <= through:
+                    self.pending.append(row)
             return
         pairs = {
             (f["app"], canonical(f["remote"]), f["rport"])
@@ -333,7 +340,7 @@ class History:
             row = self.pending.popleft()
             t, ip, port = row[:3]
             if t > tick:
-                if t <= tick + 3:
+                if t <= through:
                     self.pending.append(row)
                 continue
             for poll, duration, endpoints in self.recent:

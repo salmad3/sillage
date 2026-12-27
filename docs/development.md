@@ -185,6 +185,8 @@ Run `make test-portable` for the scripted decision loop, cancellation, redaction
 
 ## Reconstructing the alert minute
 
+On both platforms, one thread reads the counters and another writes history in order. Up to 32 polls can wait in memory while SQLite is busy. The graph can lag during a slow write. If the queue fills, polling waits for space and the next reading uses the actual elapsed time. Pause, Clear and Quit discard queued readings. A poll that finishes after a restart cannot enter the new session.
+
 On macOS, the [Swift shell](../scope/Sillage.swift) owns the native window, file picker and process pipe. The [collector](../scope/collector.py) compares successive Darwin counters. A small [helper process](../scope/SillageEvents.m) reports each TCP or connected UDP socket as it closes, using the private NetworkStatistics framework behind `nettop`. It needs no entitlement or administrator access. It exits when its input closes. If the framework changes or the helper stops, polling continues alone. The [ledger](../scope/closures.py) matches each close to the last poll and credits only the bytes that poll had not seen. The [engine](../scope/engine.py) stores those readings, evaluates rules and prunes history. The app reads the same history when the user returns to an alert.
 
 The collector and [executable inspector](../scope/identity.py) both ask `ps` for process start times in UTC. A local timestamp can occur twice when clocks go back. Comparing UTC seconds lets the inspector distinguish those processes and reject a reused process ID. The dashboard still displays local time.

@@ -2,6 +2,7 @@
 
 import collections
 import json
+import queue
 import sqlite3
 import sys
 import threading
@@ -34,6 +35,9 @@ import versions
 from addresses import classify
 
 PERIOD = 3
+# Hold at most 96 seconds of polls at normal cadence. If history falls
+# further behind, let the collector report the real gap on its next poll.
+MAX_PENDING_POLLS = 32
 WEEK = 604800
 # Close events record connections that a poll never sees. On a busy computer
 # these outnumber the polled ones, so the limit leaves room for both.
@@ -181,7 +185,9 @@ class Engine:
         self.survey = pathmap.Survey(self.host.routes)
         self.check = check.Check(self.host.routes, self.survey, lambda: self.current)
         self.live = True
-        self.active = threading.Event()
+        self._polls = threading.Condition()
+        self._pending = collections.deque()
+        self._stops = 0
         self.done = threading.Event()
         self.tick = 0
         self.epoch = 0
@@ -786,45 +792,95 @@ class Engine:
                     for row in found:
                         habits.observe_version(self.db, *row)
 
-    def loop(self):
-        while not self.done.is_set():
-            began = time.monotonic()
-            # Snapshot the collector and generation atomically. A slow poll
-            # from an old session may finish after pause/clear/resume.
-            with self.lock:
+    def _hold_polls(self):
+        # A Pause or Clear can arrive while the writer holds the history
+        # lock. Stop at receipt, even if an earlier request is still pending.
+        with self._polls:
+            self._stops += 1
+            self._pending.clear()
+            self._polls.notify_all()
+
+    def _release_polls(self):
+        with self._polls:
+            self._stops -= 1
+            self._polls.notify_all()
+
+    def _collect(self):
+        # Never acquire the history lock here. The writer can be waiting for
+        # disk while the next set of cumulative network counters is due.
+        while True:
+            with self._polls:
+                self._polls.wait_for(
+                    lambda: self.done.is_set() or
+                    (self.live and not self._stops and len(self._pending) < MAX_PENDING_POLLS)
+                )
                 if self.done.is_set():
                     return
-                live = self.live
-                epoch = self.epoch
-                instance = self.collector
-            if live:
-                try:
-                    s = instance.sample()
-                    with self.lock:
-                        if self.live and epoch == self.epoch:
-                            self.ingest(s)
-                            self.error = ""
-                    self.note_versions(epoch)
-                except Exception as e:
-                    with self.lock:
-                        if self.live and epoch == self.epoch:
-                            self.error = (
-                                "Sampling interrupted. "
-                                + type(e).__name__
-                                + " · retrying automatically."
-                            )
-                            self._background_cleanup()
-                finally:
-                    instance = s = None
+                epoch, instance = self.epoch, self.collector
+            began = time.monotonic()
+            try:
+                reading, error = instance.sample(), None
+            except Exception as exc:
+                reading, error = None, type(exc).__name__
+            finally:
+                instance = None
+            with self._polls:
+                if self.done.is_set():
+                    return
+                if self._stops or self.epoch != epoch:
+                    reading = None
+                    continue
+                self._pending.append((epoch, reading, error))
+                reading = None
+                self._polls.notify_all()
+                self._polls.wait_for(
+                    lambda: self.done.is_set() or self.epoch != epoch,
+                    timeout=max(0.3, PERIOD - (time.monotonic() - began)),
+                )
+
+    def _write_poll(self, epoch, reading, error):
+        try:
+            with self.lock:
+                with self._polls:
+                    if self.done.is_set() or self._stops or not self.live or self.epoch != epoch:
+                        return
+                if error is None:
+                    if reading["ts"] < now() - self.retention:
+                        return
+                    self.ingest(reading)
+                    self.error = ""
+            if error is None:
+                self.note_versions(epoch)
+                return
+        except Exception as exc:
+            error = type(exc).__name__
+        with self.lock:
+            if not self.done.is_set() and self.live and epoch == self.epoch:
+                self.error = "Sampling interrupted. " + error + " · retrying automatically."
+                self._background_cleanup()
+
+    def loop(self):
+        threading.Thread(target=self._collect, daemon=True).start()
+        while True:
+            with self._polls:
+                self._polls.wait_for(lambda: self.done.is_set() or self._pending, timeout=15)
+                if self.done.is_set():
+                    return
+                item = self._pending.popleft() if self._pending else None
+                self._polls.notify_all()
+            if item is not None:
+                self._write_poll(*item)
+                item = None
             else:
                 with self.lock:
-                    if self.done.is_set():
-                        return
-                    self._background_cleanup()
-            self.active.wait(
-                max(0.3, PERIOD - (time.monotonic() - began)) if live else 15
-            )
-            self.active.clear()
+                    if not self.done.is_set() and not self.live:
+                        self._background_cleanup()
+
+    def _stop_sampling(self):
+        with self._polls:
+            self.done.set()
+            self._pending.clear()
+            self._polls.notify_all()
 
     def trend(self, span, t):
         step = max(3, span // 120)
@@ -1015,8 +1071,11 @@ class Engine:
     def _pause(self):
         # Invalidate an in-flight sample before touching storage. An error
         # pruning or flushing history must never leave the collector running.
-        self.live = False
-        self.epoch += 1
+        with self._polls:
+            self.live = False
+            self.epoch += 1
+            self._pending.clear()
+            self._polls.notify_all()
         self.saved_evidence.clear()
         self.agents.disable(clear=True)
         self.graphs.clear()
@@ -1025,7 +1084,6 @@ class Engine:
         self.survey.cancel()
         self.provider.stop()
         previous, self.collector = self.collector, None
-        self.active.set()
         try:
             self.browser.stop()
         finally:
@@ -1137,16 +1195,17 @@ class Engine:
                 except (sqlite3.Error, OSError):
                     self.error = "Monitoring paused. Sillage could not save the latest session totals."
             elif action == "resume" and not self.live:
-                self.epoch += 1
                 self.start = now()
                 if self._collector_factory is not None:
                     self.collector = self._collector_factory()
                 self.reset()
                 self.error = ""
-                self.live = True
+                with self._polls:
+                    self.epoch += 1
+                    self.live = True
+                    self._polls.notify_all()
                 self.browser.start()
                 self.provider.start()
-                self.active.set()
             elif action == "alertSnapshots":
                 self.snapshots.configure(q, t)
                 self.saved_evidence.prune(t)
@@ -1259,8 +1318,7 @@ class Engine:
             )
 
     def stop(self):
-        self.done.set()
-        self.active.set()
+        self._stop_sampling()
         with self.lock:
             try:
                 self._pause()
@@ -1293,14 +1351,36 @@ def main(host, folder, *, reader=None, writer=None):
         with out:
             print(raw, file=writer, flush=True)
 
+    # Keep replies in order, but let the input pipe interrupt collection
+    # without waiting for a snapshot or for SQLite to finish a transaction.
+    commands = queue.Queue(maxsize=16)
+
+    def read_commands():
+        try:
+            for line in (sys.stdin if reader is None else reader):
+                try:
+                    q = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(q, dict):
+                    continue
+                if q.get("action") == "quit":
+                    break
+                hold = q.get("action") in ("pause", "clear") and "id" in q
+                if hold:
+                    engine._hold_polls()
+                commands.put((q, hold))
+        finally:
+            engine._stop_sampling()
+            commands.put(None)
+
+    threading.Thread(target=read_commands, daemon=True).start()
     try:
-        for line in (sys.stdin if reader is None else reader):
-            try:
-                q = json.loads(line)
-            except ValueError:
-                continue
-            if q.get("action") == "quit":
+        while True:
+            item = commands.get()
+            if item is None:
                 break
+            q, hold = item
             if q.get("action") == "windowClosed":
                 # The host can keep collecting with no visible dashboard.
                 # End all external access before processing another request.
@@ -1309,7 +1389,11 @@ def main(host, folder, *, reader=None, writer=None):
             if q.get("action") in ("pickTrace", "demoTrace", "identity"):
                 threading.Thread(target=respond, args=(q,), daemon=True).start()
             else:
-                respond(q)
+                try:
+                    respond(q)
+                finally:
+                    if hold:
+                        engine._release_polls()
     finally:
         engine.stop()
 
