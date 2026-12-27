@@ -314,6 +314,9 @@ function mockBridge(f) {
       assert.deepEqual(ring, ['solid', '2px', '-2px'], menu + ' needs an inset focus ring');
     };
     const status = () => page.locator('#status').innerText();
+    // Deliver an in-flight snapshot just before the bridge confirms a setting.
+    const pollOnClick = (a, v) =>
+      button(a, v).evaluate((b) => b.addEventListener('click', () => refresh(), { once: true }));
     // A second host tick while a snapshot is pending must share the first read.
     const backgroundReads = async () => {
       const result = await page.waitForFunction(() => {
@@ -790,6 +793,7 @@ function mockBridge(f) {
 
     await nav('settings');
     await page.waitForSelector('#rules #cpu_threshold');
+    await pollOnClick('appearance', 'dark');
     await click('appearance', 'dark');
     assert.equal(await page.locator('html').getAttribute('data-ink'), 'dark');
     await click('appearance', 'system');
@@ -839,6 +843,7 @@ function mockBridge(f) {
     await page.locator('[data-act="menu"].highlight').waitFor();
     assert.equal((await last('menuBar')).enabled, true);
     assert.equal(await backgroundReads(), 1);
+    await pollOnClick('menu');
     await button('menu').click();
     await page.locator('[data-act="menu"]:not(.highlight)').waitFor();
     assert.equal((await last('menuBar')).enabled, false);
@@ -846,6 +851,7 @@ function mockBridge(f) {
     // Nothing is chosen until the first close, when the app asks.
     assert.equal(await page.locator('[data-act="onClose"][aria-pressed="true"]').count(), 0);
     for (const mode of ['keep', 'quit']) {
+      await pollOnClick('onClose', mode);
       await click('onClose', mode);
       await page.locator(`[data-act="onClose"][data-val="${mode}"][aria-pressed="true"]`).waitFor();
       assert.equal((await last('onClose')).mode, mode);

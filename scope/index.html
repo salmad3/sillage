@@ -13442,6 +13442,12 @@ function installHotkeys() {
     }
   });
 }
+async function saveHostSetting(key, params) {
+  // A poll can replace S while the native host saves the preference.
+  const value = await request(key, params);
+  S[key] = value;
+  if (held) held[key] = value;
+}
 async function extraAction(a, v, b) {
   switch (a) {
     case 'cmd':
@@ -13500,8 +13506,7 @@ async function extraAction(a, v, b) {
       if (await request('copy', { text: v })) toast('Copied to the local clipboard.');
       break;
     case 'appearance':
-      S.appearance = await request('appearance', { mode: v });
-      if (held) held.appearance = S.appearance;
+      await saveHostSetting('appearance', { mode: v });
       applyInk();
       b.parentElement.outerHTML = segments(
         'appearance',
@@ -13510,16 +13515,14 @@ async function extraAction(a, v, b) {
       );
       break;
     case 'onClose':
-      S.onClose = await request('onClose', { mode: v });
-      if (held) held.onClose = S.onClose;
+      await saveHostSetting('onClose', { mode: v });
       b.parentElement.outerHTML = closeChoices(S.onClose);
       break;
     case 'traceIP':
       launchExplore({ remote: v, start: S.now - S.retention });
       break;
     case 'menu':
-      S.menuBar = await request('menuBar', { enabled: !S.menuBar });
-      if (held) held.menuBar = S.menuBar;
+      await saveHostSetting('menuBar', { enabled: !S.menuBar });
       b.innerHTML = icon(S.menuBar ? 'check' : 'panel-top') + (S.menuBar ? 'Enabled' : 'Off');
       b.classList.toggle('highlight', S.menuBar);
       break;
