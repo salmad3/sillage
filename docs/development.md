@@ -22,6 +22,8 @@ The build compiles the [Swift host](../scope/Sillage.swift) for the local archit
 
 The engine uses the Python standard library. The app looks for `/opt/homebrew/bin/python3` and falls back to `/usr/bin/python3`. The native messaging helper uses the system interpreter. A regular build uses the bundled [dashboard](../scope/index.html). To change the interface, edit [web](../web/), then run `make deps`, `make pack` and `make build`. Commit the regenerated page with its source.
 
+Open [the workbench primitives](design.html) locally to try the selection, focus and approval states with synthetic data. The reference and dashboard share [the same styles](../web/primitives.css).
+
 The [Mac release script](../scripts/macos.py) builds a universal executable for Apple silicon and Intel. It signs the combined app, packages Precision beside it and verifies both architectures after extraction. Run `make macos-release` for the same ZIP format as the public download.
 
 ### Windows

@@ -180,6 +180,7 @@ jobs:
       - name: Exercise Site traffic, Measured, linked investigations, the local AI interface and both popups
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          node qa/primitives.cjs
           node qa/narrow-monitor.cjs
           node qa/site-traffic.cjs
           node qa/investigations.cjs

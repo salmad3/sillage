@@ -89,6 +89,7 @@ test-dashboard: fixture test-traffic
 	"$(NODE)" qa/viewport-check.cjs
 
 test-traffic:
+	"$(NODE)" qa/primitives.cjs
 	PYTHON="$(PYTHON)" "$(NODE)" qa/narrow-monitor.cjs
 	PYTHON="$(PYTHON)" "$(NODE)" qa/site-traffic.cjs
 	PYTHON="$(PYTHON)" "$(NODE)" qa/investigations.cjs
