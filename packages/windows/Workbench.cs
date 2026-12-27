@@ -41,7 +41,8 @@ sealed class Workbench : Form
     readonly Timer deadline = new Timer { Interval = 75000 };
     readonly NotifyIcon tray = new NotifyIcon { Text = "Sillage", Icon = Mark(SystemInformation.SmallIconSize) };
     readonly ToolStripMenuItem pause = new ToolStripMenuItem("Pause monitoring");
-    // A hidden page stops its own refresh timer. This one keeps the rates current.
+    // The page polls only while visible. Covering or minimizing the window
+    // can hide the page while the form is still open.
     readonly Timer refresh = new Timer { Interval = 3000 };
     EventWaitHandle reopen;
     RegisteredWaitHandle listener;
@@ -91,7 +92,7 @@ sealed class Workbench : Form
         Controls.Add(view);
         tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowWindow(); };
         tray.ContextMenuStrip = TrayMenu();
-        refresh.Tick += (_, __) => Run("window.__macRefresh()");
+        refresh.Tick += (_, __) => Run("if (document.hidden) window.__backgroundRefresh?.()");
         tick.Tick += (_, __) => {
             tick.Stop();
             view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { siteTrafficTick = ticket }));
@@ -198,7 +199,7 @@ sealed class Workbench : Form
     {
         bool rates = settings.TryGetValue("menuBar", out var on) && Equals(on, true);
         tray.Visible = rates || !Visible;
-        refresh.Enabled = rates && !Visible;
+        refresh.Enabled = Visible || rates;
     }
 
     // Opening Sillage again shows the window that is already running.
@@ -275,7 +276,6 @@ sealed class Workbench : Form
             if (!verify) using (var key = Registry.CurrentUser.CreateSubKey(PrefKey)) {
                 settings["menuBar"] = Equals(key.GetValue("menuBar"), 1);
                 if (key.GetValue("onClose") is string choice && CloseModes.Contains(choice)) settings["onClose"] = choice;
-                UpdateTray();
                 settings["appearance"] = key.GetValue("appearance", "system");
                 var saved = key.GetValue("layout") as string;
                 if (saved != null && saved.Length <= 1024) {
@@ -283,6 +283,7 @@ sealed class Workbench : Form
                     catch (ArgumentException) { key.DeleteValue("layout", false); }
                 }
             }
+            UpdateTray();
             var page = File.ReadAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "scope", "index.html"));
             // Permit only the single inline script packed with the dashboard.
             var html = Utf8.GetString(page);
@@ -381,12 +382,16 @@ sealed class Workbench : Form
                         else Fail("Dashboard check failed at step " + (int)q["step"]);
                     }
                     return;
-                case "closing" when verify:
+                case "covering" when verify:
                     deadline.Stop();
                     deadline.Start();
+                    view.Visible = false;
+                    Reply(id, Visible && !tray.Visible);
+                    return;
+                case "closing" when verify:
                     settings["onClose"] = "keep";
                     Close();
-                    Reply(id, !Visible && tray.Visible);
+                    Reply(id, !Visible && tray.Visible && !refresh.Enabled);
                     return;
                 case "reopening" when verify:
                     Reply(id, ShowRunning(Signal));
@@ -625,6 +630,19 @@ sealed class Workbench : Form
           el('scroll').querySelector('[data-act=labTab][data-val=' + tab + ']').click();
           await until(() => labTab === tab && el('scroll').innerText.includes('hello.example'));
         }
+        // Hide the WebView with the window still open and tray rates off.
+        // Watch the rendered time axis advance twice without requesting data.
+        go('overview');
+        step++;
+        if (S.menuBar || !await request('covering')) throw Error();
+        const axis = () => Array.from(document.querySelectorAll('#sharedPlot svg text')).at(-1)?.textContent;
+        await until(() => document.hidden && !reading && axis());
+        for (let i = 0; i < 2; i++) {
+          const previous = axis();
+          await until(() => document.hidden && axis() && axis() !== previous);
+        }
+        if (!await request('reopening')) throw Error();
+        await until(() => !document.hidden);
         // Closing hides the window and recording goes on. Opening Sillage
         // again shows the same window.
         step++;

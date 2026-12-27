@@ -99,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var onClose = OnClose(rawValue: UserDefaults.standard.string(forKey: OnClose.preference) ?? "")
     // Held while the window is closed, so macOS doesn't slow the recording.
     private var resting: NSObjectProtocol?
-    private var statusTimer: Timer?
+    private var refreshTimer: Timer?
     private var trafficTimer: Timer?
     private var deferredTrafficTick: NSNumber?
     private var pauseMenu: NSMenuItem?
@@ -162,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         html.insert(contentsOf: csp, at: head?.upperBound ?? html.startIndex)
         do {
             try runEngine(resources)
+            startRefreshTimer()
             updateMenuBar()
             web.loadHTMLString(html, baseURL: nil)
         } catch {
@@ -232,7 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             if (command === 'go') window.__go?.(page);
             if (command === 'pause') window.__pause?.();
             if (command === 'freeze') window.__freeze?.();
-            if (command === 'refresh') window.__macRefresh?.();
+            if (command === 'refresh' && document.hidden) window.__backgroundRefresh?.();
             return true;
             """, arguments: ["command": command, "page": page], in: nil, in: .page,
             completionHandler: nil)
@@ -262,8 +263,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     // A closed dashboard always leaves a visible sign that Sillage is recording.
     private func updateMenuBar() {
-        statusTimer?.invalidate()
-        statusTimer = nil
         guard showsRates || resting != nil else {
             menuBar?.remove()
             menuBar = nil
@@ -271,20 +270,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
         menuBar = menuBar ?? MenuBarItem(target: self, show: #selector(showDashboard(_:)), toggle: #selector(toggleMonitoring(_:)))
         renderRates()
-        guard showsRates else { return }
-        // Hidden web views stop their own refresh timer. Ask for one standard
-        // snapshot only when the display is enabled and a reading is due.
+    }
+
+    // WebKit stops polling when the workbench is covered or minimized.
+    // The open graph and the optional menu bar rates share one fallback.
+    private func startRefreshTimer() {
         let timer = Timer(timeInterval: 3, target: self, selector: #selector(refreshHidden(_:)), userInfo: nil, repeats: true)
         timer.tolerance = 0.4
-        statusTimer = timer
+        refreshTimer = timer
         RunLoop.main.add(timer, forMode: .common)
     }
 
     @objc private func refreshHidden(_ timer: Timer) {
-        guard showsRates, live else { return }
+        guard live, resting == nil || showsRates else { return }
         // A suspended web view or busy engine must not leave a stale rate
         // displayed as current, even if the next request never returns.
-        if let stamp = rateTimestamp, !Self.fresh(stamp) {
+        if showsRates, let stamp = rateTimestamp, !Self.fresh(stamp) {
             markDelayed()
             renderRates()
         }
@@ -724,7 +725,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         closing = true
         appearanceObservation = nil
         trafficTimer?.invalidate()
-        statusTimer?.invalidate()
+        refreshTimer?.invalidate()
         menuBar?.remove()
         menuBar = nil
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "bridge")

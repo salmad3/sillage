@@ -31,6 +31,28 @@ app.delegate = host
 
 @MainActor private func check(_ plan: String) async {
     await until("dashboard ready") { await page("return !!S?.sample") as? Bool == true }
+    if plan == "background" {
+        // Hide the open workbench without closing it to the menu bar. Read
+        // only the rendered chart so the test cannot trigger a snapshot.
+        host.window.orderOut(nil)
+        let axis = """
+            if (!document.hidden || !S.live || S.menuBar || reading) return null;
+            return Array.from(document.querySelectorAll('#sharedPlot svg text')).at(-1)?.textContent;
+            """
+        var previous = ""
+        for step in 0...2 {
+            await until("hidden graph reading \(step) without menu bar rates", 20) {
+                // Let two refresh intervals pass without waking WebKit.
+                if step > 0 { try? await Task.sleep(nanoseconds: 6_000_000_000) }
+                guard host.menuBar == nil, let label = await page(axis) as? String,
+                      !label.isEmpty, label != previous else { return false }
+                previous = label
+                return true
+            }
+        }
+        app.terminate(nil)
+        return
+    }
     if plan == "quit" {
         host.window.performClose(nil)
         await choose(.alertSecondButtonReturn)

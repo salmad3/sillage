@@ -314,6 +314,19 @@ function mockBridge(f) {
       assert.deepEqual(ring, ['solid', '2px', '-2px'], menu + ' needs an inset focus ring');
     };
     const status = () => page.locator('#status').innerText();
+    // A second host tick while a snapshot is pending must share the first read.
+    const backgroundReads = async () => {
+      const result = await page.waitForFunction(() => {
+        if (reading) return false;
+        const count = () => window.__qa.requests.filter((m) => m.action === 'snapshot').length;
+        const before = count();
+        window.__backgroundRefresh();
+        window.__backgroundRefresh();
+        return { reads: count() - before };
+      });
+      await page.waitForFunction(() => !reading);
+      return (await result.jsonValue()).reads;
+    };
     // A slow machine can take longer than click() waits to show the reply.
     const notice = (text) => page.locator('#toast', { hasText: text }).waitFor({ timeout: 5000 });
     const last = (a) =>
@@ -394,6 +407,8 @@ function mockBridge(f) {
     await click('dtab', 'processes');
     await click('closeDrawer');
     await click('freeze');
+    assert.equal(await status(), 'Frozen');
+    assert.equal(await backgroundReads(), 1);
     assert.equal(await status(), 'Frozen');
     assert.match(await page.innerText('#notices'), /Monitoring continues/);
     assert.equal(await last('pause'), undefined);
@@ -823,9 +838,11 @@ function mockBridge(f) {
     await button('menu').click();
     await page.locator('[data-act="menu"].highlight').waitFor();
     assert.equal((await last('menuBar')).enabled, true);
+    assert.equal(await backgroundReads(), 1);
     await button('menu').click();
     await page.locator('[data-act="menu"]:not(.highlight)').waitFor();
     assert.equal((await last('menuBar')).enabled, false);
+    assert.equal(await backgroundReads(), 0, 'Leave Settings idle when rates are off');
     // Nothing is chosen until the first close, when the app asks.
     assert.equal(await page.locator('[data-act="onClose"][aria-pressed="true"]').count(), 0);
     for (const mode of ['keep', 'quit']) {
@@ -848,6 +865,8 @@ function mockBridge(f) {
     assert.match(await page.innerText('#snapshotInfo'), /up to 1 hour/);
     await click('pause');
     assert.equal(await status(), 'Paused');
+    await nav('overview');
+    assert.equal(await backgroundReads(), 0, 'Leave the paused Monitor idle');
     await click('resume');
     assert.equal(await status(), 'Live');
     await page.setViewportSize({ width: 880, height: 600 });

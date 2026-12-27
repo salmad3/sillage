@@ -66,6 +66,9 @@ class ClosingTests(unittest.TestCase):
         self.assertEqual(running.stdout, b"", "The engine outlived the app")
         return result.stdout
 
+    def test_hidden_graph_advances_without_menu_bar_rates(self):
+        self.run_plan("background", "hidden graph reading 2 without menu bar rates")
+
     def test_recording_continues_while_the_window_is_closed(self):
         output = self.run_plan("keep", "reopens again")
         marks = {name: float(value) for name, value in

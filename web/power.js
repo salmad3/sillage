@@ -348,7 +348,10 @@ function installHotkeys() {
   };
   window.__pause = () => S && refresh(S.live ? 'pause' : 'resume');
   window.__freeze = freezeToggle;
-  window.__macRefresh = () => refresh();
+  window.__backgroundRefresh = () => {
+    // Other pages need hidden snapshots only to supply menu or tray rates.
+    if (S?.live && (inDesk() || S.menuBar)) return refresh();
+  };
   el('modal').addEventListener('click', (e) => {
     if (e.target === el('modal')) closeModal();
   });
