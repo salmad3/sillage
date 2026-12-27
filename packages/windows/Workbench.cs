@@ -29,7 +29,7 @@ sealed class Workbench : Form
     const int MiB = 1024 * 1024;
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
     static readonly HashSet<string> Actions = new HashSet<string> {
-        "snapshot", "pause", "resume", "clear", "retention", "alertSnapshots", "history", "identity",
+        "snapshot", "liveGraph", "pause", "resume", "clear", "retention", "alertSnapshots", "history", "identity",
         "preferences", "rules", "triage", "review", "ackGroup", "investigate", "eventDetail", "investigator", "agentAccess",
         "siteTraffic", "spikeDetail", "tabTraffic", "transportReport", "transportOptions", "braveLink", "demoTrace", "pickTrace",
         "runs", "run", "removeRun", "changes", "map", "check", "provider"
@@ -635,6 +635,8 @@ sealed class Workbench : Form
         go('overview');
         step++;
         if (S.menuBar || !await request('covering')) throw Error();
+        const graph = await request('liveGraph');
+        if (graph.epoch !== S.epoch || !graph.points.length || !graph.points.every(p => Number.isFinite(p.t))) throw Error();
         const axis = () => Array.from(document.querySelectorAll('#sharedPlot svg text')).at(-1)?.textContent;
         await until(() => document.hidden && !reading && axis());
         for (let i = 0; i < 2; i++) {

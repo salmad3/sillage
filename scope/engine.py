@@ -76,6 +76,23 @@ def keyproc(p):
     return (p["pid"], p.get("lifetime", p.get("started", 0)), p["name"])
 
 
+def graph_point(sample):
+    """Copy just the Monitor tracks before ingestion mutates the poll."""
+    sources = sample.get("sources", {})
+    links = [i for i in sample.get("interfaces", []) if i["kind"] == "physical"]
+    elapsed = sample["elapsed"]
+    measured = not sources.get("gap") and 0 < elapsed <= 15
+    rates = measured and links and sources.get("interfaces", True) and sources.get("physicalRates")
+    peers = None
+    if measured and sources.get("networkRates") and sources.get("network", True) and sources.get("processes", True):
+        peers = sum(not f.get("closed") and f["state"] != "LISTEN" and classify(f["remote"]) != "Any"
+                    for f in sample["flows"])
+    return dict(t=int(sample["ts"]), coverage=elapsed if rates else 0,
+                rx=sum(i["drx"] for i in links) if rates else 0,
+                tx=sum(i["dtx"] for i in links) if rates else 0,
+                cpu=sample["system"].get("cpu"), peers=peers)
+
+
 def getapp(name):
     return dict(
         app=name,
@@ -187,6 +204,8 @@ class Engine:
         self.live = True
         self._polls = threading.Condition()
         self._pending = collections.deque()
+        # Include the poll already taken by the writer.
+        self._graph = collections.deque(maxlen=MAX_PENDING_POLLS + 1)
         self._stops = 0
         self.done = threading.Event()
         self.tick = 0
@@ -798,6 +817,7 @@ class Engine:
         with self._polls:
             self._stops += 1
             self._pending.clear()
+            self._graph.clear()
             self._polls.notify_all()
 
     def _release_polls(self):
@@ -830,6 +850,19 @@ class Engine:
                 if self._stops or self.epoch != epoch:
                     reading = None
                     continue
+                if reading is not None:
+                    # Classifying peers populates the address cache. A late
+                    # poll must pass the session check before touching it.
+                    try:
+                        point = graph_point(reading)
+                    except (KeyError, ValueError, TypeError, OverflowError):
+                        # Leave validation and error reporting to ingestion.
+                        point = None
+                    if point:
+                        if self._graph and point["t"] < self._graph[-1]["t"]:
+                            self._graph.clear()
+                        if not self._graph or point["t"] > self._graph[-1]["t"]:
+                            self._graph.append(point)
                 self._pending.append((epoch, reading, error))
                 reading = None
                 self._polls.notify_all()
@@ -880,6 +913,7 @@ class Engine:
         with self._polls:
             self.done.set()
             self._pending.clear()
+            self._graph.clear()
             self._polls.notify_all()
 
     def trend(self, span, t):
@@ -892,7 +926,7 @@ class Engine:
                 SUM(CASE WHEN d.t IS NOT NULL THEN MIN(r.elapsed,15) ELSE 0 END) AS detailedCoverage,
                 SUM(CASE WHEN i.t IS NULL THEN r.rx ELSE 0 END) AS rx,
                 SUM(CASE WHEN i.t IS NULL THEN r.tx ELSE 0 END) AS tx,
-                ROUND(AVG(r.cpu),1) AS cpu, ROUND(AVG(r.peers)) AS peers
+                COUNT(*) AS polls, ROUND(AVG(r.cpu),1) AS cpu, ROUND(AVG(r.peers)) AS peers
               FROM readings r
               LEFT JOIN interface_gaps i ON i.t=r.t
               LEFT JOIN detail_ticks d ON d.t=r.t
@@ -1075,6 +1109,7 @@ class Engine:
             self.live = False
             self.epoch += 1
             self._pending.clear()
+            self._graph.clear()
             self._polls.notify_all()
         self.saved_evidence.clear()
         self.agents.disable(clear=True)
@@ -1093,6 +1128,10 @@ class Engine:
 
     def handle(self, q):
         action = q["action"]
+        if action == "liveGraph":
+            with self._polls:
+                t = now()
+                return dict(epoch=self.epoch, points=[p for p in self._graph if t - self.retention <= p["t"] <= t])
         if action == "identity":
             return self.inspect(q)
         if action in ("pickTrace", "demoTrace"):
@@ -1289,6 +1328,7 @@ class Engine:
                 alertSnapshots=self.snapshots.status(t, self.retention),
                 providerEnabled=self.provider.enabled,
                 live=self.live,
+                epoch=self.epoch,
                 error=self.error,
                 tick=self.tick,
                 now=t,
@@ -1354,6 +1394,16 @@ def main(host, folder, *, reader=None, writer=None):
     # Keep replies in order, but let the input pipe interrupt collection
     # without waiting for a snapshot or for SQLite to finish a transaction.
     commands = queue.Queue(maxsize=16)
+    graphs = queue.Queue(maxsize=1)
+
+    def serve_graph():
+        while True:
+            request = graphs.get()
+            if request is None:
+                return
+            respond(request)
+
+    threading.Thread(target=serve_graph, daemon=True).start()
 
     def read_commands():
         try:
@@ -1366,12 +1416,18 @@ def main(host, folder, *, reader=None, writer=None):
                     continue
                 if q.get("action") == "quit":
                     break
+                # Only the aggregate graph can overtake a pending snapshot.
+                # Keep pipe writes off both the collector and the input thread.
+                if q.get("action") == "liveGraph":
+                    graphs.put(q)
+                    continue
                 hold = q.get("action") in ("pause", "clear") and "id" in q
                 if hold:
                     engine._hold_polls()
                 commands.put((q, hold))
         finally:
             engine._stop_sampling()
+            graphs.put(None)
             commands.put(None)
 
     threading.Thread(target=read_commands, daemon=True).start()

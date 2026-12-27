@@ -829,6 +829,20 @@ class EngineTest(unittest.TestCase):
         self.act("resume")
         self.assertIsInstance(self.e.collector, FakeCollector)
 
+    def test_graph_distinguishes_counter_loss_from_measured_zero(self):
+        reading = sample(CLOCK, flows=[flow(), flow(listen=True), dict(flow(), closed=True)])
+        sources = reading["sources"] = dict(physicalRates=False, networkRates=False)
+        self.assertEqual(engine.graph_point(reading), dict(
+            t=CLOCK, coverage=0, rx=0, tx=0, cpu=18, peers=None))
+        for interface in reading["interfaces"]:
+            if interface["kind"] == "physical":
+                interface.update(drx=0, dtx=0)
+        sources.update(physicalRates=True, networkRates=True)
+        self.assertEqual(engine.graph_point(reading), dict(
+            t=CLOCK, coverage=3, rx=0, tx=0, cpu=18, peers=1))
+        sources["gap"] = True
+        self.assertEqual(engine.graph_point(reading)["coverage"], 0)
+
     def test_slow_history_write_does_not_stop_polling_or_reorder_samples(self):
         writing = threading.Event()
         release = threading.Event()
@@ -895,7 +909,14 @@ class EngineTest(unittest.TestCase):
                 with self.e._polls:
                     self.assertTrue(self.e._polls.wait_for(lambda: len(self.e._pending) == 2, 3))
                 self.assertFalse(overflow.wait(0.5))
+                self.t = ticks[-1]
+                graph = self.act("liveGraph")
+                self.assertEqual([p["t"] for p in graph["points"]], ticks)
+                self.t += self.e.retention + 1
+                self.assertEqual(self.act("liveGraph")["points"], [])
+                self.t = ticks[-1]
                 self.act("pause")
+                self.assertEqual(self.act("liveGraph")["points"], [])
                 self.assertFalse(self.e._pending)
                 self.assertEqual(self.e.val("SELECT count(*) FROM readings"), 1)
             finally:
@@ -908,6 +929,7 @@ class EngineTest(unittest.TestCase):
         started = threading.Event()
         release = threading.Event()
         captured = threading.Event()
+        cached = []
 
         class FakeCollector:
             def __init__(self):
@@ -917,7 +939,10 @@ class EngineTest(unittest.TestCase):
                 if self.first:
                     started.set()
                     release.wait(2)
-                    return sample(CLOCK, processes=[process("Old")], flows=[])
+                    old = sample(CLOCK, processes=[process("Old")], flows=[flow("Old")])
+                    old["sources"] = dict(networkRates=True, physicalRates=True)
+                    return old
+                cached.append(engine.classify.cache_info().currsize)
                 captured.set()
                 return sample(CLOCK + 3, processes=[process("New")], flows=[])
 
@@ -936,6 +961,8 @@ class EngineTest(unittest.TestCase):
             while self.e.tick == 0 and time.monotonic() < until:
                 time.sleep(0.01)
             self.assertEqual(self.e.tick, 1)
+            self.assertEqual(cached[0], 0)
+            self.assertEqual([p["t"] for p in self.act("liveGraph")["points"]], [CLOCK + 3])
             self.assertEqual(self.history("processes", app="Old")["total"], 0)
             self.assertEqual(self.history("processes", app="New")["total"], 1)
         finally:
@@ -945,6 +972,59 @@ class EngineTest(unittest.TestCase):
 
 
 class EngineProtocolTest(unittest.TestCase):
+    def test_graph_reads_bypass_pending_snapshot_and_stop_at_pause(self):
+        writing, release = threading.Event(), threading.Event()
+        ready, stopped = threading.Event(), threading.Event()
+        replies = {}
+
+        class Output(io.StringIO):
+            def write(self, raw):
+                if raw.strip():
+                    packet = json.loads(raw)
+                    replies[packet["id"]] = packet
+                    if packet["id"] == 2:
+                        ready.set()
+                    if packet["id"] == 4:
+                        stopped.set()
+                return super().write(raw)
+
+        def slow_write(self, reading):
+            writing.set()
+            release.wait(10)
+
+        def requests():
+            writing.wait(10)
+            yield '{"id":1,"action":"snapshot"}'
+            yield '{"id":2,"action":"liveGraph"}'
+            ready.wait(5)
+            yield '{"id":3,"action":"pause"}'
+            yield '{"id":4,"action":"liveGraph"}'
+            release.wait(10)
+
+        reading = sample(CLOCK)
+        reading["sources"] = dict(physicalRates=True, networkRates=True)
+        with tempfile.TemporaryDirectory() as folder, patch.object(engine, "now", lambda: CLOCK), \
+                patch.object(engine.Engine, "ingest", slow_write), \
+                patch.object(replay, "collector", lambda: Mock(sample=lambda: reading, spec=["sample"]), create=True):
+            worker = threading.Thread(target=engine.main, args=(replay, folder),
+                                      kwargs=dict(reader=requests(), writer=Output()), daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(writing.wait(15))
+                self.assertTrue(ready.wait(3), "graph blocked behind snapshot")
+                self.assertTrue(stopped.wait(3), "graph did not stop at pause")
+                self.assertNotIn(1, replies)
+                self.assertEqual(replies[2]["data"], dict(epoch=0, points=[
+                    dict(t=CLOCK, coverage=3, rx=3300, tx=1650, cpu=18, peers=1)
+                ]))
+                self.assertEqual(replies[4]["data"]["points"], [])
+            finally:
+                release.set()
+                worker.join(10)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(replies[1]["data"]["epoch"], 0)
+            self.assertGreater(replies[3]["data"]["epoch"], 0)
+
     def test_pause_reaches_collector_while_snapshot_waits_for_a_write(self):
         writing, paused, release = threading.Event(), threading.Event(), threading.Event()
         extra = threading.Event()
