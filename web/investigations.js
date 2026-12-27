@@ -449,12 +449,14 @@ function ivShow(s, d, initial, scroll = 0) {
   s.owners = 'name';
   s.signatures = new Map();
   // Only a separately approved snapshot run can cite the negative index.
-  const button = (item, i) =>
-    `<button data-iv-section="${esc(item.section)}" data-item="${i}" aria-controls="ivEvidence">
-      <span><strong>${esc(item.title)}</strong>${esc(item.text)}</span>${icon('chevron-right')}
-    </button>`;
   const saved = d.saved && ivItem('saved', ivSections.saved,
     d.saved.mode === 'totals' ? 'Minute totals only' : d.saved.trace ? 'Minute totals and upload trace' : 'Details at the flag');
+  const count = items.length + (saved ? 1 : 0);
+  const button = (item, i) =>
+    `<button data-iv-section="${esc(item.section)}" data-item="${i}" aria-controls="ivEvidence">
+      <span><strong>${esc(item.title)}</strong>${esc(item.text)}</span>
+      ${count > 1 ? `<span class="ivPosition">${i + (saved ? 2 : 1)} of ${count}</span>` : ''}${icon('chevron-right')}
+    </button>`;
   const history = caseMoreCoverage(d) ? '<h3 class="ivHistory">Remaining history</h3>' : '';
   const buttons = (saved ? button(saved, -1) : '') + history + items.map(button).join('');
   ivDialog.innerHTML = `<section class="ivShell">
@@ -481,7 +483,7 @@ function ivShow(s, d, initial, scroll = 0) {
     </div>
     <div class="ivFooter">
       <span id="ivNote" role="status">${esc(note)}</span>${site ? '' : aiOption()}
-      ${saved ? '<span class="ivSavedExpiry">' + (s.live ? 'Local AI and MCP each need separate approval' : 'Resume monitoring to run AI or share this snapshot') + ' · Expires by ' + ts(d.saved.expires, true) + '</span>' : ''}
+      ${saved ? '<span class="ivSavedExpiry">' + (s.live ? 'Local AI and MCP each need separate approval' : 'Resume monitoring to run AI or share this snapshot') + ' · Snapshot expires by ' + ts(d.saved.expires, true) + '</span>' : ''}
     </div>
   </section>`;
   ivView(s, saved && initial === 'saved' ? -1 : Math.max(0, d.findings.indexOf(initial)));

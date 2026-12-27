@@ -1,7 +1,7 @@
 /* Keep the selected finding and its source in view at the same time. */
 .ivTitle {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0 12px;
@@ -12,7 +12,7 @@
 .ivTitle > div {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 14px;
+  gap: 0 8px;
 }
 .ivShell:not(.ivLocal) :is(.ivSavedExpiry, #aiSaved, #ivShareSaved),
 .ivLocal :is(#ivNote, #aiWatch, .aiOption, #ivShare, #aiOpen) {
@@ -65,7 +65,7 @@
   font-weight: 535;
 }
 #ivDialog :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--focus-ring);
   outline-offset: -2px;
 }
 .ivShell {
@@ -193,6 +193,7 @@
 #ivFindings button[aria-pressed='true'] {
   background: var(--selection);
   color: var(--ink2);
+  box-shadow: var(--current-edge);
 }
 #ivFindings button[aria-pressed='true'] svg {
   color: var(--accent);
@@ -261,6 +262,9 @@
 }
 #ivEvidence tr[aria-current='true'] {
   background: var(--selection);
+}
+#ivEvidence tr[aria-current='true'] td:first-child {
+  box-shadow: var(--current-edge);
 }
 #ivEvidence td small {
   display: block;
@@ -371,7 +375,16 @@
 #ivDialog #ivScroll .ivTransfer h3 {
   margin-block: 14px 6px;
 }
+.ivPosition {
+  display: none;
+}
 @media (max-width: 740px) {
+  #ivFindings button[aria-pressed='true'] .ivPosition {
+    display: block;
+    margin-left: auto;
+    font-size: 12px;
+    white-space: nowrap;
+  }
   #ivDialog .ivLocal #aiPrivacy {
     display: none;
   }

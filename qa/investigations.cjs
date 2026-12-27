@@ -251,6 +251,35 @@ async function exercise(browser, f, windows) {
   await click('[data-act="transportClose"]');
   await click('#pages [data-val="signals"]');
   const explain = '#caseInline [data-act="caseExplain"]';
+  const selected = async (locator) => {
+    const styles = await locator.evaluate((el) => {
+      const css = getComputedStyle(el);
+      return { edge: css.boxShadow, fill: css.backgroundColor };
+    });
+    assert.match(styles.edge, /inset/);
+    assert.notEqual(styles.fill, 'rgba(0, 0, 0, 0)');
+  };
+  assert.equal((await page.locator(explain).innerText()).trim(), 'Open evidence');
+  assert.equal(await page.locator(explain).getAttribute('aria-haspopup'), 'dialog');
+  await selected(page.locator('.rvItem[aria-pressed=true]'));
+  const primary = page.locator('#rvDetail [data-intent=primary]');
+  assert.deepEqual(await primary.evaluateAll((buttons) => buttons.map((b) => b.dataset.act)), ['caseExplain']);
+  const originalSize = page.viewportSize();
+  assert.match(await page.locator('.rvHeader [data-act=ackGroup]').innerText(), /Mark \d+ reviewed/);
+  for (const width of [320, 390, 600, 880]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const group of ['#pages', '.rvLevels', '.rvHeader', '#caseInline .ivTitle']) {
+      assert.ok(await page.locator(group).evaluate((n) => n.scrollWidth <= n.clientWidth + 1), group + ' at ' + width);
+    }
+    if (width < 600) {
+      const tops = await page.locator('#pages button').evaluateAll((buttons) => buttons.map((b) => b.offsetTop));
+      assert.deepEqual([...new Set(tops)].map((top) => tops.filter((t) => t === top).length), [4, 4]);
+      const advice = await page.locator('.cfAdvice').boundingBox();
+      const footer = await page.locator('.rvFoot').boundingBox();
+      assert.ok(advice.y + advice.height <= footer.y, 'Review advice obscured at ' + width);
+    }
+  }
+  await page.setViewportSize(originalSize);
   const burst = f.triage.groups[0].notes.find((note) => note.kind === 'burst');
   const detail = f.cases[burst.id];
   await click('#caseInline [data-act="caseVerify"]');
@@ -440,6 +469,7 @@ async function exercise(browser, f, windows) {
   await snapshot.focus();
   await page.keyboard.press('Enter');
   assert.equal(await snapshot.getAttribute('aria-pressed'), 'true');
+  await selected(snapshot);
   assert.match(await proof.innerText(), /Uploader <x-qa>/);
   assert.match(await proof.innerText(), /Network <x-qa>/);
   assert.match(await proof.innerText(), /10\.0 KiB/);
@@ -447,6 +477,7 @@ async function exercise(browser, f, windows) {
   assert.equal(await dialog.locator('#ivShare:visible, #aiOpen:visible, #aiAuto:visible').count(), 0);
   assert.equal(await dialog.locator('#ivShareSaved:visible, #aiSaved:visible').count(), 2);
   assert.match(await dialog.locator('.ivSavedExpiry').innerText(), /separate approval/i);
+  assert.match(await dialog.locator('.ivSavedExpiry').innerText(), /Snapshot expires by/);
   await page.evaluate(() => {
     ivSession.watch = { since: S.now - 30, last: S.now - 30, until: S.now + 60 };
     ivValidate('snapshot', S);
@@ -455,6 +486,9 @@ async function exercise(browser, f, windows) {
   await fits();
   await page.setViewportSize({ width: 390, height: 844 });
   await fits();
+  const count = await dialog.locator('#ivFindings button').count();
+  assert.ok(count > 1);
+  assert.equal(await snapshot.locator('.ivPosition').innerText(), '1 of ' + count);
   assert.ok(await proof.locator('#ivScroll').evaluate((n) => n.scrollWidth <= n.clientWidth + 1));
   let disclosure;
   page.once('dialog', (d) => {

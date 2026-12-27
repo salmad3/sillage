@@ -616,9 +616,34 @@ button.cfNet > span:first-child small {
     grid-template-columns: 1.8fr 1fr 1fr 1fr 0.96fr;
   }
   .cfBar {
-    column-gap: 11px;
+    column-gap: 10px;
+    margin-bottom: 10px;
+  }
+  .cfBar button:last-child {
+    padding-inline: 4px;
+  }
+  .cfSwitch button {
+    padding-inline: 5px;
   }
   .cfPeer {
     grid-template-columns: 1fr;
+  }
+}
+@container (max-width: 340px) {
+  .cfBar {
+    column-gap: 7px;
+  }
+  .cfBar button,
+  .cfSwitch button {
+    font-size: 12px;
+  }
+}
+@container (max-width: 290px) {
+  .cfBar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cfBar button {
+    white-space: normal;
   }
 }

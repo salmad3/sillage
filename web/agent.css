@@ -34,6 +34,13 @@
   display: flex;
   flex-direction: column;
 }
+/* Keep the investigation mounted for focus restoration, out of the approval view. */
+:root:has(#agentDialog[open]) #ivDialog {
+  visibility: hidden;
+}
+:root:has(#agentDialog[open]) #ivDialog::backdrop {
+  background: transparent;
+}
 #agentDialog::backdrop {
   background: rgb(17 21 18 / 48%);
 }
@@ -41,21 +48,12 @@
   border-radius: var(--r);
 }
 #agentDialog select,
-#agentDialog button:not([data-ag='close'], [data-ag='deny'], [data-ag='back']) {
+#agentDialog button:not([data-ag='close'], [data-ag='deny'], [data-ag='back'], [data-intent]) {
   border: 1px solid var(--stroke);
 }
 #agentDialog :is(button, input, select, summary):focus-visible {
   outline-offset: 2px;
-  outline: 2px solid var(--accent);
-}
-#agentDialog :is([data-ag='approve'], [data-ag='enable']) {
-  background: var(--fg);
-  color: var(--bg);
-  padding-inline: 14px;
-  font-weight: 535;
-}
-#agentDialog :is([data-ag='approve'], [data-ag='enable']):enabled:hover {
-  background: var(--ink2);
+  outline: var(--focus-ring);
 }
 #agentDialog :is([data-ag='revoke'], [data-ag='deny'], [data-ag='disable']):hover {
   color: var(--accent);
@@ -191,17 +189,20 @@
   min-width: 92px;
 }
 .agPreview {
-  background: var(--wash);
-  padding: 12px 15px;
-  border-radius: var(--r);
-  margin-block: 12px 16px;
+  background: var(--bg);
+  border-block: 1px solid var(--line);
+  margin-top: 10px;
+  padding-block: 8px 12px;
 }
-#agentDialog .agPreview h3 {
-  margin-top: 0;
-}
-#agentDialog #agPreview {
+#agentDialog #agPreview,
+#agentDialog #agReason {
   color: var(--fg);
   font-weight: 465;
+}
+#agentDialog #agReason {
+  min-height: 1.45em;
+  margin: 7px 0;
+  text-align: right;
 }
 #agHistory summary {
   margin-top: 12px;
@@ -283,6 +284,28 @@
     justify-content: space-between;
   }
 }
+@media (max-width: 599px) {
+  .topnav #pages {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1.2fr;
+    gap: 2px;
+  }
+  .topnav #pages button {
+    justify-content: center;
+    min-width: 0;
+    padding-inline: 1px;
+    font-size: clamp(12px, 3.34vw, 13.5px);
+  }
+}
+@media (max-width: 360px) {
+  .topnav .brand {
+    display: none;
+  }
+  .topnav .utilities {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
 @media (max-width: 480px) {
   .agSwitch,
   .agLimits label {
@@ -329,15 +352,14 @@
 @media (max-height: 680px) and (min-width: 481px) {
   .agHead > div {
     display: flex;
-    flex-direction: row-reverse;
     align-items: baseline;
     gap: 14px;
   }
 }
 @media (max-height: 680px) {
   .agPreview {
-    padding-block: 8px;
-    margin-block: 8px 12px;
+    padding-block: 4px 8px;
+    margin-top: 6px;
   }
   .agLimits {
     padding-block: 9px 5px;

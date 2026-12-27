@@ -59,11 +59,14 @@ function drawTracks() {
   let g = `<svg role="img" aria-label="Synchronized activity history" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`;
   let scales = [];
   const axis = h - 25;
-  const count = Math.max(3, Math.min(13, Math.floor((x1 - x0) / (t1 - t0 >= 86400 ? 132 : 108)) + 1));
+  const days = t1 - t0 >= 86400;
+  const count = Math.max(2, Math.min(13, Math.floor((x1 - x0) / (days ? 132 : 108)) + 1));
   for (let i = 0; i < count; i++) {
     const xx = x0 + ((x1 - x0) * i) / (count - 1),
       t = at(xx);
-    const label = timeLabel(t, t1 - t0);
+    const label = days && x1 - x0 < 170
+      ? new Date(t * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+      : timeLabel(t, t1 - t0);
     if (i < count - 1) {
       const stride = (x1 - x0) / (count - 1) / 10;
       for (let j = 1; j < 10; j++)

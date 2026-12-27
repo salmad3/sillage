@@ -219,9 +219,9 @@ button.rvFold {
 }
 .rvItem .rvRank,
 .rvTitle .rvRank {
-  font: 10.5px/1.4 var(--mono);
-  letter-spacing: 0.065em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  line-height: 1.4;
+  font-weight: 465;
 }
 .rvItem .rvRank .i {
   width: 13px;
@@ -252,6 +252,7 @@ button.rvFold {
   flex-wrap: wrap;
 }
 .rvItem.chosen {
+  box-shadow: var(--current-edge);
   background: var(--selection);
 }
 .rvFold {
@@ -303,18 +304,8 @@ button.rvFold {
   line-height: 1.07;
   margin: 6px 0 0;
 }
-.rvHeader button.primary {
+.rvHeader button {
   flex: none;
-  color: var(--bg);
-  background: var(--fg);
-  border-color: var(--fg);
-  border-radius: var(--r);
-  padding: 7px 12px;
-  font-size: 13.5px;
-  font-weight: 535;
-}
-.rvHeader button.primary:hover {
-  opacity: 0.88;
 }
 #rvDetail h2 {
   font-size: 19px;
@@ -492,7 +483,6 @@ button.rvFold {
   .rvItem strong {
     font-size: 16px;
   }
-  .rvItem .rvRank,
   .rvTop time {
     font-size: 10px;
   }
@@ -533,5 +523,85 @@ button.rvFold {
   }
   .rvStrip {
     display: none;
+  }
+}
+@media (max-width: 530px) {
+  #scroll:has(.rv) {
+    padding: 8px 10px 0;
+  }
+  #scroll:has(.rv) .filters {
+    padding-bottom: 8px;
+    gap: 6px;
+  }
+  #scroll:has(.rv) .search {
+    min-width: 110px;
+  }
+  .rvSplit {
+    grid-template-rows: 84px minmax(140px, 1fr);
+    overflow-y: auto;
+  }
+  .rvList .rvItem {
+    padding: 8px 10px;
+  }
+  .rvList .rvItem strong {
+    margin-top: 3px;
+  }
+  .rvLevels {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .rvFoot {
+    font-size: 12px;
+    gap: 0 5px;
+  }
+  #rvCoverage {
+    order: 1;
+    width: 100%;
+  }
+  .rvLevels button {
+    gap: 5px;
+    padding-inline: 4px;
+  }
+  .rvLevels .rvRank .i {
+    display: none;
+  }
+  .rvUtils {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .rvHeader {
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .rvHeader h1 {
+    font-size: 22px;
+    margin-top: 2px;
+  }
+  .rvTitle {
+    gap: 2px 8px;
+  }
+  .rvTitle time {
+    white-space: normal;
+  }
+  #rvDetail button[data-intent] {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .rvHeader > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #rvDetail {
+    padding: 8px;
+  }
+}
+@media (max-width: 375px) {
+  .rvLevels button {
+    flex-direction: column;
+    font-size: 12px;
+    gap: 3px;
+  }
+  #rvDetail {
+    padding-inline: 3px;
   }
 }

@@ -261,6 +261,11 @@ function paintSide() {
       }
     };
 }
+function markDeskRow(tr, current) {
+  tr.classList.toggle('chosen', current);
+  if (current) tr.setAttribute('aria-current', 'true');
+  else tr.removeAttribute('aria-current');
+}
 function selectRow(i, focus = false) {
   const current = rows[i];
   if (!current) return;
@@ -268,7 +273,7 @@ function selectRow(i, focus = false) {
   deskIndex = i;
   deskSelection = rowId(current);
   const box = el('content');
-  for (const tr of box.querySelectorAll('tbody tr')) tr.classList.toggle('chosen', +tr.dataset.val === i);
+  for (const tr of box.querySelectorAll('tbody tr')) markDeskRow(tr, +tr.dataset.val === i);
   if (layout.pane !== 'selection') {
     layout.pane = 'selection';
     applyDeskSize();
@@ -305,10 +310,10 @@ function mountStudio() {
   }
   deskIndex = n ? i : -1;
   if (n && deskSelection === null) deskSelection = rowId(rows[i]);
-  if (n && layout.pane === 'selection')
-    el('content')
-      .querySelector('tr[data-val="' + i + '"]')
-      ?.classList.add('chosen');
+  if (n && layout.pane === 'selection') {
+    const tr = el('content').querySelector('tr[data-val="' + i + '"]');
+    if (tr) markDeskRow(tr, true);
+  }
   const m = S.sample.system,
     h = S.sample.health;
   const status = (key, name, value) =>

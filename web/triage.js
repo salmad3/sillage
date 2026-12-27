@@ -285,7 +285,7 @@ function reviewDetail(g) {
   const [headline, why, check] = explanation(g);
   const liveApp = S.apps?.some((a) => a.app === g.app);
   return `<div class="rvHeader"><div><div class="rvTitle">${attention(g.level)}<time>${ts(g.first, true)}${g.first !== g.last ? ' – ' + ts(g.last) : ''}</time></div><h1>${esc(g.app)}</h1></div>
- ${btn('ackGroup', 'Mark reviewed', 'check', 'primary', g.key, `title="Move ${g.notes.length === 1 ? 'this event' : 'all ' + N(g.notes.length) + ' events in the group'} to All events. Future alerts stay enabled."`)}</div>
+ ${btn('ackGroup', g.notes.length === 1 ? 'Mark reviewed' : 'Mark ' + N(g.notes.length) + ' reviewed', '', '', g.key, `data-intent="secondary" title="Move ${g.notes.length === 1 ? 'this event' : 'all ' + N(g.notes.length) + ' events in the group'} to All events. Future alerts stay enabled."`)}</div>
  <div class="cf" id="caseInline"></div><div id="groupWindow" hidden>
  <h2>${esc(headline)}</h2>
  <p>${esc(why + groupedExplanation(g))}</p>

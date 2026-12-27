@@ -49,8 +49,8 @@ function agentOpen(button, investigation = null) {
   }
   const s = (agentSession = { button, investigation, data: investigation?.data, saved });
   agentDialog.innerHTML = `<div class="agHead">
-    <div><span class="ivKicker">MCP · Read only</span>
-      <h1 id="agTitle" tabindex="-1">${saved ? 'Share snapshot' : investigation ? 'Share this case' : 'Agent access'}</h1></div>
+    <div><h1 id="agTitle" tabindex="-1">${saved ? 'Share snapshot' : investigation ? 'Share this case' : 'Agent access'}</h1>
+      <span class="ivKicker">Read-only MCP access</span></div>
     <button data-ag="close" aria-label="Close agent access">${icon('x')}</button>
     </div><div id="agBody" role="region" aria-label="Access controls">
     <div id="agNotice" role="status">Reading access settings…</div>
@@ -90,7 +90,7 @@ const agentScopes = {
   snapshot: ['Saved snapshot', ''],
 };
 const agentButton = (action, label, id = '') =>
-  `<button data-ag="${action}" data-key="${esc(id)}">${esc(label)}</button>`;
+  `<button data-ag="${action}" data-key="${esc(id)}"${['enable', 'approve'].includes(action) ? ' data-intent="primary"' : ''}>${esc(label)}</button>`;
 const agentTime = (secs) =>
   secs < 60 ? N(Math.max(0, Math.ceil(secs))) + ' s' : N(Math.ceil(secs / 60)) + ' min';
 const agentCode = (r) => `<code>${esc(r.code)}</code>`;
@@ -136,11 +136,11 @@ function agentReview(s, item) {
   const subject = spike ? 'Pinned site sample' : 'Selected alert';
   return `<div class="agPair"><div><h2>${esc(item.client)}</h2><span id="agExpires"></span></div>
     ${agentCode(item)}</div>
-    <p>Client names are unverified. Deny unexpected requests and mismatched codes.</p>
-    <label class="agChoice"><input type="checkbox" id="agMatch">The code matches the one in my client</label>
+    <p id="agWarning">Client names are unverified. Deny unexpected requests or mismatched codes.</p>
+    <label class="agChoice"><input type="checkbox" id="agMatch" aria-describedby="agWarning">The code matches the one in my client</label>
     ${s.saved ? `<h3><bdi>${esc(s.data.note.app)}</bdi> · ${ts(s.data.note.t, true)}</h3>
       <p>${esc(s.data.note.title)}</p><p>${esc(ivSavedDisclosure(s.data))}</p>
-      <p>Access covers this snapshot only and ends when you leave it.</p>` :
+      <p>Leaving this snapshot ends access.</p>` :
       s.data ? `<h3>${subject} only</h3><p>${spike ?
       'Traffic by destination, measured tab downloads and earlier peaks. Tabs and destinations use aliases.' :
       'Findings, related rules, process and traffic totals, browser matches and connection errors. Sources and destinations use aliases. Saved snapshots are excluded.'}
@@ -149,9 +149,10 @@ function agentReview(s, item) {
     <div class="agLimits">${field('agDuration', 'Access lasts', [5, 15, 30])}
       ${s.data ? '' : field('agMinutes', 'Look back', [5, 15, 60])}</div>
     ${spike || s.saved ? '' : `<label class="agChoice"><input type="checkbox" id="agNames">Include app names</label>`}
-    <div class="agPreview"><h3>What the client can read</h3><p id="agPreview" role="status"></p>
-      <p>All chats using this connection share access. The client may send results to its provider or keep copies.${s.saved ? '' : ' Network addresses, hostnames and packet contents are excluded. App names can contain personal text.'}</p>
-    </div><div class="agActions">${agentButton('back', 'Back')}${agentButton('deny', 'Deny', item.id)}
+    <div class="agPreview"><p id="agPreview" role="status"></p>
+      <p>All chats on this connection share access. The client may keep results or send them to its provider.${s.saved ? '' : ' Network addresses, hostnames and packet contents are excluded. App names can contain personal text.'}</p>
+    </div><p id="agReason" role="status"></p>
+    <div class="agActions">${agentButton('back', 'Back')}${agentButton('deny', 'Deny', item.id)}
       ${agentButton('approve', 'Allow access', item.id)}</div>`;
 }
 function agentSelection(s) {
@@ -170,10 +171,15 @@ function agentPreview(s) {
   const summary = scopes.map((key) => agentScopes[key][0]);
   if (recent) summary.push('Past ' + minutes + ' min');
   summary.push(names ? 'App names visible' : 'Names hidden', 'Up to 60 reads');
-  el('agPreview').textContent = scopes.length ? summary.join(' · ') : 'Select at least one source to continue.';
+  el('agPreview').textContent = scopes.length ? summary.join(' · ') : 'No sources selected';
+  const matched = el('agMatch').checked;
+  el('agReason').textContent = !matched && !scopes.length ? 'Confirm the code and select a source.' :
+    !matched ? 'Confirm the code to allow access.' :
+      !scopes.length ? 'Select a source to allow access.' : '';
   const allow = agentDialog.querySelector('[data-ag=approve]');
+  allow.setAttribute('aria-describedby', 'agReason');
   allow.textContent = 'Allow for ' + duration + ' min';
-  allow.disabled = !scopes.length || !el('agMatch').checked;
+  allow.disabled = !scopes.length || !matched;
 }
 
 function agentRender(s) {

@@ -1,0 +1,118 @@
+/* The live surface stays dark in both appearances. Reserve mono for scales,
+   instrument labels and measured data. Body text uses Instrument Sans. */
+:root {
+  --paper: #f5f4ee;
+  --screen: #191c1b;
+  --readout: #f6f5ec;
+  --phosphor: #bac2ba;
+  --hot: #ff5b32;
+  --cal: #49534d;
+  --mono: 'SFMono-Regular', Menlo, monospace;
+  --bg: var(--paper);
+  --fg: #1c201e;
+  --ink2: #3a413d;
+  --dim: #535b55;
+  --hint: #5e655e;
+  --line: #d9dbd1;
+  --stroke: #bfc4b9;
+  --grid: #d7dace;
+  --accent: #ac3516;
+  --ae: #f8e4d7;
+  --local: #326479;
+  --signal: #e45629;
+  --chrome: #eaeae2;
+  --wash: #edeee5;
+  --track: #d7dbd2;
+  --live: #087253;
+  --tint: #e0e3d9;
+  --faint: #ebeee6;
+  --panel: var(--bg);
+  --hover: var(--chrome);
+  --blue: var(--local);
+  --mint: var(--live);
+  --purple: var(--ink2);
+  --amber: #904b07;
+  --r: 6px;
+  --r-panel: 10px;
+  --well: #e6e7de;
+  --raised: #fffef9;
+  --lift: 0 1px 3px #20251c20, 0 0 0 1px #20251c0a;
+  --selection: #e2e8e1;
+  --control-height: 32px;
+  --popover: 0 2px 4px #131b1611, 0 12px 36px #141d1824;
+}
+:root[data-ink='dark'] {
+  --screen: #111413;
+  --well: #1b1f1c;
+  --raised: #404841;
+  --lift: 0 1px 3px #0003, 0 0 0 1px #ffffff0d;
+  --selection: #364039;
+  --bg: #262927;
+  --fg: #f6f5ed;
+  --ink2: #d3d9d1;
+  --dim: #b7bcb4;
+  --hint: #afb6ac;
+  --stroke: #545b54;
+  --line: #3d443e;
+  --accent: #ff926d;
+  --ae: #49332a;
+  --local: #9dcbdf;
+  --signal: #ff8961;
+  --wash: #303531;
+  --chrome: #303430;
+  --faint: #303531;
+  --grid: #3c453d;
+  --tint: #3b433b;
+  --track: #49514a;
+  --live: #83c8a3;
+  --amber: #ffb86b;
+  --popover: 0 1px 3px #0004, 0 12px 32px #0007;
+}
+
+/* The current item can stay selected while focus moves elsewhere. */
+:root {
+  --current-edge: inset 3px 0 var(--ink2);
+  --focus-ring: 2px solid var(--accent);
+}
+button[data-intent] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 12px;
+  min-height: var(--control-height);
+  background: transparent;
+  color: var(--ink2);
+  border: 1px solid var(--stroke);
+  border-radius: var(--r);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 535;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+button[data-intent]:enabled:hover {
+  color: var(--fg);
+  background: var(--wash);
+}
+button[data-intent='primary'] {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: transparent;
+}
+button[data-intent='primary']:enabled:hover {
+  background: var(--ink2);
+  color: var(--bg);
+}
+button[data-intent]:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+button[data-intent]:disabled {
+  color: var(--dim);
+  background: var(--wash);
+  border-color: var(--line);
+  opacity: 1;
+  cursor: default;
+}

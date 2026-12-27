@@ -28,6 +28,9 @@
 .aiHeader button:hover {
   background: var(--ink2);
 }
+#ivDialog .aiHeader button:focus-visible {
+  outline-offset: 2px;
+}
 .aiHeader button[aria-expanded='true'] {
   background: var(--tint);
   color: var(--fg);
@@ -123,7 +126,7 @@
   white-space: normal;
   line-height: 1.45;
   display: grid;
-  grid-template-columns: 25px minmax(0, 1fr) auto;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: baseline;
   color: var(--dim);
 }

@@ -79,6 +79,10 @@ th.column-head {
   color: var(--fg);
   outline: none;
 }
+.bench :is(.column-menu, #actionsMenu) button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
 .column-menu button:disabled {
   opacity: 0.55;
   cursor: default;

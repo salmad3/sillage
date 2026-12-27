@@ -1449,8 +1449,8 @@ td.num {
   transform: rotate(30deg);
 }
 .pushpin.active {
-  color: var(--mint);
-  opacity: 0.8;
+  color: var(--ink2);
+  opacity: 1;
 }
 tr:hover .pushpin,
 .pushpin:focus-visible {
@@ -3421,6 +3421,10 @@ th.column-head {
   color: var(--fg);
   outline: none;
 }
+.bench :is(.column-menu, #actionsMenu) button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
 .column-menu button:disabled {
   opacity: 0.55;
   cursor: default;
@@ -4139,7 +4143,7 @@ button.danger {
   }
 }
 
-/* Shared workbench surfaces. The orange ink is reserved for selection and data. */
+/* Shared workbench surfaces. Keep focus distinct from the selected row. */
 :root {
   --gutter: clamp(20px, 1.85vw, 39px);
 }
@@ -4175,7 +4179,7 @@ button:focus-visible,
 summary:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--focus-ring);
   outline-offset: -2px;
 }
 #notices {
@@ -4769,17 +4773,6 @@ nav sup {
 .rvHeader h1 {
   letter-spacing: -0.04em;
 }
-.rvHeader button.primary {
-  background: var(--fg);
-  border-color: var(--fg);
-  color: var(--bg);
-  font-weight: 535;
-  border-radius: 6px;
-  padding: 7px 11px;
-}
-.rvHeader button.primary:hover {
-  opacity: 0.87;
-}
 .rvHeader button:disabled {
   opacity: 0.55;
 }
@@ -5050,6 +5043,79 @@ body:not(.bench) #scroll > .desk,
   background: var(--wash);
 }
 
+/* Stack the linked panes without changing the saved desktop split. */
+@media (max-width: 750px) {
+  .bench #scroll,
+  .bench #scroll.wideDesk {
+    --gutter: 12px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--tapeHeight) 11px auto minmax(110px, 2fr) var(--detailRow, minmax(130px, 3fr)) 34px;
+    grid-template-areas: 'tape' 'r' 'ctrl' 'list' 'detail' 'foot';
+    overflow-y: auto;
+  }
+  .bench #scroll.wideDesk {
+    --detailRow: 0px;
+  }
+  .bench #scroll #sash {
+    display: none;
+  }
+  .bench #inspector {
+    border-top: 1px solid var(--stroke);
+    padding-left: 0;
+  }
+  .bench #scroll #content table {
+    min-width: 680px;
+  }
+  .bench #controls .deskTabs > div:first-child,
+  .bench #scroll #deskFoot {
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .bench #controls .deskTabs > div + div,
+  #deskFoot > * {
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 480px) {
+  #scroll #tape #chart {
+    grid-template-columns: 100px minmax(0, 1fr) 56px;
+  }
+  #scroll #tape #values strong {
+    font-size: 21px;
+  }
+  #scroll #tape #values strong span {
+    display: block;
+    margin: 0;
+  }
+  #scroll #tape .segments button {
+    padding-inline: 5px;
+  }
+  #scroll #tape .trackTools,
+  #scroll #tape .trackTools .row {
+    gap: 5px;
+  }
+}
+@media (max-width: 430px) {
+  .bench #controls .deskTabs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    gap: 0;
+  }
+  .bench #controls .deskTabs > div {
+    height: 32px;
+    gap: 6px;
+  }
+  .bench #controls .deskTabs > div + div {
+    justify-content: flex-end;
+  }
+  .bench #controls .deskTabs button {
+    font-size: clamp(12px, 3.45vw, 13.5px);
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+}
+
 /* Review shares a numbered queue and severity marks with the monitor. */
 :root {
   --attention: #aa1d18;
@@ -5271,9 +5337,9 @@ button.rvFold {
 }
 .rvItem .rvRank,
 .rvTitle .rvRank {
-  font: 10.5px/1.4 var(--mono);
-  letter-spacing: 0.065em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  line-height: 1.4;
+  font-weight: 465;
 }
 .rvItem .rvRank .i {
   width: 13px;
@@ -5304,6 +5370,7 @@ button.rvFold {
   flex-wrap: wrap;
 }
 .rvItem.chosen {
+  box-shadow: var(--current-edge);
   background: var(--selection);
 }
 .rvFold {
@@ -5355,18 +5422,8 @@ button.rvFold {
   line-height: 1.07;
   margin: 6px 0 0;
 }
-.rvHeader button.primary {
+.rvHeader button {
   flex: none;
-  color: var(--bg);
-  background: var(--fg);
-  border-color: var(--fg);
-  border-radius: var(--r);
-  padding: 7px 12px;
-  font-size: 13.5px;
-  font-weight: 535;
-}
-.rvHeader button.primary:hover {
-  opacity: 0.88;
 }
 #rvDetail h2 {
   font-size: 19px;
@@ -5544,7 +5601,6 @@ button.rvFold {
   .rvItem strong {
     font-size: 16px;
   }
-  .rvItem .rvRank,
   .rvTop time {
     font-size: 10px;
   }
@@ -5585,6 +5641,86 @@ button.rvFold {
   }
   .rvStrip {
     display: none;
+  }
+}
+@media (max-width: 530px) {
+  #scroll:has(.rv) {
+    padding: 8px 10px 0;
+  }
+  #scroll:has(.rv) .filters {
+    padding-bottom: 8px;
+    gap: 6px;
+  }
+  #scroll:has(.rv) .search {
+    min-width: 110px;
+  }
+  .rvSplit {
+    grid-template-rows: 84px minmax(140px, 1fr);
+    overflow-y: auto;
+  }
+  .rvList .rvItem {
+    padding: 8px 10px;
+  }
+  .rvList .rvItem strong {
+    margin-top: 3px;
+  }
+  .rvLevels {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .rvFoot {
+    font-size: 12px;
+    gap: 0 5px;
+  }
+  #rvCoverage {
+    order: 1;
+    width: 100%;
+  }
+  .rvLevels button {
+    gap: 5px;
+    padding-inline: 4px;
+  }
+  .rvLevels .rvRank .i {
+    display: none;
+  }
+  .rvUtils {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .rvHeader {
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .rvHeader h1 {
+    font-size: 22px;
+    margin-top: 2px;
+  }
+  .rvTitle {
+    gap: 2px 8px;
+  }
+  .rvTitle time {
+    white-space: normal;
+  }
+  #rvDetail button[data-intent] {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .rvHeader > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #rvDetail {
+    padding: 8px;
+  }
+}
+@media (max-width: 375px) {
+  .rvLevels button {
+    flex-direction: column;
+    font-size: 12px;
+    gap: 3px;
+  }
+  #rvDetail {
+    padding-inline: 3px;
   }
 }
 
@@ -6206,10 +6342,35 @@ button.cfNet > span:first-child small {
     grid-template-columns: 1.8fr 1fr 1fr 1fr 0.96fr;
   }
   .cfBar {
-    column-gap: 11px;
+    column-gap: 10px;
+    margin-bottom: 10px;
+  }
+  .cfBar button:last-child {
+    padding-inline: 4px;
+  }
+  .cfSwitch button {
+    padding-inline: 5px;
   }
   .cfPeer {
     grid-template-columns: 1fr;
+  }
+}
+@container (max-width: 340px) {
+  .cfBar {
+    column-gap: 7px;
+  }
+  .cfBar button,
+  .cfSwitch button {
+    font-size: 12px;
+  }
+}
+@container (max-width: 290px) {
+  .cfBar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cfBar button {
+    white-space: normal;
   }
 }
 
@@ -8305,7 +8466,8 @@ button.msTab[aria-pressed='true'] {
   --well: #e6e7de;
   --raised: #fffef9;
   --lift: 0 1px 3px #20251c20, 0 0 0 1px #20251c0a;
-  --selection: #fae8da;
+  --selection: #e2e8e1;
+  --control-height: 32px;
   --popover: 0 2px 4px #131b1611, 0 12px 36px #141d1824;
 }
 :root[data-ink='dark'] {
@@ -8313,7 +8475,7 @@ button.msTab[aria-pressed='true'] {
   --well: #1b1f1c;
   --raised: #404841;
   --lift: 0 1px 3px #0003, 0 0 0 1px #ffffff0d;
-  --selection: #49362d;
+  --selection: #364039;
   --bg: #262927;
   --fg: #f6f5ed;
   --ink2: #d3d9d1;
@@ -8335,6 +8497,55 @@ button.msTab[aria-pressed='true'] {
   --amber: #ffb86b;
   --popover: 0 1px 3px #0004, 0 12px 32px #0007;
 }
+
+/* The current item can stay selected while focus moves elsewhere. */
+:root {
+  --current-edge: inset 3px 0 var(--ink2);
+  --focus-ring: 2px solid var(--accent);
+}
+button[data-intent] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 12px;
+  min-height: var(--control-height);
+  background: transparent;
+  color: var(--ink2);
+  border: 1px solid var(--stroke);
+  border-radius: var(--r);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 535;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+button[data-intent]:enabled:hover {
+  color: var(--fg);
+  background: var(--wash);
+}
+button[data-intent='primary'] {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: transparent;
+}
+button[data-intent='primary']:enabled:hover {
+  background: var(--ink2);
+  color: var(--bg);
+}
+button[data-intent]:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+button[data-intent]:disabled {
+  color: var(--dim);
+  background: var(--wash);
+  border-color: var(--line);
+  opacity: 1;
+  cursor: default;
+}
+
 .topnav .brand {
   font-size: 21px;
   letter-spacing: -0.055em;
@@ -8530,6 +8741,9 @@ button.msTab[aria-pressed='true'] {
 .bench #content thead th .i {
   margin-top: -2px;
 }
+.bench #content tr.chosen td:nth-child(1 of td:not([hidden])) {
+  box-shadow: var(--current-edge);
+}
 .bench #content tr.chosen td:first-child .awho {
   font-weight: 535;
 }
@@ -8598,7 +8812,7 @@ button.msTab[aria-pressed='true'] {
 /* Keep the selected finding and its source in view at the same time. */
 .ivTitle {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0 12px;
@@ -8609,7 +8823,7 @@ button.msTab[aria-pressed='true'] {
 .ivTitle > div {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 14px;
+  gap: 0 8px;
 }
 .ivShell:not(.ivLocal) :is(.ivSavedExpiry, #aiSaved, #ivShareSaved),
 .ivLocal :is(#ivNote, #aiWatch, .aiOption, #ivShare, #aiOpen) {
@@ -8662,7 +8876,7 @@ button.msTab[aria-pressed='true'] {
   font-weight: 535;
 }
 #ivDialog :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--focus-ring);
   outline-offset: -2px;
 }
 .ivShell {
@@ -8790,6 +9004,7 @@ button.msTab[aria-pressed='true'] {
 #ivFindings button[aria-pressed='true'] {
   background: var(--selection);
   color: var(--ink2);
+  box-shadow: var(--current-edge);
 }
 #ivFindings button[aria-pressed='true'] svg {
   color: var(--accent);
@@ -8858,6 +9073,9 @@ button.msTab[aria-pressed='true'] {
 }
 #ivEvidence tr[aria-current='true'] {
   background: var(--selection);
+}
+#ivEvidence tr[aria-current='true'] td:first-child {
+  box-shadow: var(--current-edge);
 }
 #ivEvidence td small {
   display: block;
@@ -8968,7 +9186,16 @@ button.msTab[aria-pressed='true'] {
 #ivDialog #ivScroll .ivTransfer h3 {
   margin-block: 14px 6px;
 }
+.ivPosition {
+  display: none;
+}
 @media (max-width: 740px) {
+  #ivFindings button[aria-pressed='true'] .ivPosition {
+    display: block;
+    margin-left: auto;
+    font-size: 12px;
+    white-space: nowrap;
+  }
   #ivDialog .ivLocal #aiPrivacy {
     display: none;
   }
@@ -9068,6 +9295,9 @@ button.msTab[aria-pressed='true'] {
 .aiHeader button:hover {
   background: var(--ink2);
 }
+#ivDialog .aiHeader button:focus-visible {
+  outline-offset: 2px;
+}
 .aiHeader button[aria-expanded='true'] {
   background: var(--tint);
   color: var(--fg);
@@ -9163,7 +9393,7 @@ button.msTab[aria-pressed='true'] {
   white-space: normal;
   line-height: 1.45;
   display: grid;
-  grid-template-columns: 25px minmax(0, 1fr) auto;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: baseline;
   color: var(--dim);
 }
@@ -9275,6 +9505,13 @@ button.msTab[aria-pressed='true'] {
   display: flex;
   flex-direction: column;
 }
+/* Keep the investigation mounted for focus restoration, out of the approval view. */
+:root:has(#agentDialog[open]) #ivDialog {
+  visibility: hidden;
+}
+:root:has(#agentDialog[open]) #ivDialog::backdrop {
+  background: transparent;
+}
 #agentDialog::backdrop {
   background: rgb(17 21 18 / 48%);
 }
@@ -9282,21 +9519,12 @@ button.msTab[aria-pressed='true'] {
   border-radius: var(--r);
 }
 #agentDialog select,
-#agentDialog button:not([data-ag='close'], [data-ag='deny'], [data-ag='back']) {
+#agentDialog button:not([data-ag='close'], [data-ag='deny'], [data-ag='back'], [data-intent]) {
   border: 1px solid var(--stroke);
 }
 #agentDialog :is(button, input, select, summary):focus-visible {
   outline-offset: 2px;
-  outline: 2px solid var(--accent);
-}
-#agentDialog :is([data-ag='approve'], [data-ag='enable']) {
-  background: var(--fg);
-  color: var(--bg);
-  padding-inline: 14px;
-  font-weight: 535;
-}
-#agentDialog :is([data-ag='approve'], [data-ag='enable']):enabled:hover {
-  background: var(--ink2);
+  outline: var(--focus-ring);
 }
 #agentDialog :is([data-ag='revoke'], [data-ag='deny'], [data-ag='disable']):hover {
   color: var(--accent);
@@ -9432,17 +9660,20 @@ button.msTab[aria-pressed='true'] {
   min-width: 92px;
 }
 .agPreview {
-  background: var(--wash);
-  padding: 12px 15px;
-  border-radius: var(--r);
-  margin-block: 12px 16px;
+  background: var(--bg);
+  border-block: 1px solid var(--line);
+  margin-top: 10px;
+  padding-block: 8px 12px;
 }
-#agentDialog .agPreview h3 {
-  margin-top: 0;
-}
-#agentDialog #agPreview {
+#agentDialog #agPreview,
+#agentDialog #agReason {
   color: var(--fg);
   font-weight: 465;
+}
+#agentDialog #agReason {
+  min-height: 1.45em;
+  margin: 7px 0;
+  text-align: right;
 }
 #agHistory summary {
   margin-top: 12px;
@@ -9524,6 +9755,28 @@ button.msTab[aria-pressed='true'] {
     justify-content: space-between;
   }
 }
+@media (max-width: 599px) {
+  .topnav #pages {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1.2fr;
+    gap: 2px;
+  }
+  .topnav #pages button {
+    justify-content: center;
+    min-width: 0;
+    padding-inline: 1px;
+    font-size: clamp(12px, 3.34vw, 13.5px);
+  }
+}
+@media (max-width: 360px) {
+  .topnav .brand {
+    display: none;
+  }
+  .topnav .utilities {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
 @media (max-width: 480px) {
   .agSwitch,
   .agLimits label {
@@ -9570,15 +9823,14 @@ button.msTab[aria-pressed='true'] {
 @media (max-height: 680px) and (min-width: 481px) {
   .agHead > div {
     display: flex;
-    flex-direction: row-reverse;
     align-items: baseline;
     gap: 14px;
   }
 }
 @media (max-height: 680px) {
   .agPreview {
-    padding-block: 8px;
-    margin-block: 8px 12px;
+    padding-block: 4px 8px;
+    margin-top: 6px;
   }
   .agLimits {
     padding-block: 9px 5px;
@@ -14630,6 +14882,11 @@ function paintSide() {
       }
     };
 }
+function markDeskRow(tr, current) {
+  tr.classList.toggle('chosen', current);
+  if (current) tr.setAttribute('aria-current', 'true');
+  else tr.removeAttribute('aria-current');
+}
 function selectRow(i, focus = false) {
   const current = rows[i];
   if (!current) return;
@@ -14637,7 +14894,7 @@ function selectRow(i, focus = false) {
   deskIndex = i;
   deskSelection = rowId(current);
   const box = el('content');
-  for (const tr of box.querySelectorAll('tbody tr')) tr.classList.toggle('chosen', +tr.dataset.val === i);
+  for (const tr of box.querySelectorAll('tbody tr')) markDeskRow(tr, +tr.dataset.val === i);
   if (layout.pane !== 'selection') {
     layout.pane = 'selection';
     applyDeskSize();
@@ -14674,10 +14931,10 @@ function mountStudio() {
   }
   deskIndex = n ? i : -1;
   if (n && deskSelection === null) deskSelection = rowId(rows[i]);
-  if (n && layout.pane === 'selection')
-    el('content')
-      .querySelector('tr[data-val="' + i + '"]')
-      ?.classList.add('chosen');
+  if (n && layout.pane === 'selection') {
+    const tr = el('content').querySelector('tr[data-val="' + i + '"]');
+    if (tr) markDeskRow(tr, true);
+  }
   const m = S.sample.system,
     h = S.sample.health;
   const status = (key, name, value) =>
@@ -14944,11 +15201,14 @@ function drawTracks() {
   let g = `<svg role="img" aria-label="Synchronized activity history" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`;
   let scales = [];
   const axis = h - 25;
-  const count = Math.max(3, Math.min(13, Math.floor((x1 - x0) / (t1 - t0 >= 86400 ? 132 : 108)) + 1));
+  const days = t1 - t0 >= 86400;
+  const count = Math.max(2, Math.min(13, Math.floor((x1 - x0) / (days ? 132 : 108)) + 1));
   for (let i = 0; i < count; i++) {
     const xx = x0 + ((x1 - x0) * i) / (count - 1),
       t = at(xx);
-    const label = timeLabel(t, t1 - t0);
+    const label = days && x1 - x0 < 170
+      ? new Date(t * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+      : timeLabel(t, t1 - t0);
     if (i < count - 1) {
       const stride = (x1 - x0) / (count - 1) / 10;
       for (let j = 1; j < 10; j++)
@@ -15727,7 +15987,7 @@ function reviewDetail(g) {
   const [headline, why, check] = explanation(g);
   const liveApp = S.apps?.some((a) => a.app === g.app);
   return `<div class="rvHeader"><div><div class="rvTitle">${attention(g.level)}<time>${ts(g.first, true)}${g.first !== g.last ? ' – ' + ts(g.last) : ''}</time></div><h1>${esc(g.app)}</h1></div>
- ${btn('ackGroup', 'Mark reviewed', 'check', 'primary', g.key, `title="Move ${g.notes.length === 1 ? 'this event' : 'all ' + N(g.notes.length) + ' events in the group'} to All events. Future alerts stay enabled."`)}</div>
+ ${btn('ackGroup', g.notes.length === 1 ? 'Mark reviewed' : 'Mark ' + N(g.notes.length) + ' reviewed', '', '', g.key, `data-intent="secondary" title="Move ${g.notes.length === 1 ? 'this event' : 'all ' + N(g.notes.length) + ' events in the group'} to All events. Future alerts stay enabled."`)}</div>
  <div class="cf" id="caseInline"></div><div id="groupWindow" hidden>
  <h2>${esc(headline)}</h2>
  <p>${esc(why + groupedExplanation(g))}</p>
@@ -16644,8 +16904,8 @@ function caseBrief(d) {
       : '';
   return `<div class="cfFinding ${a.level}">
       <div class="ivTitle"><h2>${icon(a.level === 'urgent' ? 'triangle-alert' : a.level === 'info' ? 'info' : 'flag')}${esc(a.title)}</h2>
-        <div>${d.saved ? caseButton('caseSaved', 'Saved snapshot') : ''}
-        ${d.findings?.length ? caseButton('caseExplain', 'Investigate', '', 'Inspect the evidence behind this alert') : ''}</div></div>
+        <div>${d.saved ? btn('caseSaved', 'Saved snapshot', '', '', '', 'data-intent="secondary" aria-haspopup="dialog"') : ''}
+        ${d.findings?.length ? btn('caseExplain', 'Open evidence', '', '', '', 'data-intent="primary" aria-haspopup="dialog"') : ''}</div></div>
       <div class="cfAdvice"><p>${esc(a.reason)}</p><p>${esc(a.action)}</p></div>
     </div>
     <div class="cfRule"><time>${ts(n.t)}</time><span><strong>${esc(n.title)}</strong> · ${esc(n.body)}</span></div>
@@ -19420,12 +19680,14 @@ function ivShow(s, d, initial, scroll = 0) {
   s.owners = 'name';
   s.signatures = new Map();
   // Only a separately approved snapshot run can cite the negative index.
-  const button = (item, i) =>
-    `<button data-iv-section="${esc(item.section)}" data-item="${i}" aria-controls="ivEvidence">
-      <span><strong>${esc(item.title)}</strong>${esc(item.text)}</span>${icon('chevron-right')}
-    </button>`;
   const saved = d.saved && ivItem('saved', ivSections.saved,
     d.saved.mode === 'totals' ? 'Minute totals only' : d.saved.trace ? 'Minute totals and upload trace' : 'Details at the flag');
+  const count = items.length + (saved ? 1 : 0);
+  const button = (item, i) =>
+    `<button data-iv-section="${esc(item.section)}" data-item="${i}" aria-controls="ivEvidence">
+      <span><strong>${esc(item.title)}</strong>${esc(item.text)}</span>
+      ${count > 1 ? `<span class="ivPosition">${i + (saved ? 2 : 1)} of ${count}</span>` : ''}${icon('chevron-right')}
+    </button>`;
   const history = caseMoreCoverage(d) ? '<h3 class="ivHistory">Remaining history</h3>' : '';
   const buttons = (saved ? button(saved, -1) : '') + history + items.map(button).join('');
   ivDialog.innerHTML = `<section class="ivShell">
@@ -19452,7 +19714,7 @@ function ivShow(s, d, initial, scroll = 0) {
     </div>
     <div class="ivFooter">
       <span id="ivNote" role="status">${esc(note)}</span>${site ? '' : aiOption()}
-      ${saved ? '<span class="ivSavedExpiry">' + (s.live ? 'Local AI and MCP each need separate approval' : 'Resume monitoring to run AI or share this snapshot') + ' · Expires by ' + ts(d.saved.expires, true) + '</span>' : ''}
+      ${saved ? '<span class="ivSavedExpiry">' + (s.live ? 'Local AI and MCP each need separate approval' : 'Resume monitoring to run AI or share this snapshot') + ' · Snapshot expires by ' + ts(d.saved.expires, true) + '</span>' : ''}
     </div>
   </section>`;
   ivView(s, saved && initial === 'saved' ? -1 : Math.max(0, d.findings.indexOf(initial)));
@@ -20098,7 +20360,7 @@ function aiRender(s) {
     .map(
       ({ label, text, finding }, i) =>
         `<li><button data-ai-find="${finding}" aria-controls="ivEvidence">
-      <span class="aiIndex">${String(i + 1).padStart(2, '0')}</span>
+      <span class="aiIndex">${i + 1}</span>
       <span><strong>${esc(label)}</strong><br>${esc(text)}</span>
       ${icon('arrow-up-right')}
     </button></li>`,
@@ -20446,8 +20708,8 @@ function agentOpen(button, investigation = null) {
   }
   const s = (agentSession = { button, investigation, data: investigation?.data, saved });
   agentDialog.innerHTML = `<div class="agHead">
-    <div><span class="ivKicker">MCP · Read only</span>
-      <h1 id="agTitle" tabindex="-1">${saved ? 'Share snapshot' : investigation ? 'Share this case' : 'Agent access'}</h1></div>
+    <div><h1 id="agTitle" tabindex="-1">${saved ? 'Share snapshot' : investigation ? 'Share this case' : 'Agent access'}</h1>
+      <span class="ivKicker">Read-only MCP access</span></div>
     <button data-ag="close" aria-label="Close agent access">${icon('x')}</button>
     </div><div id="agBody" role="region" aria-label="Access controls">
     <div id="agNotice" role="status">Reading access settings…</div>
@@ -20487,7 +20749,7 @@ const agentScopes = {
   snapshot: ['Saved snapshot', ''],
 };
 const agentButton = (action, label, id = '') =>
-  `<button data-ag="${action}" data-key="${esc(id)}">${esc(label)}</button>`;
+  `<button data-ag="${action}" data-key="${esc(id)}"${['enable', 'approve'].includes(action) ? ' data-intent="primary"' : ''}>${esc(label)}</button>`;
 const agentTime = (secs) =>
   secs < 60 ? N(Math.max(0, Math.ceil(secs))) + ' s' : N(Math.ceil(secs / 60)) + ' min';
 const agentCode = (r) => `<code>${esc(r.code)}</code>`;
@@ -20533,11 +20795,11 @@ function agentReview(s, item) {
   const subject = spike ? 'Pinned site sample' : 'Selected alert';
   return `<div class="agPair"><div><h2>${esc(item.client)}</h2><span id="agExpires"></span></div>
     ${agentCode(item)}</div>
-    <p>Client names are unverified. Deny unexpected requests and mismatched codes.</p>
-    <label class="agChoice"><input type="checkbox" id="agMatch">The code matches the one in my client</label>
+    <p id="agWarning">Client names are unverified. Deny unexpected requests or mismatched codes.</p>
+    <label class="agChoice"><input type="checkbox" id="agMatch" aria-describedby="agWarning">The code matches the one in my client</label>
     ${s.saved ? `<h3><bdi>${esc(s.data.note.app)}</bdi> · ${ts(s.data.note.t, true)}</h3>
       <p>${esc(s.data.note.title)}</p><p>${esc(ivSavedDisclosure(s.data))}</p>
-      <p>Access covers this snapshot only and ends when you leave it.</p>` :
+      <p>Leaving this snapshot ends access.</p>` :
       s.data ? `<h3>${subject} only</h3><p>${spike ?
       'Traffic by destination, measured tab downloads and earlier peaks. Tabs and destinations use aliases.' :
       'Findings, related rules, process and traffic totals, browser matches and connection errors. Sources and destinations use aliases. Saved snapshots are excluded.'}
@@ -20546,9 +20808,10 @@ function agentReview(s, item) {
     <div class="agLimits">${field('agDuration', 'Access lasts', [5, 15, 30])}
       ${s.data ? '' : field('agMinutes', 'Look back', [5, 15, 60])}</div>
     ${spike || s.saved ? '' : `<label class="agChoice"><input type="checkbox" id="agNames">Include app names</label>`}
-    <div class="agPreview"><h3>What the client can read</h3><p id="agPreview" role="status"></p>
-      <p>All chats using this connection share access. The client may send results to its provider or keep copies.${s.saved ? '' : ' Network addresses, hostnames and packet contents are excluded. App names can contain personal text.'}</p>
-    </div><div class="agActions">${agentButton('back', 'Back')}${agentButton('deny', 'Deny', item.id)}
+    <div class="agPreview"><p id="agPreview" role="status"></p>
+      <p>All chats on this connection share access. The client may keep results or send them to its provider.${s.saved ? '' : ' Network addresses, hostnames and packet contents are excluded. App names can contain personal text.'}</p>
+    </div><p id="agReason" role="status"></p>
+    <div class="agActions">${agentButton('back', 'Back')}${agentButton('deny', 'Deny', item.id)}
       ${agentButton('approve', 'Allow access', item.id)}</div>`;
 }
 function agentSelection(s) {
@@ -20567,10 +20830,15 @@ function agentPreview(s) {
   const summary = scopes.map((key) => agentScopes[key][0]);
   if (recent) summary.push('Past ' + minutes + ' min');
   summary.push(names ? 'App names visible' : 'Names hidden', 'Up to 60 reads');
-  el('agPreview').textContent = scopes.length ? summary.join(' · ') : 'Select at least one source to continue.';
+  el('agPreview').textContent = scopes.length ? summary.join(' · ') : 'No sources selected';
+  const matched = el('agMatch').checked;
+  el('agReason').textContent = !matched && !scopes.length ? 'Confirm the code and select a source.' :
+    !matched ? 'Confirm the code to allow access.' :
+      !scopes.length ? 'Select a source to allow access.' : '';
   const allow = agentDialog.querySelector('[data-ag=approve]');
+  allow.setAttribute('aria-describedby', 'agReason');
   allow.textContent = 'Allow for ' + duration + ' min';
-  allow.disabled = !scopes.length || !el('agMatch').checked;
+  allow.disabled = !scopes.length || !matched;
 }
 
 function agentRender(s) {

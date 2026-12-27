@@ -285,8 +285,8 @@ function caseBrief(d) {
       : '';
   return `<div class="cfFinding ${a.level}">
       <div class="ivTitle"><h2>${icon(a.level === 'urgent' ? 'triangle-alert' : a.level === 'info' ? 'info' : 'flag')}${esc(a.title)}</h2>
-        <div>${d.saved ? caseButton('caseSaved', 'Saved snapshot') : ''}
-        ${d.findings?.length ? caseButton('caseExplain', 'Investigate', '', 'Inspect the evidence behind this alert') : ''}</div></div>
+        <div>${d.saved ? btn('caseSaved', 'Saved snapshot', '', '', '', 'data-intent="secondary" aria-haspopup="dialog"') : ''}
+        ${d.findings?.length ? btn('caseExplain', 'Open evidence', '', '', '', 'data-intent="primary" aria-haspopup="dialog"') : ''}</div></div>
       <div class="cfAdvice"><p>${esc(a.reason)}</p><p>${esc(a.action)}</p></div>
     </div>
     <div class="cfRule"><time>${ts(n.t)}</time><span><strong>${esc(n.title)}</strong> · ${esc(n.body)}</span></div>

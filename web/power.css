@@ -413,8 +413,8 @@ td.num {
   transform: rotate(30deg);
 }
 .pushpin.active {
-  color: var(--mint);
-  opacity: 0.8;
+  color: var(--ink2);
+  opacity: 1;
 }
 tr:hover .pushpin,
 .pushpin:focus-visible {

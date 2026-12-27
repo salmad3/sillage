@@ -200,7 +200,7 @@ If a sample contains only part of the socket list, Sillage displays the rows it 
    - **For context** includes a first public connection or a CPU or memory alert on its own.
 3. Read the timestamps and measurements in **Summary**. In **Wider view**, the timeline includes up to two minutes before and after the group. Check coverage for gaps. The last 15 minutes can have overall readings even when socket and process details are missing. **Inspect app** takes you to the app in Sillage.
 4. In **Wider view** for a transfer or a large number of connections, the orange line shows outgoing traffic. Vertical marks indicate events. Select an address to focus on that peer. Use **← Review** to return. “Before” compares the same app name over the preceding window, with at least 90% socket coverage in both equal periods. The filter above the figures identifies the traffic included. Public upload spikes, many public destinations and isolated first connections default to **Public IPs**. **All sockets** includes local traffic. The filter follows you into the timeline. Recorded events keep their original definitions. Use **↑** and **↓** to move between groups.
-5. Choose **Mark reviewed** to remove the group from the queue. Use **Undo review** to bring it back. Reviewing uses existing records, collects nothing extra and leaves future alerts, traffic and firewall settings unchanged.
+5. Choose **Mark reviewed** to remove the group from the queue. In a source build the button shows how many events you’ll mark together. **Undo review** brings the group back. Reviewing leaves future alerts, traffic and firewall settings unchanged.
 
 If a port opened unexpectedly, check the app and its [incoming connection settings](https://support.apple.com/en-euro/guide/mac-help/mh34041/mac). For sustained CPU or memory use, compare the process with [Activity Monitor](https://support.apple.com/en-ca/guide/activity-monitor/actmntr1006/mac).
 
@@ -218,7 +218,7 @@ Change individual rules, thresholds or durations in **Settings → Alert rules**
 
 Choose an item in **Review**. A group can contain several events. Select the event by rule and time above the tabs. The default is the most actionable rule in the group. Click an alert marker in a timeline, an app’s recent alert in Monitor, or a row in **All events** for an individual investigation. Escape closes that view. Reading evidence leaves review status unchanged.
 
-Choose **Investigate** beside the assessment. **Largest recipient** and **Process evidence** rank addresses and processes separately for the flagged minute. The busiest process may have sent its data elsewhere.
+Choose **Investigate** beside the assessment in 2.16.0 or **Open evidence** in a source build. **Largest recipient** and **Process evidence** rank addresses and processes separately for the flagged minute. The busiest process may have sent its data elsewhere.
 
 When one public IP clearly received the most data, open **Upload trace** to see which processes sent bytes to that address. **At flag** covers the minute ending at the alert. **Later** counts subsequent samples for the same app and IP. The combined total can include several transfers. Select **By process ID** to see individual senders and any recorded parent. **Verify signature** checks the executable on disk if Sillage can still match the running process.
 

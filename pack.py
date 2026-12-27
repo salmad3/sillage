@@ -15,7 +15,7 @@ SCRIPTS = (
 )
 STYLES = (
     "main", "power", "studio", "columns", "bench", "workspace", "triage",
-    "cases", "transport", "traffic", "sitegraph", "tabs", "measured", "system", "investigations", "advisor", "agent", "runs",
+    "cases", "transport", "traffic", "sitegraph", "tabs", "measured", "primitives", "system", "investigations", "advisor", "agent", "runs",
     "changes", "pathmap", "check", "provider",
 )
 

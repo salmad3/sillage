@@ -145,7 +145,7 @@ Does `sync.example` usually receive most of the upload when downloads peak? Pin 
   </picture>
 </p>
 
-In [Review](docs/guide.md#investigate-one-alert), open an alert and choose **Investigate** beside the assessment. Each finding takes you to the records behind it. If several processes could account for a transfer, Sillage shows the candidates and leaves the question open.
+In [Review](docs/guide.md#investigate-one-alert), select an alert and choose **Investigate** beside the assessment (**Open evidence** in a source build). Each finding takes you to the records behind it. If several processes could account for a transfer, Sillage shows the candidates and leaves the question open.
 
 In the source build, [**Saved snapshot**](docs/guide.md#saved-alert-snapshots) keeps the flagged minute’s totals available when individual connections have dropped out of history. To keep the leading recipients and senders for future uploads, choose **Settings → Alert snapshots → Details**. You can approve a local AI run or share a redacted copy with an MCP client. Each needs your permission for that alert.
 

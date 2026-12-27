@@ -110,7 +110,7 @@ function aiRender(s) {
     .map(
       ({ label, text, finding }, i) =>
         `<li><button data-ai-find="${finding}" aria-controls="ivEvidence">
-      <span class="aiIndex">${String(i + 1).padStart(2, '0')}</span>
+      <span class="aiIndex">${i + 1}</span>
       <span><strong>${esc(label)}</strong><br>${esc(text)}</span>
       ${icon('arrow-up-right')}
     </button></li>`,

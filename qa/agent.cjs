@@ -109,6 +109,12 @@ async function exercise(browser, f, windows) {
   };
   const allow = action('approve');
   const match = dialog.locator('#agMatch');
+  const reason = dialog.locator('#agReason');
+  const needsMatch = async () => {
+    assert.equal(await allow.getAttribute('aria-describedby'), 'agReason');
+    assert.match(await reason.innerText(), /confirm.*code/i);
+    assert.equal(await allow.isDisabled(), true);
+  };
   const names = dialog.locator('#agNames');
   await click('#preferences button');
   await click('#content [data-act=agentManage]');
@@ -128,7 +134,9 @@ async function exercise(browser, f, windows) {
   assert.equal(await dialog.locator('#agMinutes').isDisabled(), true);
   await match.check();
   assert.equal(await allow.isDisabled(), true);
+  assert.match(await reason.innerText(), /select.*source/i);
   await dialog.locator('[name=scope][value=live]').check();
+  assert.equal(await reason.textContent(), '');
   await names.check();
   await update([second]);
   assert.equal(await allow.count(), 0);
@@ -152,7 +160,9 @@ async function exercise(browser, f, windows) {
   await update([{ ...third, expiresIn: 42 }]);
   assert.match(await dialog.locator('#agPreview').innerText(), /Past 60 min.*Names hidden/);
   assert.equal(await allow.isDisabled(), true);
+  await needsMatch();
   await match.check();
+  assert.equal(await reason.textContent(), '');
   await fits();
   const viewport = page.viewportSize();
   // Check both sides of the compact toolbar and reach the decision by scrolling.
@@ -235,16 +245,22 @@ async function exercise(browser, f, windows) {
   await click('[data-iv-section=saved]');
   const shareSaved = page.locator('#ivShareSaved');
   await shareSaved.press('Enter');
+  assert.equal(await page.locator('#ivDialog').evaluate((d) => d.open && getComputedStyle(d).visibility === 'hidden'), true);
   await update([pending('saved', '425376')]);
   await action('review').click();
   assert.equal(await match.isChecked(), false);
   assert.equal(await allow.isDisabled(), true);
   assert.equal(await dialog.locator('#agNames, [name=scope], #agMinutes').count(), 0);
   assert.match(await dialog.locator('#agPreview').innerText(), /Saved snapshot.*Names hidden/);
+  await needsMatch();
   const prompt = await dialog.innerText();
   assert.ok(prompt.includes(alert.note.title) && prompt.includes(alert.note.app));
   assert.match(prompt, /provider/);
   assert.match(prompt, /ports/);
+  await match.check();
+  assert.equal(await reason.textContent(), '');
+  await match.uncheck();
+  await needsMatch();
   await match.check();
   await fits();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -257,6 +273,7 @@ async function exercise(browser, f, windows) {
   assert.match(await dialog.innerText(), /Saved snapshot/);
   await page.keyboard.press('Escape');
   assert.ok(await shareSaved.evaluate((n) => n === document.activeElement));
+  assert.equal(await shareSaved.isVisible(), true);
   await page.setViewportSize(viewport);
   await click('[data-iv-section=windows]');
   assert.deepEqual((await calls()).at(-1), { op: 'closeCase', revision: 'new-handle' });

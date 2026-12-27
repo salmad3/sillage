@@ -306,6 +306,13 @@ function mockBridge(f) {
       } else await click('nav', key, 'aside ');
     };
     const count = () => page.locator('#content tbody tr').count();
+    const checkMenuFocus = async (menu) => {
+      const ring = await page.locator(menu + ' button:focus-visible').evaluate((button) => {
+        const style = getComputedStyle(button);
+        return [style.outlineStyle, style.outlineWidth, style.outlineOffset];
+      });
+      assert.deepEqual(ring, ['solid', '2px', '-2px'], menu + ' needs an inset focus ring');
+    };
     const status = () => page.locator('#status').innerText();
     // A slow machine can take longer than click() waits to show the reply.
     const notice = (text) => page.locator('#toast', { hasText: text }).waitFor({ timeout: 5000 });
@@ -333,6 +340,7 @@ function mockBridge(f) {
     await page.evaluate(() => refresh());
     assert.equal(await page.innerText('#actionsMenu .actionTitle'), selectedLabel);
     await page.keyboard.press('ArrowDown');
+    await checkMenuFocus('#actionsMenu');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#actionsMenu').count(), 0);
     await firstRow.click({ button: 'right' });
@@ -404,9 +412,11 @@ function mockBridge(f) {
     await page.locator('#timeSash').press('ArrowDown');
     assert.equal((await last('layout')).layout.height, 256);
     await click('pane', 'system', '#inspector ');
+    assert.equal(await page.locator('#content tr[aria-current]').count(), 0);
     await page.locator('details[data-vital=cpu] summary').click();
     assert((await page.locator('details[data-vital=cpu]').getAttribute('open')) !== null);
     await click('pane', 'selection', '#inspector ');
+    assert.equal(await page.locator('#content tr.chosen[aria-current=true]').count(), 1);
     await page.locator('#chart').press('ArrowLeft');
     assert(await page.isVisible('#stamp'));
     await page.locator('#chart').press('Escape');
@@ -477,7 +487,34 @@ function mockBridge(f) {
     await nav('apps');
     await page.locator('#content th').first().press('Shift+F10');
     await page.locator('.column-menu').waitFor();
+    await checkMenuFocus('.column-menu');
+    const markedCells = () => page.locator('#content tr[aria-current=true] td').evaluateAll((cells) =>
+      cells.filter((cell) => getComputedStyle(cell).boxShadow.includes('inset')).map((cell) => cell.cellIndex),
+    );
+    assert.deepEqual(await markedCells(), [0]);
+    await page.keyboard.press('Space');
+    assert.ok(await firstRow.locator('td').first().isHidden());
+    assert.deepEqual(await markedCells(), [1]);
+    await page.keyboard.press('Space');
+    assert.deepEqual(await markedCells(), [0]);
     await page.keyboard.press('Escape');
+    const down = page.locator('#content th[data-sort=down]');
+    for (const direction of ['descending', 'ascending']) {
+      await down.press('Enter');
+      assert.equal(await page.locator('#content th[aria-sort]').count(), 1);
+      assert.equal(await down.getAttribute('aria-sort'), direction);
+      assert.equal(await down.locator('svg').count(), 1);
+      const rates = await page.evaluate(() => rows.map((r) => r.item.down));
+      const sign = direction === 'descending' ? -1 : 1;
+      assert.deepEqual(rates, rates.slice().sort((a, b) => sign * (a - b)));
+      if (direction === 'descending') {
+        // Drawer sockets have their own order, independent of the app table.
+        await firstRow.press('Enter');
+        await page.locator('#drawer th').first().waitFor();
+        assert.equal(await page.locator('#drawer th:is([data-sort],[aria-sort]), #drawer th svg').count(), 0);
+        await page.keyboard.press('Escape');
+      }
+    }
     assert((await count()) >= 10);
     await csv(await count(), 'app');
     await click('pin', 'Music');
