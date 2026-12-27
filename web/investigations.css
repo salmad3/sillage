@@ -14,8 +14,8 @@
   flex-wrap: wrap;
   gap: 0 14px;
 }
-.ivShell:not(.ivLocal) .ivSavedExpiry,
-.ivLocal :is(#ivNote, #aiWatch, .aiOption, #ivShare, .aiHeader) {
+.ivShell:not(.ivLocal) :is(.ivSavedExpiry, #aiSaved, #ivShareSaved),
+.ivLocal :is(#ivNote, #aiWatch, .aiOption, #ivShare, #aiOpen) {
   display: none;
 }
 .ivLocal #ivScroll > table {
@@ -372,6 +372,9 @@
   margin-block: 14px 6px;
 }
 @media (max-width: 740px) {
+  #ivDialog .ivLocal #aiPrivacy {
+    display: none;
+  }
   #ivDialog .ivLocal #ivFindings h2 + p {
     display: none;
   }

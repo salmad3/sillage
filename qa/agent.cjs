@@ -11,7 +11,7 @@ const { dashboardInput } = require('./dashboard-input.cjs');
 
 function bridge({ f, windows }) {
   const state = { enabled: false, live: true, pending: [], grants: [], log: [] };
-  const qa = (window.qaAccess = { calls: [], state });
+  const qa = (window.qaAccess = { calls: [], state, snapshot: f.snapshot });
   let deliver;
   function postMessage(m) {
     const reply = (data) => {
@@ -57,7 +57,7 @@ function bridge({ f, windows }) {
       case 'deny': state.pending = state.pending.filter((r) => r !== pending); break;
       case 'revoke': state.grants = state.grants.filter((r) => r.id !== m.accessId); break;
       case 'closeCase':
-        state.grants = state.grants.filter((r) => !r.scopes.includes('case'));
+        state.grants = state.grants.filter((r) => !r.scopes.includes('case') && !r.scopes.includes('snapshot'));
         return reply({ ...state, replacement: 'new-handle' });
       default: throw Error('Unexpected access operation');
     }
@@ -230,6 +230,37 @@ async function exercise(browser, f, windows) {
   assert.deepEqual((await calls()).at(-1), { op: 'closeCase', revision: 'alert-case' });
   await click('#caseDetached [data-act=caseExplain]');
   await page.waitForFunction(() => ivSession.data.shareId === 'new-handle');
+  // A snapshot is a separate, narrower choice. An active or pending case
+  // approval cannot share a snapshot, even for the same investigation.
+  await click('[data-iv-section=saved]');
+  const shareSaved = page.locator('#ivShareSaved');
+  await shareSaved.press('Enter');
+  await update([pending('saved', '425376')]);
+  await action('review').click();
+  assert.equal(await match.isChecked(), false);
+  assert.equal(await allow.isDisabled(), true);
+  assert.equal(await dialog.locator('#agNames, [name=scope], #agMinutes').count(), 0);
+  assert.match(await dialog.locator('#agPreview').innerText(), /Saved snapshot.*Names hidden/);
+  const prompt = await dialog.innerText();
+  assert.ok(prompt.includes(alert.note.title) && prompt.includes(alert.note.app));
+  assert.match(prompt, /provider/);
+  assert.match(prompt, /ports/);
+  await match.check();
+  await fits();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fits();
+  await allow.press('Enter');
+  assert.deepEqual((await calls()).at(-1), {
+    op: 'approve', accessId: 'saved', duration: 5, minutes: 5, names: false,
+    scopes: ['snapshot'], revision: 'new-handle',
+  });
+  assert.match(await dialog.innerText(), /Saved snapshot/);
+  await page.keyboard.press('Escape');
+  assert.ok(await shareSaved.evaluate((n) => n === document.activeElement));
+  await page.setViewportSize(viewport);
+  await click('[data-iv-section=windows]');
+  assert.deepEqual((await calls()).at(-1), { op: 'closeCase', revision: 'new-handle' });
+  assert.equal(await page.evaluate(() => window.qaAccess.state.grants.length), 0);
   await click('#ivClose');
   await page.keyboard.press('Escape');
 
@@ -259,6 +290,15 @@ async function exercise(browser, f, windows) {
   await click('#content [data-act=agentManage]');
   assert.equal(await action('enable').count(), 0);
   assert.match(await dialog.innerText(), /Monitoring paused/);
+  await action('close').click();
+  await page.evaluate(async (n) => {
+    window.qaAccess.snapshot.live = false;
+    await refresh();
+    detachedCase(n);
+  }, alert.note);
+  await click('#caseDetached [data-act=caseSaved]');
+  assert.equal(await shareSaved.isDisabled(), true);
+  assert.equal(await page.locator('#aiSaved').isDisabled(), true);
   assert.deepEqual(errors, []);
   await page.close();
 }

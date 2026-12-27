@@ -753,7 +753,7 @@ function snapshotPreference(s) {
   if (!s) return '';
   return `<div class="preference actionline" role="group" aria-labelledby="snapshotTitle" aria-describedby="snapshotInfo">
     <div style="flex:1 1 380px"><h3 id="snapshotTitle">Alert snapshots · <span id="snapshotCount">${snapshotCount(s)}</span></h3>
-    <p id="snapshotInfo">Keep the flagged minute’s totals on this computer for up to ${historyWindows[s.seconds]}. Detailed snapshots can include process names, PIDs, ports and public IPs, plus up to 30 minutes of uploads to the top public recipient. AI and MCP never receive snapshots.</p></div>
+    <p id="snapshotInfo">Keep the flagged minute’s totals on this computer for up to ${historyWindows[s.seconds]}. Detailed snapshots can include process names, PIDs, ports and public IPs, plus up to 30 minutes of uploads to the top public recipient. Local AI and MCP each need separate approval for a redacted summary of one alert.</p></div>
     <div class="row actionline">
     ${segments('snapshotMode', { off: 'Off', totals: 'Totals', details: 'Details' }, s.mode)}
     ${btn('clearSnapshots', 'Clear snapshots', '', 'danger', '', s.count ? '' : 'disabled')}</div></div>`;
@@ -1192,11 +1192,11 @@ async function refresh(action = 'snapshot', params = {}) {
     }
     if (first || !read) controls();
     if (first || !read || (changed && ['overview', 'apps', 'flows', 'links'].includes(view))) render();
-    if (
-      (first || !read || (view === 'signals' && !reviewBusy && (prevNew !== S.new || reviewExpired()))) &&
-      ['history', 'signals'].includes(view)
-    )
-      history();
+    // A queue refresh can mint a new evidence revision and eventually
+    // evict the one pinned by the open investigation. Keep polling policy.
+    const updateReview = view === 'signals' && !reviewBusy && (!inQueue() || !ivDialog.open) &&
+      (prevNew !== S.new || reviewExpired());
+    if ((first || !read || updateReview) && ['history', 'signals'].includes(view)) history();
     if (view === 'runs') fetchRuns(!read);
     if (view === 'changes') fetchChanges(!read);
     if (view === 'map') fetchMap(!read);

@@ -8611,8 +8611,8 @@ button.msTab[aria-pressed='true'] {
   flex-wrap: wrap;
   gap: 0 14px;
 }
-.ivShell:not(.ivLocal) .ivSavedExpiry,
-.ivLocal :is(#ivNote, #aiWatch, .aiOption, #ivShare, .aiHeader) {
+.ivShell:not(.ivLocal) :is(.ivSavedExpiry, #aiSaved, #ivShareSaved),
+.ivLocal :is(#ivNote, #aiWatch, .aiOption, #ivShare, #aiOpen) {
   display: none;
 }
 .ivLocal #ivScroll > table {
@@ -8969,6 +8969,9 @@ button.msTab[aria-pressed='true'] {
   margin-block: 14px 6px;
 }
 @media (max-width: 740px) {
+  #ivDialog .ivLocal #aiPrivacy {
+    display: none;
+  }
   #ivDialog .ivLocal #ivFindings h2 + p {
     display: none;
   }
@@ -9049,27 +9052,27 @@ button.msTab[aria-pressed='true'] {
   text-align: right;
   color: var(--ink2);
 }
-#aiOpen,
+.aiHeader button,
 #aiAction {
   font-weight: 535;
   border-color: var(--stroke);
   border-radius: var(--r);
 }
-#aiOpen {
+.aiHeader button {
   transition: none;
   background: var(--fg);
   color: var(--bg);
   border-color: transparent;
   padding-inline: 14px;
 }
-#aiOpen:hover {
+.aiHeader button:hover {
   background: var(--ink2);
 }
-#aiOpen[aria-expanded='true'] {
+.aiHeader button[aria-expanded='true'] {
   background: var(--tint);
   color: var(--fg);
 }
-#aiOpen[aria-expanded='true']:hover {
+.aiHeader button[aria-expanded='true']:hover {
   background: var(--track);
 }
 .aiOption {
@@ -9247,7 +9250,8 @@ button.msTab[aria-pressed='true'] {
 .topnav .utilities #agentStatus[data-active='yes'] {
   background: var(--selection);
 }
-#ivShare {
+#ivShare,
+#ivShareSaved {
   border: 1px solid var(--stroke);
   border-radius: var(--r);
 }
@@ -12033,7 +12037,7 @@ function snapshotPreference(s) {
   if (!s) return '';
   return `<div class="preference actionline" role="group" aria-labelledby="snapshotTitle" aria-describedby="snapshotInfo">
     <div style="flex:1 1 380px"><h3 id="snapshotTitle">Alert snapshots · <span id="snapshotCount">${snapshotCount(s)}</span></h3>
-    <p id="snapshotInfo">Keep the flagged minute’s totals on this computer for up to ${historyWindows[s.seconds]}. Detailed snapshots can include process names, PIDs, ports and public IPs, plus up to 30 minutes of uploads to the top public recipient. AI and MCP never receive snapshots.</p></div>
+    <p id="snapshotInfo">Keep the flagged minute’s totals on this computer for up to ${historyWindows[s.seconds]}. Detailed snapshots can include process names, PIDs, ports and public IPs, plus up to 30 minutes of uploads to the top public recipient. Local AI and MCP each need separate approval for a redacted summary of one alert.</p></div>
     <div class="row actionline">
     ${segments('snapshotMode', { off: 'Off', totals: 'Totals', details: 'Details' }, s.mode)}
     ${btn('clearSnapshots', 'Clear snapshots', '', 'danger', '', s.count ? '' : 'disabled')}</div></div>`;
@@ -12472,11 +12476,11 @@ async function refresh(action = 'snapshot', params = {}) {
     }
     if (first || !read) controls();
     if (first || !read || (changed && ['overview', 'apps', 'flows', 'links'].includes(view))) render();
-    if (
-      (first || !read || (view === 'signals' && !reviewBusy && (prevNew !== S.new || reviewExpired()))) &&
-      ['history', 'signals'].includes(view)
-    )
-      history();
+    // A queue refresh can mint a new evidence revision and eventually
+    // evict the one pinned by the open investigation. Keep polling policy.
+    const updateReview = view === 'signals' && !reviewBusy && (!inQueue() || !ivDialog.open) &&
+      (prevNew !== S.new || reviewExpired());
+    if ((first || !read || updateReview) && ['history', 'signals'].includes(view)) history();
     if (view === 'runs') fetchRuns(!read);
     if (view === 'changes') fetchChanges(!read);
     if (view === 'map') fetchMap(!read);
@@ -18998,6 +19002,21 @@ function ivCheckSaved(d) {
   // A delayed case reply can cross an erase or arrive while updates are held.
   if (d.saved && (!ivSavedValid(d, S) || (held && !ivSavedValid(d, held)))) delete d.saved;
 }
+function ivSavedReady(s) {
+  return s === ivSession && s.live && S.live && s.data.saved &&
+    ivSavedValid(s.data, S) && (!held || ivSavedValid(s.data, held));
+}
+function ivSavedDisclosure(d) {
+  const r = d.saved;
+  const fields = ['the alert rule', 'sampling coverage'];
+  if (r.good && !r.limited) fields.push('traffic totals');
+  if (r.peers.length) fields.push('ranked destinations');
+  if (r.trace) fields.push('sender and follow-up byte counts');
+  if (r.processes.length) fields.push('CPU and memory readings');
+  if (r.listeners.length) fields.push('listener protocols');
+  return 'The summary includes ' + checkList(fields) +
+    '. Names, addresses, operators, process IDs, ports and exact times stay private.';
+}
 function ivValidate(action, state) {
   aiValidateSession(action, state);
   const s = ivSession;
@@ -19391,7 +19410,7 @@ function ivShow(s, d, initial, scroll = 0) {
   s.tab = 0;
   s.owners = 'name';
   s.signatures = new Map();
-  // Negative index keeps the local snapshot out of all model citation indices.
+  // Only a separately approved snapshot run can cite the negative index.
   const button = (item, i) =>
     `<button data-iv-section="${esc(item.section)}" data-item="${i}" aria-controls="ivEvidence">
       <span><strong>${esc(item.title)}</strong>${esc(item.text)}</span>${icon('chevron-right')}
@@ -19405,8 +19424,9 @@ function ivShow(s, d, initial, scroll = 0) {
       ${s.history.length ? '<button id="ivBack">' + icon('arrow-left') + 'Back</button>' : s.nested ? ivReturn : ''}
       <div><h1 id="ivHeading" title="${esc(label)}">${esc(label)}</h1><p>${esc(title)}</p>
       </div>
-      ${site ? '' : aiHeader()}
+      ${site ? '' : aiHeader(saved, s.live)}
       <button id="ivShare" aria-haspopup="dialog" ${s.live ? '' : 'disabled'}>${icon('share-2')}Share this case</button>
+      ${saved ? `<button id="ivShareSaved" aria-haspopup="dialog" ${s.live ? '' : 'disabled'}>${icon('share-2')}Share snapshot</button>` : ''}
       ${s.nested && !s.history.length ? '' : `<button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>`}
     </div>
     <div class="ivStrip${site ? ' withTrace' : ''}">
@@ -19423,7 +19443,7 @@ function ivShow(s, d, initial, scroll = 0) {
     </div>
     <div class="ivFooter">
       <span id="ivNote" role="status">${esc(note)}</span>${site ? '' : aiOption()}
-      ${saved ? '<span class="ivSavedExpiry">Local only · Excluded from AI and case sharing · Expires by ' + ts(d.saved.expires, true) + '</span>' : ''}
+      ${saved ? '<span class="ivSavedExpiry">' + (s.live ? 'Local AI and MCP each need separate approval' : 'Resume monitoring to run AI or share this snapshot') + ' · Expires by ' + ts(d.saved.expires, true) + '</span>' : ''}
     </div>
   </section>`;
   ivView(s, saved && initial === 'saved' ? -1 : Math.max(0, d.findings.indexOf(initial)));
@@ -19721,8 +19741,13 @@ function ivAlertRows(s, f) {
   }
 }
 function ivView(s, index) {
-  if (s.ai) aiShow(s, false);
   const saved = index === -1;
+  if (saved && !s.data.saved) return;
+  if (s.section && saved !== (s.section.section === 'saved')) {
+    // A grant or a running job belongs to exactly one evidence source.
+    agentRelease(s);
+    aiReset(s);
+  } else if (s.ai) aiShow(s, false);
   const item = saved ? { section: 'saved' } : s.items[index];
   if (s.data.saved) {
     ivDialog.querySelector('.ivShell').classList.toggle('ivLocal', saved);
@@ -19756,7 +19781,7 @@ ivDialog.addEventListener('click', (e) => {
   if (e.target === ivDialog || b?.id === 'ivClose') return ivClose();
   if (!b || s.pending) return;
   if (b.dataset.ivOwners || b.dataset.ivVerify) return ivOwnerAction(s, b);
-  if (b.id === 'ivShare') return agentOpen(b, s);
+  if (b.id === 'ivShare' || b.id === 'ivShareSaved') return agentOpen(b, s);
   if (b.id === 'ivBack') {
     const prev = s.history.pop();
     return ivShow(s, prev.data, prev.section, prev.scroll);
@@ -19953,7 +19978,7 @@ async function ivOwnerAction(s, button) {
 }
 
 // The browser sends only a case revision and a job handle. All model calls
-// and evidence selection belong to the engine. Opt-in lasts one session.
+// and evidence selection belong to the engine. Saved evidence is opt-in per run.
 let aiAutomatic = false;
 function aiValidateSession(action, state) {
   if (
@@ -19971,15 +19996,16 @@ function aiValidateSession(action, state) {
   if (s?.watch && state.now >= s.opened && state.now - state.retention <= s.oldest) aiWatchTick(s, state);
 }
 
-function aiHeader() {
+function aiHeader(saved, live) {
   return `<section class="aiHeader">
     <span id="aiPrivacy">Local Ollama · Qwen3 8B<small>Names and addresses omitted</small></span>
     <button id="aiOpen" aria-controls="aiPanel" aria-expanded="false" aria-describedby="aiPrivacy">Run local AI</button>
+    ${saved ? `<button id="aiSaved" aria-controls="aiPanel" aria-expanded="false" aria-describedby="aiPrivacy" ${live ? '' : 'disabled'}>Run local AI</button>` : ''}
   </section>`;
 }
 function aiOption() {
   return `<div id="aiWatch" hidden></div><label class="aiOption"><input type="checkbox" id="aiAuto" aria-describedby="aiPrivacy"
-    ${aiAutomatic ? 'checked' : ''}>Run AI on alerts I open for investigation this session</label>`;
+    ${aiAutomatic ? 'checked' : ''}>Run AI on alerts I open this session, excluding saved snapshots</label>`;
 }
 function aiPanel() {
   return `<section id="aiPanel" aria-labelledby="aiTitle" hidden>
@@ -20000,8 +20026,20 @@ const aiTitles = {
   failed: 'AI unavailable',
   cancelled: 'Investigation stopped',
 };
+const aiSavedChecks = {
+  saved_minute: 'Flagged minute',
+  saved_trace: 'Saved senders',
+  saved_follow: 'Later uploads',
+  saved_resource: 'Resource use',
+  saved_listener: 'Listening sockets',
+  saved_peers: 'Saved destinations',
+};
+function aiSavedFacts(steps) {
+  const facts = steps.filter((r) => r.key !== 'saved_minute' || steps.length === 1);
+  return facts.map((r) => '<h3>' + aiSavedChecks[r.key] + '</h3><p>' + esc(r.text) + '</p>').join('');
+}
 function aiShow(s, visible) {
-  const button = el('aiOpen');
+  const button = el(s.ai.saved ? 'aiSaved' : 'aiOpen');
   button.setAttribute('aria-expanded', visible);
   button.textContent = visible ? 'View evidence' : 'Back to AI';
   el('ivEvidence').hidden = visible;
@@ -20009,25 +20047,25 @@ function aiShow(s, visible) {
   el('ivFindings')
     .querySelectorAll('[data-item]')
     .forEach((b) => {
-      b.setAttribute('aria-pressed', !visible && s.items[+b.dataset.item] === s.section);
+      b.setAttribute('aria-pressed', !visible && (s.ai.saved ? b.dataset.item === '-1' : s.items[+b.dataset.item] === s.section));
     });
 }
 
 function aiRender(s) {
-  const { status, steps, result, error, model } = s.ai;
+  const { status, steps, result, error, model, saved } = s.ai;
   const running = status === 'running';
-  el('aiTitle').textContent = aiTitles[status];
+  el('aiTitle').textContent = saved && result ? 'Snapshot analysis' : aiTitles[status];
   el('aiModel').textContent = model;
   el('aiAction').textContent = running ? 'Stop' : result ? 'Run again' : 'Retry';
   el('aiPanel').dataset.status = status;
-  el('aiRefresh').hidden = !result;
-  if (result && !s.watch) aiWatchView(s);
+  el('aiRefresh').hidden = !result || saved;
+  if (!saved && result && !s.watch) aiWatchView(s);
   const details = el('aiReadout');
   const transfer = steps.find((step) => step.key === 'transfer');
   const links = [...new Set([...(result?.citations || []), ...(transfer ? [transfer.finding] : [])])]
     .map(
       (i) =>
-        `<button data-ai-find="${i}" aria-controls="ivEvidence">${esc(s.items[i].title)}${icon('arrow-up-right')}</button>`,
+        `<button data-ai-find="${i}" aria-controls="ivEvidence">${esc(saved ? ivSections.saved : s.items[i].title)}${icon('arrow-up-right')}</button>`,
     )
     .join('');
   // Only validated indices refer to actions. Labels, model prose and
@@ -20035,12 +20073,13 @@ function aiRender(s) {
   const match = steps.find((step) => step.key === 'socket_link');
   const body = result
     ? `<p class="aiSummary">${esc(result.summary)}</p>
+       ${saved ? aiSavedFacts(steps) : ''}
        ${match ? '<h3>Socket check</h3><p>' + esc(match.text) + '</p>' : ''}
        ${transfer ? '<h3>Earlier uploads</h3><p>' + esc(transfer.text) + '</p>' : ''}
        <h3>What remains unclear</h3><p>${esc(result.uncertainty)}</p>
        <div class="aiSources" role="group" aria-label="Cited evidence">${links}</div>
-       <h3 class="aiRule">Sillage priority ${attention(s.data.assessment.level)}</h3>
-       <p>${esc(s.data.assessment.action)}</p>`
+       ${saved ? '' : `<h3 class="aiRule">Sillage priority ${attention(s.data.assessment.level)}</h3>
+       <p>${esc(s.data.assessment.action)}</p>`}`
     : error
       ? `<p role="alert">${esc(error)}</p>`
       : running
@@ -20070,7 +20109,7 @@ function aiRender(s) {
 }
 
 function aiValid(s, run, data) {
-  const validIndex = (i) => Number.isInteger(i) && i >= 0 && i < s.items.length;
+  const validIndex = (i) => run.saved ? i === -1 : Number.isInteger(i) && i >= 0 && i < s.items.length;
   const text = (v) => typeof v === 'string' && v.trim().length > 0;
   if (
     !data ||
@@ -20079,7 +20118,8 @@ function aiValid(s, run, data) {
     (run.job && data.job !== run.job) ||
     !Object.hasOwn(aiTitles, data.status) ||
     !Array.isArray(data.steps) ||
-    !data.steps.every((r) => r && text(r.label) && text(r.text) && validIndex(r.finding))
+    !data.steps.every((r) => r && text(r.label) && text(r.text) && validIndex(r.finding)
+      && (!run.saved || Object.hasOwn(aiSavedChecks, r.key)))
   )
     return false;
   if (data.status !== 'complete') return true;
@@ -20104,13 +20144,26 @@ function aiRelease(s) {
   run.status = 'cancelled';
   aiCancel(run.revision, run.job);
 }
+function aiReset(s) {
+  aiRelease(s);
+  s.ai = s.watch = null;
+  el('aiWatch').hidden = true;
+  el('aiWatch').replaceChildren();
+  el('aiPanel').outerHTML = aiPanel();
+  el('ivEvidence').hidden = false;
+  for (const button of ivDialog.querySelectorAll('.aiHeader button')) {
+    button.setAttribute('aria-expanded', 'false');
+    button.textContent = 'Run local AI';
+  }
+}
 async function aiRead(s, run) {
   const { revision, job } = run;
   const active = () => ivSession === s && s.ai === run && run.status === 'running';
   try {
     const data = await request(
       'investigator',
-      job ? { op: 'poll', revision, job } : { op: 'start', revision },
+      job ? { op: 'poll', revision, job }
+        : run.saved ? { op: 'startSnapshot', revision, approved: true } : { op: 'start', revision },
     );
     if (!active()) {
       // Closing or stopping can win the race with the initial reply.
@@ -20139,7 +20192,15 @@ async function aiRead(s, run) {
   }
 }
 function aiStart(s) {
-  const run = (s.ai = { revision: s.data.revision, status: 'running', steps: [], model: '' });
+  const saved = s.section.section === 'saved';
+  if (saved) {
+    const d = s.data;
+    const prompt = 'Run local AI once on this saved snapshot?\n\n' +
+      d.note.title + ' · ' + ts(d.note.t, true) + ' · Alert #' + d.note.id + '\n\n' +
+      'Ollama will run on this computer. ' + ivSavedDisclosure(d);
+    if (!ivSavedReady(s) || !confirm(prompt) || !ivSavedReady(s) || s.data !== d) return;
+  }
+  const run = (s.ai = { revision: s.data.revision, saved, status: 'running', steps: [], model: '' });
   aiShow(s, true);
   aiRender(s);
   aiRead(s, run);
@@ -20152,12 +20213,13 @@ ivDialog.addEventListener('click', (e) => {
   const s = ivSession,
     b = e.target.closest('button');
   if (!b || s?.data?.kind !== 'alert') return;
-  if (b.id === 'aiOpen') {
+  const saved = s.section.section === 'saved';
+  if (b.id === (saved ? 'aiSaved' : 'aiOpen')) {
     if (!s.ai) return aiStart(s);
     aiShow(s, el('aiPanel').hidden);
-  } else if (b.id === 'aiRefresh') {
+  } else if (!saved && b.id === 'aiRefresh') {
     aiRefresh(s);
-  } else if (b.dataset.watch) {
+  } else if (!saved && b.dataset.watch) {
     aiWatchAction(s, b.dataset.watch);
   } else if (b.id === 'aiAction') {
     if (s.ai.status !== 'running') return aiStart(s);
@@ -20195,6 +20257,7 @@ function aiChanges(a, b) {
 
 async function aiRefresh(s) {
   const old = s.data,
+    run = s.ai,
     n = old.note;
   s.watch = null;
   el('aiWatch').hidden = true;
@@ -20202,7 +20265,7 @@ async function aiRefresh(s) {
   el('ivNote').textContent = 'Refreshing evidence…';
   try {
     const d = await request('eventDetail', { note: n.id, app: n.app, time: n.t });
-    if (s !== ivSession) return;
+    if (s !== ivSession || s.ai !== run) return;
     if (
       !caseSame(n, d?.note) ||
       d.kind !== 'alert' ||
@@ -20238,7 +20301,7 @@ async function aiRefresh(s) {
       drawCase(caseState);
     }
   } catch (e) {
-    if (s !== ivSession) return;
+    if (s !== ivSession || s.ai !== run) return;
     el('ivNote').textContent = e.message;
     el('aiAction').disabled = el('aiRefresh').disabled = false;
     aiWatchView(s);
@@ -20366,14 +20429,16 @@ function agentSnapshot(state) {
 }
 function agentOpen(button, investigation = null) {
   if (agentSession) return;
+  const saved = investigation?.section?.section === 'saved';
+  if (saved !== (button.id === 'ivShareSaved') || (saved && !ivSavedReady(investigation))) return;
   if (investigation && !investigation.data?.shareId) {
-    el('ivNote').textContent = 'Reopen the investigation to share this case.';
+    toast('Reopen the investigation to share it.');
     return;
   }
-  const s = (agentSession = { button, investigation, data: investigation?.data });
+  const s = (agentSession = { button, investigation, data: investigation?.data, saved });
   agentDialog.innerHTML = `<div class="agHead">
     <div><span class="ivKicker">MCP · Read only</span>
-      <h1 id="agTitle" tabindex="-1">${investigation ? 'Share this case' : 'Agent access'}</h1></div>
+      <h1 id="agTitle" tabindex="-1">${saved ? 'Share snapshot' : investigation ? 'Share this case' : 'Agent access'}</h1></div>
     <button data-ag="close" aria-label="Close agent access">${icon('x')}</button>
     </div><div id="agBody" role="region" aria-label="Access controls">
     <div id="agNotice" role="status">Reading access settings…</div>
@@ -20410,6 +20475,7 @@ const agentScopes = {
   history: ['History', 'App totals, trends and comparisons'],
   alerts: ['Alerts', 'Rule, relative time and review status'],
   case: ['Single case', ''],
+  snapshot: ['Saved snapshot', ''],
 };
 const agentButton = (action, label, id = '') =>
   `<button data-ag="${action}" data-key="${esc(id)}">${esc(label)}</button>`;
@@ -20442,8 +20508,9 @@ function agentHome(s) {
     ${pending.length ? '<h3>Requests</h3>' + pending.map(agentRow).join('') : ''}
     ${!pending.length && live ? `<div class="agHelp"><h3>${enabled ? 'Connect a client' : 'Before you connect'}</h3>
        <p>Configure the Sillage MCP server in Codex or Claude. ${step}</p>
-       <p>${s.data ? 'Approval here covers this investigation only. Closing or changing the case ends that access.' :
-        'For a single alert or spike, open its investigation and choose Share this case.'} The listener turns off after five idle minutes.</p></div>` : ''}`;
+       <p>${s.saved ? 'Approve one redacted snapshot. Leaving the snapshot ends access.' :
+        s.data ? 'Only this investigation is shared. Saved snapshots require separate approval.' :
+        'Open an investigation to share one case or its saved snapshot.'} The listener turns off after five idle minutes.</p></div>` : ''}`;
 }
 
 function agentReview(s, item) {
@@ -20459,24 +20526,27 @@ function agentReview(s, item) {
     ${agentCode(item)}</div>
     <p>Client names are unverified. Deny unexpected requests and mismatched codes.</p>
     <label class="agChoice"><input type="checkbox" id="agMatch">The code matches the one in my client</label>
-    ${s.data ? `<h3>${subject} only</h3><p>${spike ?
+    ${s.saved ? `<h3><bdi>${esc(s.data.note.app)}</bdi> · ${ts(s.data.note.t, true)}</h3>
+      <p>${esc(s.data.note.title)}</p><p>${esc(ivSavedDisclosure(s.data))}</p>
+      <p>Access covers this snapshot only and ends when you leave it.</p>` :
+      s.data ? `<h3>${subject} only</h3><p>${spike ?
       'Traffic by destination, measured tab downloads and earlier peaks. Tabs and destinations use aliases.' :
-      'Findings, related rules, process and traffic totals, browser matches and connection errors. Sources and destinations use aliases.'}
+      'Findings, related rules, process and traffic totals, browser matches and connection errors. Sources and destinations use aliases. Saved snapshots are excluded.'}
       Changing or closing the investigation ends access.</p>` :
       `<fieldset><legend>Choose what to share</legend>${scopes}</fieldset>`}
     <div class="agLimits">${field('agDuration', 'Access lasts', [5, 15, 30])}
       ${s.data ? '' : field('agMinutes', 'Look back', [5, 15, 60])}</div>
-    ${spike ? '' : `<label class="agChoice"><input type="checkbox" id="agNames">Include app names</label>`}
+    ${spike || s.saved ? '' : `<label class="agChoice"><input type="checkbox" id="agNames">Include app names</label>`}
     <div class="agPreview"><h3>What the client can read</h3><p id="agPreview" role="status"></p>
-      <p>All chats using this connection share access. The client may send results to its provider or keep copies. Network addresses, hostnames and packet contents are excluded. App names can contain personal text.</p>
+      <p>All chats using this connection share access. The client may send results to its provider or keep copies.${s.saved ? '' : ' Network addresses, hostnames and packet contents are excluded. App names can contain personal text.'}</p>
     </div><div class="agActions">${agentButton('back', 'Back')}${agentButton('deny', 'Deny', item.id)}
       ${agentButton('approve', 'Allow access', item.id)}</div>`;
 }
 function agentSelection(s) {
-  const scopes = s.data ? ['case'] :
+  const scopes = s.saved ? ['snapshot'] : s.data ? ['case'] :
     Array.from(agentDialog.querySelectorAll('input[name="scope"]:checked'), (input) => input.value);
   return {
-    scopes, names: !!el('agNames')?.checked, minutes: +(el('agMinutes')?.value || 5),
+    scopes, names: !s.saved && !!el('agNames')?.checked, minutes: +(el('agMinutes')?.value || 5),
     duration: +el('agDuration').value,
     ...(s.data ? { revision: s.data.shareId } : {}),
   };
@@ -20584,6 +20654,8 @@ agentDialog.addEventListener('click', (e) => {
   if (!selection.scopes.length) return;
   if (s.investigation) {
     if (s.investigation !== ivSession || s.data !== ivSession.data || ivSession.pending) return agentClose();
+    if (s.saved !== (ivSession.section?.section === 'saved') || (s.saved && !ivSavedReady(ivSession)))
+      return agentClose();
     // A close during the round trip still releases this exact revision.
     s.investigation.sharedRevision = s.data.shareId;
   }

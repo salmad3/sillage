@@ -735,6 +735,7 @@ function mockBridge(f) {
     const snapshotMode = () => page.locator('[data-act=snapshotMode][aria-pressed=true]').getAttribute('data-val');
     assert.equal(await snapshotMode(), 'totals');
     assert.match(await page.innerText('#snapshotCount'), /2 of 256/);
+    assert.match(await page.innerText('#snapshotInfo'), /separate approval/i);
     cancel = true;
     await click('snapshotMode', 'details');
     assert.match(dialogs.at(-1), /process names.*public IP/i);

@@ -40,6 +40,21 @@ function ivCheckSaved(d) {
   // A delayed case reply can cross an erase or arrive while updates are held.
   if (d.saved && (!ivSavedValid(d, S) || (held && !ivSavedValid(d, held)))) delete d.saved;
 }
+function ivSavedReady(s) {
+  return s === ivSession && s.live && S.live && s.data.saved &&
+    ivSavedValid(s.data, S) && (!held || ivSavedValid(s.data, held));
+}
+function ivSavedDisclosure(d) {
+  const r = d.saved;
+  const fields = ['the alert rule', 'sampling coverage'];
+  if (r.good && !r.limited) fields.push('traffic totals');
+  if (r.peers.length) fields.push('ranked destinations');
+  if (r.trace) fields.push('sender and follow-up byte counts');
+  if (r.processes.length) fields.push('CPU and memory readings');
+  if (r.listeners.length) fields.push('listener protocols');
+  return 'The summary includes ' + checkList(fields) +
+    '. Names, addresses, operators, process IDs, ports and exact times stay private.';
+}
 function ivValidate(action, state) {
   aiValidateSession(action, state);
   const s = ivSession;
@@ -433,7 +448,7 @@ function ivShow(s, d, initial, scroll = 0) {
   s.tab = 0;
   s.owners = 'name';
   s.signatures = new Map();
-  // Negative index keeps the local snapshot out of all model citation indices.
+  // Only a separately approved snapshot run can cite the negative index.
   const button = (item, i) =>
     `<button data-iv-section="${esc(item.section)}" data-item="${i}" aria-controls="ivEvidence">
       <span><strong>${esc(item.title)}</strong>${esc(item.text)}</span>${icon('chevron-right')}
@@ -447,8 +462,9 @@ function ivShow(s, d, initial, scroll = 0) {
       ${s.history.length ? '<button id="ivBack">' + icon('arrow-left') + 'Back</button>' : s.nested ? ivReturn : ''}
       <div><h1 id="ivHeading" title="${esc(label)}">${esc(label)}</h1><p>${esc(title)}</p>
       </div>
-      ${site ? '' : aiHeader()}
+      ${site ? '' : aiHeader(saved, s.live)}
       <button id="ivShare" aria-haspopup="dialog" ${s.live ? '' : 'disabled'}>${icon('share-2')}Share this case</button>
+      ${saved ? `<button id="ivShareSaved" aria-haspopup="dialog" ${s.live ? '' : 'disabled'}>${icon('share-2')}Share snapshot</button>` : ''}
       ${s.nested && !s.history.length ? '' : `<button id="ivClose" title="Close investigation" aria-label="Close investigation">${icon('x')}</button>`}
     </div>
     <div class="ivStrip${site ? ' withTrace' : ''}">
@@ -465,7 +481,7 @@ function ivShow(s, d, initial, scroll = 0) {
     </div>
     <div class="ivFooter">
       <span id="ivNote" role="status">${esc(note)}</span>${site ? '' : aiOption()}
-      ${saved ? '<span class="ivSavedExpiry">Local only · Excluded from AI and case sharing · Expires by ' + ts(d.saved.expires, true) + '</span>' : ''}
+      ${saved ? '<span class="ivSavedExpiry">' + (s.live ? 'Local AI and MCP each need separate approval' : 'Resume monitoring to run AI or share this snapshot') + ' · Expires by ' + ts(d.saved.expires, true) + '</span>' : ''}
     </div>
   </section>`;
   ivView(s, saved && initial === 'saved' ? -1 : Math.max(0, d.findings.indexOf(initial)));
@@ -763,8 +779,13 @@ function ivAlertRows(s, f) {
   }
 }
 function ivView(s, index) {
-  if (s.ai) aiShow(s, false);
   const saved = index === -1;
+  if (saved && !s.data.saved) return;
+  if (s.section && saved !== (s.section.section === 'saved')) {
+    // A grant or a running job belongs to exactly one evidence source.
+    agentRelease(s);
+    aiReset(s);
+  } else if (s.ai) aiShow(s, false);
   const item = saved ? { section: 'saved' } : s.items[index];
   if (s.data.saved) {
     ivDialog.querySelector('.ivShell').classList.toggle('ivLocal', saved);
@@ -798,7 +819,7 @@ ivDialog.addEventListener('click', (e) => {
   if (e.target === ivDialog || b?.id === 'ivClose') return ivClose();
   if (!b || s.pending) return;
   if (b.dataset.ivOwners || b.dataset.ivVerify) return ivOwnerAction(s, b);
-  if (b.id === 'ivShare') return agentOpen(b, s);
+  if (b.id === 'ivShare' || b.id === 'ivShareSaved') return agentOpen(b, s);
   if (b.id === 'ivBack') {
     const prev = s.history.pop();
     return ivShow(s, prev.data, prev.section, prev.scroll);

@@ -41,14 +41,16 @@ function agentSnapshot(state) {
 }
 function agentOpen(button, investigation = null) {
   if (agentSession) return;
+  const saved = investigation?.section?.section === 'saved';
+  if (saved !== (button.id === 'ivShareSaved') || (saved && !ivSavedReady(investigation))) return;
   if (investigation && !investigation.data?.shareId) {
-    el('ivNote').textContent = 'Reopen the investigation to share this case.';
+    toast('Reopen the investigation to share it.');
     return;
   }
-  const s = (agentSession = { button, investigation, data: investigation?.data });
+  const s = (agentSession = { button, investigation, data: investigation?.data, saved });
   agentDialog.innerHTML = `<div class="agHead">
     <div><span class="ivKicker">MCP · Read only</span>
-      <h1 id="agTitle" tabindex="-1">${investigation ? 'Share this case' : 'Agent access'}</h1></div>
+      <h1 id="agTitle" tabindex="-1">${saved ? 'Share snapshot' : investigation ? 'Share this case' : 'Agent access'}</h1></div>
     <button data-ag="close" aria-label="Close agent access">${icon('x')}</button>
     </div><div id="agBody" role="region" aria-label="Access controls">
     <div id="agNotice" role="status">Reading access settings…</div>
@@ -85,6 +87,7 @@ const agentScopes = {
   history: ['History', 'App totals, trends and comparisons'],
   alerts: ['Alerts', 'Rule, relative time and review status'],
   case: ['Single case', ''],
+  snapshot: ['Saved snapshot', ''],
 };
 const agentButton = (action, label, id = '') =>
   `<button data-ag="${action}" data-key="${esc(id)}">${esc(label)}</button>`;
@@ -117,8 +120,9 @@ function agentHome(s) {
     ${pending.length ? '<h3>Requests</h3>' + pending.map(agentRow).join('') : ''}
     ${!pending.length && live ? `<div class="agHelp"><h3>${enabled ? 'Connect a client' : 'Before you connect'}</h3>
        <p>Configure the Sillage MCP server in Codex or Claude. ${step}</p>
-       <p>${s.data ? 'Approval here covers this investigation only. Closing or changing the case ends that access.' :
-        'For a single alert or spike, open its investigation and choose Share this case.'} The listener turns off after five idle minutes.</p></div>` : ''}`;
+       <p>${s.saved ? 'Approve one redacted snapshot. Leaving the snapshot ends access.' :
+        s.data ? 'Only this investigation is shared. Saved snapshots require separate approval.' :
+        'Open an investigation to share one case or its saved snapshot.'} The listener turns off after five idle minutes.</p></div>` : ''}`;
 }
 
 function agentReview(s, item) {
@@ -134,24 +138,27 @@ function agentReview(s, item) {
     ${agentCode(item)}</div>
     <p>Client names are unverified. Deny unexpected requests and mismatched codes.</p>
     <label class="agChoice"><input type="checkbox" id="agMatch">The code matches the one in my client</label>
-    ${s.data ? `<h3>${subject} only</h3><p>${spike ?
+    ${s.saved ? `<h3><bdi>${esc(s.data.note.app)}</bdi> · ${ts(s.data.note.t, true)}</h3>
+      <p>${esc(s.data.note.title)}</p><p>${esc(ivSavedDisclosure(s.data))}</p>
+      <p>Access covers this snapshot only and ends when you leave it.</p>` :
+      s.data ? `<h3>${subject} only</h3><p>${spike ?
       'Traffic by destination, measured tab downloads and earlier peaks. Tabs and destinations use aliases.' :
-      'Findings, related rules, process and traffic totals, browser matches and connection errors. Sources and destinations use aliases.'}
+      'Findings, related rules, process and traffic totals, browser matches and connection errors. Sources and destinations use aliases. Saved snapshots are excluded.'}
       Changing or closing the investigation ends access.</p>` :
       `<fieldset><legend>Choose what to share</legend>${scopes}</fieldset>`}
     <div class="agLimits">${field('agDuration', 'Access lasts', [5, 15, 30])}
       ${s.data ? '' : field('agMinutes', 'Look back', [5, 15, 60])}</div>
-    ${spike ? '' : `<label class="agChoice"><input type="checkbox" id="agNames">Include app names</label>`}
+    ${spike || s.saved ? '' : `<label class="agChoice"><input type="checkbox" id="agNames">Include app names</label>`}
     <div class="agPreview"><h3>What the client can read</h3><p id="agPreview" role="status"></p>
-      <p>All chats using this connection share access. The client may send results to its provider or keep copies. Network addresses, hostnames and packet contents are excluded. App names can contain personal text.</p>
+      <p>All chats using this connection share access. The client may send results to its provider or keep copies.${s.saved ? '' : ' Network addresses, hostnames and packet contents are excluded. App names can contain personal text.'}</p>
     </div><div class="agActions">${agentButton('back', 'Back')}${agentButton('deny', 'Deny', item.id)}
       ${agentButton('approve', 'Allow access', item.id)}</div>`;
 }
 function agentSelection(s) {
-  const scopes = s.data ? ['case'] :
+  const scopes = s.saved ? ['snapshot'] : s.data ? ['case'] :
     Array.from(agentDialog.querySelectorAll('input[name="scope"]:checked'), (input) => input.value);
   return {
-    scopes, names: !!el('agNames')?.checked, minutes: +(el('agMinutes')?.value || 5),
+    scopes, names: !s.saved && !!el('agNames')?.checked, minutes: +(el('agMinutes')?.value || 5),
     duration: +el('agDuration').value,
     ...(s.data ? { revision: s.data.shareId } : {}),
   };
@@ -259,6 +266,8 @@ agentDialog.addEventListener('click', (e) => {
   if (!selection.scopes.length) return;
   if (s.investigation) {
     if (s.investigation !== ivSession || s.data !== ivSession.data || ivSession.pending) return agentClose();
+    if (s.saved !== (ivSession.section?.section === 'saved') || (s.saved && !ivSavedReady(ivSession)))
+      return agentClose();
     // A close during the round trip still releases this exact revision.
     s.investigation.sharedRevision = s.data.shareId;
   }

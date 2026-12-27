@@ -9,7 +9,8 @@
 .topnav .utilities #agentStatus[data-active='yes'] {
   background: var(--selection);
 }
-#ivShare {
+#ivShare,
+#ivShareSaved {
   border: 1px solid var(--stroke);
   border-radius: var(--r);
 }

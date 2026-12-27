@@ -1,5 +1,5 @@
 // The browser sends only a case revision and a job handle. All model calls
-// and evidence selection belong to the engine. Opt-in lasts one session.
+// and evidence selection belong to the engine. Saved evidence is opt-in per run.
 let aiAutomatic = false;
 function aiValidateSession(action, state) {
   if (
@@ -17,15 +17,16 @@ function aiValidateSession(action, state) {
   if (s?.watch && state.now >= s.opened && state.now - state.retention <= s.oldest) aiWatchTick(s, state);
 }
 
-function aiHeader() {
+function aiHeader(saved, live) {
   return `<section class="aiHeader">
     <span id="aiPrivacy">Local Ollama · Qwen3 8B<small>Names and addresses omitted</small></span>
     <button id="aiOpen" aria-controls="aiPanel" aria-expanded="false" aria-describedby="aiPrivacy">Run local AI</button>
+    ${saved ? `<button id="aiSaved" aria-controls="aiPanel" aria-expanded="false" aria-describedby="aiPrivacy" ${live ? '' : 'disabled'}>Run local AI</button>` : ''}
   </section>`;
 }
 function aiOption() {
   return `<div id="aiWatch" hidden></div><label class="aiOption"><input type="checkbox" id="aiAuto" aria-describedby="aiPrivacy"
-    ${aiAutomatic ? 'checked' : ''}>Run AI on alerts I open for investigation this session</label>`;
+    ${aiAutomatic ? 'checked' : ''}>Run AI on alerts I open this session, excluding saved snapshots</label>`;
 }
 function aiPanel() {
   return `<section id="aiPanel" aria-labelledby="aiTitle" hidden>
@@ -46,8 +47,20 @@ const aiTitles = {
   failed: 'AI unavailable',
   cancelled: 'Investigation stopped',
 };
+const aiSavedChecks = {
+  saved_minute: 'Flagged minute',
+  saved_trace: 'Saved senders',
+  saved_follow: 'Later uploads',
+  saved_resource: 'Resource use',
+  saved_listener: 'Listening sockets',
+  saved_peers: 'Saved destinations',
+};
+function aiSavedFacts(steps) {
+  const facts = steps.filter((r) => r.key !== 'saved_minute' || steps.length === 1);
+  return facts.map((r) => '<h3>' + aiSavedChecks[r.key] + '</h3><p>' + esc(r.text) + '</p>').join('');
+}
 function aiShow(s, visible) {
-  const button = el('aiOpen');
+  const button = el(s.ai.saved ? 'aiSaved' : 'aiOpen');
   button.setAttribute('aria-expanded', visible);
   button.textContent = visible ? 'View evidence' : 'Back to AI';
   el('ivEvidence').hidden = visible;
@@ -55,25 +68,25 @@ function aiShow(s, visible) {
   el('ivFindings')
     .querySelectorAll('[data-item]')
     .forEach((b) => {
-      b.setAttribute('aria-pressed', !visible && s.items[+b.dataset.item] === s.section);
+      b.setAttribute('aria-pressed', !visible && (s.ai.saved ? b.dataset.item === '-1' : s.items[+b.dataset.item] === s.section));
     });
 }
 
 function aiRender(s) {
-  const { status, steps, result, error, model } = s.ai;
+  const { status, steps, result, error, model, saved } = s.ai;
   const running = status === 'running';
-  el('aiTitle').textContent = aiTitles[status];
+  el('aiTitle').textContent = saved && result ? 'Snapshot analysis' : aiTitles[status];
   el('aiModel').textContent = model;
   el('aiAction').textContent = running ? 'Stop' : result ? 'Run again' : 'Retry';
   el('aiPanel').dataset.status = status;
-  el('aiRefresh').hidden = !result;
-  if (result && !s.watch) aiWatchView(s);
+  el('aiRefresh').hidden = !result || saved;
+  if (!saved && result && !s.watch) aiWatchView(s);
   const details = el('aiReadout');
   const transfer = steps.find((step) => step.key === 'transfer');
   const links = [...new Set([...(result?.citations || []), ...(transfer ? [transfer.finding] : [])])]
     .map(
       (i) =>
-        `<button data-ai-find="${i}" aria-controls="ivEvidence">${esc(s.items[i].title)}${icon('arrow-up-right')}</button>`,
+        `<button data-ai-find="${i}" aria-controls="ivEvidence">${esc(saved ? ivSections.saved : s.items[i].title)}${icon('arrow-up-right')}</button>`,
     )
     .join('');
   // Only validated indices refer to actions. Labels, model prose and
@@ -81,12 +94,13 @@ function aiRender(s) {
   const match = steps.find((step) => step.key === 'socket_link');
   const body = result
     ? `<p class="aiSummary">${esc(result.summary)}</p>
+       ${saved ? aiSavedFacts(steps) : ''}
        ${match ? '<h3>Socket check</h3><p>' + esc(match.text) + '</p>' : ''}
        ${transfer ? '<h3>Earlier uploads</h3><p>' + esc(transfer.text) + '</p>' : ''}
        <h3>What remains unclear</h3><p>${esc(result.uncertainty)}</p>
        <div class="aiSources" role="group" aria-label="Cited evidence">${links}</div>
-       <h3 class="aiRule">Sillage priority ${attention(s.data.assessment.level)}</h3>
-       <p>${esc(s.data.assessment.action)}</p>`
+       ${saved ? '' : `<h3 class="aiRule">Sillage priority ${attention(s.data.assessment.level)}</h3>
+       <p>${esc(s.data.assessment.action)}</p>`}`
     : error
       ? `<p role="alert">${esc(error)}</p>`
       : running
@@ -116,7 +130,7 @@ function aiRender(s) {
 }
 
 function aiValid(s, run, data) {
-  const validIndex = (i) => Number.isInteger(i) && i >= 0 && i < s.items.length;
+  const validIndex = (i) => run.saved ? i === -1 : Number.isInteger(i) && i >= 0 && i < s.items.length;
   const text = (v) => typeof v === 'string' && v.trim().length > 0;
   if (
     !data ||
@@ -125,7 +139,8 @@ function aiValid(s, run, data) {
     (run.job && data.job !== run.job) ||
     !Object.hasOwn(aiTitles, data.status) ||
     !Array.isArray(data.steps) ||
-    !data.steps.every((r) => r && text(r.label) && text(r.text) && validIndex(r.finding))
+    !data.steps.every((r) => r && text(r.label) && text(r.text) && validIndex(r.finding)
+      && (!run.saved || Object.hasOwn(aiSavedChecks, r.key)))
   )
     return false;
   if (data.status !== 'complete') return true;
@@ -150,13 +165,26 @@ function aiRelease(s) {
   run.status = 'cancelled';
   aiCancel(run.revision, run.job);
 }
+function aiReset(s) {
+  aiRelease(s);
+  s.ai = s.watch = null;
+  el('aiWatch').hidden = true;
+  el('aiWatch').replaceChildren();
+  el('aiPanel').outerHTML = aiPanel();
+  el('ivEvidence').hidden = false;
+  for (const button of ivDialog.querySelectorAll('.aiHeader button')) {
+    button.setAttribute('aria-expanded', 'false');
+    button.textContent = 'Run local AI';
+  }
+}
 async function aiRead(s, run) {
   const { revision, job } = run;
   const active = () => ivSession === s && s.ai === run && run.status === 'running';
   try {
     const data = await request(
       'investigator',
-      job ? { op: 'poll', revision, job } : { op: 'start', revision },
+      job ? { op: 'poll', revision, job }
+        : run.saved ? { op: 'startSnapshot', revision, approved: true } : { op: 'start', revision },
     );
     if (!active()) {
       // Closing or stopping can win the race with the initial reply.
@@ -185,7 +213,15 @@ async function aiRead(s, run) {
   }
 }
 function aiStart(s) {
-  const run = (s.ai = { revision: s.data.revision, status: 'running', steps: [], model: '' });
+  const saved = s.section.section === 'saved';
+  if (saved) {
+    const d = s.data;
+    const prompt = 'Run local AI once on this saved snapshot?\n\n' +
+      d.note.title + ' · ' + ts(d.note.t, true) + ' · Alert #' + d.note.id + '\n\n' +
+      'Ollama will run on this computer. ' + ivSavedDisclosure(d);
+    if (!ivSavedReady(s) || !confirm(prompt) || !ivSavedReady(s) || s.data !== d) return;
+  }
+  const run = (s.ai = { revision: s.data.revision, saved, status: 'running', steps: [], model: '' });
   aiShow(s, true);
   aiRender(s);
   aiRead(s, run);
@@ -198,12 +234,13 @@ ivDialog.addEventListener('click', (e) => {
   const s = ivSession,
     b = e.target.closest('button');
   if (!b || s?.data?.kind !== 'alert') return;
-  if (b.id === 'aiOpen') {
+  const saved = s.section.section === 'saved';
+  if (b.id === (saved ? 'aiSaved' : 'aiOpen')) {
     if (!s.ai) return aiStart(s);
     aiShow(s, el('aiPanel').hidden);
-  } else if (b.id === 'aiRefresh') {
+  } else if (!saved && b.id === 'aiRefresh') {
     aiRefresh(s);
-  } else if (b.dataset.watch) {
+  } else if (!saved && b.dataset.watch) {
     aiWatchAction(s, b.dataset.watch);
   } else if (b.id === 'aiAction') {
     if (s.ai.status !== 'running') return aiStart(s);
@@ -241,6 +278,7 @@ function aiChanges(a, b) {
 
 async function aiRefresh(s) {
   const old = s.data,
+    run = s.ai,
     n = old.note;
   s.watch = null;
   el('aiWatch').hidden = true;
@@ -248,7 +286,7 @@ async function aiRefresh(s) {
   el('ivNote').textContent = 'Refreshing evidence…';
   try {
     const d = await request('eventDetail', { note: n.id, app: n.app, time: n.t });
-    if (s !== ivSession) return;
+    if (s !== ivSession || s.ai !== run) return;
     if (
       !caseSame(n, d?.note) ||
       d.kind !== 'alert' ||
@@ -284,7 +322,7 @@ async function aiRefresh(s) {
       drawCase(caseState);
     }
   } catch (e) {
-    if (s !== ivSession) return;
+    if (s !== ivSession || s.ai !== run) return;
     el('ivNote').textContent = e.message;
     el('aiAction').disabled = el('aiRefresh').disabled = false;
     aiWatchView(s);

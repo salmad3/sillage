@@ -16,7 +16,10 @@ function bridge({ f, windows }) {
   const group = f.triage.groups[0];
   const invalid = [];
   let deliver;
-  window.test = { invalid, hold: false, stale: false, reads: 0, tick: null };
+  window.test = {
+    invalid, hold: false, stale: false, reads: 0, tick: null,
+    detailReads: 0, eventReads: 0, now: f.snapshot.now, new: f.snapshot.new,
+  };
   // Exercise untrusted process labels without turning them into markup.
   if (windows) {
     const note = group.notes.find((note) => note.kind === 'burst');
@@ -36,7 +39,7 @@ function bridge({ f, windows }) {
     let data;
     switch (m.action) {
       case 'snapshot':
-        data = f.snapshot;
+        data = { ...f.snapshot, now: window.test.now, new: window.test.new };
         break;
       case 'icons':
         data = {};
@@ -59,15 +62,37 @@ function bridge({ f, windows }) {
       case 'triage':
         data = f.triage;
         break;
+      case 'history':
+        if (m.view === 'signals') {
+          window.test.eventReads++;
+          const rows = f.triage.groups.flatMap((g) => g.notes);
+          data = { rows, total: rows.length, offset: 0, span: m.span };
+        }
+        break;
       case 'investigate':
         if (m.app === group.app) data = (m.scope ? f.publicEvidence : f.reviewEvidence)[group.key];
         break;
       case 'eventDetail': {
+        window.test.detailReads++;
         data = [window.test.savedCase, f.cases[m.note], f.traffic.alert].find(
           (item) => item?.note.id === m.note && item.note.app === m.app && item.note.t === m.time,
         );
         break;
       }
+      case 'investigator':
+        if (m.op === 'startSnapshot' && m.approved && m.revision === window.test.savedCase?.revision) {
+          window.test.modelRuns = (window.test.modelRuns || 0) + 1;
+          data = {
+            revision: m.revision, job: 'saved-check', status: 'complete',
+            steps: [
+              { key: 'saved_minute', finding: -1, label: 'Saved minute', text: 'The minute was sampled.' },
+              { key: 'saved_trace', finding: -1, label: 'Saved senders', text: 'One IP received 8 KiB. <x-qa>' },
+              { key: 'saved_follow', finding: -1, label: 'Later samples', text: 'A further 2 KiB reached that IP.' },
+            ],
+            result: { summary: 'The upload was concentrated.', uncertainty: 'The service is unknown.', citations: [-1] },
+          };
+        }
+        break;
     }
     if (!data) {
       invalid.push(m);
@@ -242,6 +267,18 @@ async function exercise(browser, f, windows) {
   assert.notEqual(await dialog.getAttribute('aria-busy'), 'true');
   await page.evaluate(() => window.test.release());
   assert.equal(await dialog.innerText(), before);
+  // Six refreshes of a stale Review item would evict the pinned revision
+  // from both the local investigator and the MCP approval cache.
+  const reads = await page.evaluate(() => window.test.detailReads);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 6; ++i) {
+      window.test.now += 31;
+      await refresh();
+    }
+  });
+  assert.equal(await page.evaluate(() => S.now), f.snapshot.now + 186);
+  assert.equal(await page.evaluate(() => window.test.detailReads), reads);
+  assert.equal(await dialog.innerText(), before);
   await finding('peers');
   assert.ok((await highlighted.innerText()).includes(detail.peers[0].remote));
   assert.equal(await proof.locator('tbody tr').count(), detail.peers.length);
@@ -302,6 +339,8 @@ async function exercise(browser, f, windows) {
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(await page.locator(explain + ':focus').count(), 1);
+  await page.evaluate(() => refresh());
+  await page.waitForFunction((n) => window.test.detailReads > n, reads);
 
   await click(explain);
   await finding('transfer');
@@ -362,7 +401,24 @@ async function exercise(browser, f, windows) {
   assert.equal(await highlighted.count(), 0, 'An unconfirmed listener cannot identify a trigger');
   await closeAlert();
 
-  // Saved evidence is a local view, outside the finding indices used by AI.
+  // All events has no queue timer. A new alert must still refresh the list
+  // behind a detached investigation without replacing its pinned evidence.
+  await click('#pages [data-val="signals"]');
+  await click('[data-act=reviewMode][data-val=events]');
+  await page.locator('#content .signal').first().waitFor();
+  await openAlert(detail);
+  const events = await page.evaluate(() => window.test.eventReads);
+  const pinned = await page.evaluate(() => window.test.detailReads);
+  await page.evaluate(async () => {
+    window.test.new++;
+    await refresh();
+  });
+  assert.equal(await page.evaluate(() => window.test.eventReads), events + 1);
+  assert.equal(await page.evaluate(() => window.test.detailReads), pinned);
+  await closeAlert();
+  await page.evaluate(() => window.__go(1));
+
+  // Snapshot actions have separate approvals and never inherit session AI.
   const at = burst.t, expires = at - 60 + 86400;
   const saved = {
     at, expires, revision: 4, mode: 'details', scope: 'Internet', limited: false,
@@ -389,6 +445,8 @@ async function exercise(browser, f, windows) {
   assert.match(await proof.innerText(), /10\.0 KiB/);
   assert.equal(await dialog.locator('x-qa, [data-iv-verify]').count(), 0);
   assert.equal(await dialog.locator('#ivShare:visible, #aiOpen:visible, #aiAuto:visible').count(), 0);
+  assert.equal(await dialog.locator('#ivShareSaved:visible, #aiSaved:visible').count(), 2);
+  assert.match(await dialog.locator('.ivSavedExpiry').innerText(), /separate approval/i);
   await page.evaluate(() => {
     ivSession.watch = { since: S.now - 30, last: S.now - 30, until: S.now + 60 };
     ivValidate('snapshot', S);
@@ -398,9 +456,25 @@ async function exercise(browser, f, windows) {
   await page.setViewportSize({ width: 390, height: 844 });
   await fits();
   assert.ok(await proof.locator('#ivScroll').evaluate((n) => n.scrollWidth <= n.clientWidth + 1));
+  let disclosure;
+  page.once('dialog', (d) => {
+    disclosure = d.message();
+    return d.accept();
+  });
+  await dialog.locator('#aiSaved').press('Enter');
+  assert.match(disclosure, /sender.*follow-up/i);
+  assert.doesNotMatch(disclosure, /Uploader|2001:db8|Network <x-qa>/);
+  const analysis = dialog.locator('#aiReadout');
+  assert.match(await analysis.innerText(), /One IP received 8 KiB.*<x-qa>/);
+  assert.match(await analysis.innerText(), /A further 2 KiB/);
+  assert.equal(await analysis.locator('x-qa, details[open]').count(), 0);
+  await fits();
+  await analysis.locator('.aiSources button').click();
+  assert.equal(await snapshot.getAttribute('aria-pressed'), 'true');
   await page.setViewportSize(viewport);
   await finding('transfer');
   assert.equal(await dialog.locator('#ivShare:visible, #aiOpen:visible').count(), 2);
+  assert.equal(await dialog.locator('#ivShareSaved:visible, #aiSaved:visible').count(), 0);
   await closeAlert();
   await page.evaluate(() => {
     const d = window.test.savedCase;
@@ -443,6 +517,7 @@ async function exercise(browser, f, windows) {
   });
   await page.evaluate((n) => detachedCase(n), detail.note);
   await click('#caseDetached [data-act=caseSaved]');
+  assert.equal(await page.evaluate(() => ivSession.ai?.status), undefined);
   assert.match(await proof.innerText(), /Partial coverage/);
   assert.match(await proof.innerText(), /Totals only/);
   assert.doesNotMatch(await proof.innerText(), /Uploader|2001:db8/);
@@ -470,6 +545,7 @@ async function exercise(browser, f, windows) {
   assert.equal(await page.evaluate(() => !!caseState.detail.saved), false);
   await closeAlert();
   assert.deepEqual(await page.evaluate(() => window.test.invalid), []);
+  assert.equal(await page.evaluate(() => window.test.modelRuns), 1);
   assert.deepEqual(errors, []);
   await page.close();
 }

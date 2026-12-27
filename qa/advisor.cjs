@@ -271,9 +271,75 @@ async function exercise(browser, { snapshot, cases }, windows) {
   await open('listen');
   assert.equal(await auto.isChecked(), false);
   assert.equal((await calls()).length, prior + 2);
+
+  // Never carry automatic consent into saved evidence or transfer citations
+  // between an alert and its snapshot. Even retry requires a fresh decision.
+  const saved = page.locator('[data-iv-section=saved]');
+  const once = page.locator('#aiSaved');
+  const asks = [];
+  let accept = false;
+  page.on('dialog', (d) => {
+    asks.push(d.message());
+    return accept ? d.accept() : d.dismiss();
+  });
+  await auto.check();
+  await saved.press('Enter');
+  assert.equal(asks.length, 0);
+  assert.equal(await auto.isVisible(), false);
+  await once.press('Enter');
+  assert.match(asks[0], /once.*saved snapshot/i);
+  assert.match(asks[0], /Ollama/);
+  assert.match(asks[0], /New listening port/);
+  assert.equal((await calls()).length, prior + 2);
+  accept = true;
+  await once.click();
+  const approved = (await calls()).at(-1);
+  assert.equal(approved.op, 'startSnapshot');
+  assert.equal(approved.approved, true);
+  assert.equal(approved.revision, await page.evaluate(() => ivSession.data.revision));
+  const analysis = {
+    status: 'complete',
+    steps: [{ key: 'saved_minute', finding: -1, label: 'Saved minute', text: 'Only partial coverage.' }],
+    result: { ...result, citations: [-1] },
+  };
+  await answer(analysis);
+  assert.ok((await panel.innerText()).includes(analysis.steps[0].text));
+  assert.equal(await panel.locator('.aiRule').count(), 0);
+  assert.equal(await refresh.isVisible(), false);
+  assert.equal(await watch.isVisible(), false);
+  await panel.locator('.aiSources').getByRole('button', { name: 'Saved snapshot' }).click();
+  assert.equal(await saved.getAttribute('aria-pressed'), 'true');
+  await once.click();
+  assert.equal(asks.length, 2);
+  accept = false;
+  await control.click();
+  assert.equal(asks.length, 3);
+  assert.equal((await calls()).length, prior + 3);
+  accept = true;
+  await control.click();
+  await answer(done);
+  await panel.getByRole('alert').waitFor();
+  await control.click();
+  await page.locator('[data-iv-section=windows]').click();
+  await answer({ status: 'running', job: 'late-snapshot' });
+  const late = (await calls()).at(-1);
+  assert.equal(late.op, 'cancel');
+  assert.equal(late.job, 'late-snapshot');
+  assert.equal(await panel.isVisible(), false);
+  assert.equal(await toggle.innerText(), 'Run local AI');
+  await saved.click();
+  await once.click();
+  await answer({ status: 'running', job: 'erased-snapshot' });
+  await page.evaluate(() => ivValidate('snapshot', {
+    ...S, alertSnapshots: { ...S.alertSnapshots, revision: S.alertSnapshots.revision + 1 },
+  }));
+  assert.equal(await panel.count(), 0);
+  assert.equal((await calls()).at(-1).job, 'erased-snapshot');
+  assert.equal((await calls()).at(-1).op, 'cancel');
   for (const m of await calls()) {
     const expected = ['action', 'id', 'op', 'revision'];
     if (m.op === 'watch') expected.push('since');
+    else if (m.op === 'startSnapshot') expected.push('approved');
     else if (m.op !== 'start') expected.push('job');
     assert.deepEqual(Object.keys(m).sort(), expected.sort());
   }

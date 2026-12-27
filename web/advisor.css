@@ -12,27 +12,27 @@
   text-align: right;
   color: var(--ink2);
 }
-#aiOpen,
+.aiHeader button,
 #aiAction {
   font-weight: 535;
   border-color: var(--stroke);
   border-radius: var(--r);
 }
-#aiOpen {
+.aiHeader button {
   transition: none;
   background: var(--fg);
   color: var(--bg);
   border-color: transparent;
   padding-inline: 14px;
 }
-#aiOpen:hover {
+.aiHeader button:hover {
   background: var(--ink2);
 }
-#aiOpen[aria-expanded='true'] {
+.aiHeader button[aria-expanded='true'] {
   background: var(--tint);
   color: var(--fg);
 }
-#aiOpen[aria-expanded='true']:hover {
+.aiHeader button[aria-expanded='true']:hover {
   background: var(--track);
 }
 .aiOption {
