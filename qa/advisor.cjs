@@ -17,6 +17,7 @@ function bridge({ snapshot, cases, windows }) {
     const reply = (data) =>
       queueMicrotask(() => deliver({ id: m.id, ok: true, data: structuredClone(data) }));
     if (m.action === 'snapshot') return reply(snapshot);
+    if (m.action === 'liveGraph') return reply({ epoch: snapshot.epoch, points: [] });
     if (m.action === 'icons') return reply({});
     if (m.action === 'eventDetail') return reply(cases[m.note]);
     if (m.action !== 'investigator') throw Error('Unexpected request ' + m.action);

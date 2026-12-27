@@ -38,6 +38,10 @@ function bridge({ f, windows }) {
     }
     let data;
     switch (m.action) {
+      case 'liveGraph':
+        window.test.graphRead = true;
+        data = { epoch: f.snapshot.epoch, points: [] };
+        break;
       case 'snapshot':
         data = { ...f.snapshot, now: window.test.now, new: window.test.new };
         break;
@@ -385,6 +389,11 @@ async function exercise(browser, f, windows) {
   await proof.waitFor();
   await page.evaluate(() => window.__go(1));
   await page.locator('#sharedPlot svg').waitFor();
+  // Review advanced the clock by 186 seconds without adding a poll.
+  // Exercise the next Monitor tick even on a fast runner.
+  await page.evaluate(() => window.__backgroundRefresh());
+  assert.equal(await page.evaluate(() => window.test.graphRead), true);
+  assert.equal(await page.evaluate(() => S.sample.ts), f.snapshot.sample.ts);
   assert.equal(await dialog.isVisible(), false);
   assert.equal(await proof.count(), 0);
 
