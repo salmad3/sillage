@@ -2,33 +2,47 @@
 
 from pathlib import Path
 import re
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scope.components import desktop_title
+
+REPO = "https://github.com/salmad3/sillage"
+WINDOWS = ROOT / "packages/windows/workbench.md"
 GUIDES = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
 
 
 class DocumentationTests(unittest.TestCase):
     def test_downloads_point_to_the_published_release(self):
         version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
-        self.assertRegex(version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
+        title = desktop_title(version)
+        release = title if title != "Sillage" else f"Sillage {version}"
         readme = (ROOT / "README.md").read_text()
         guide = (ROOT / "docs/guide.md").read_text()
-        # The next desktop build can ship in CI before a release is published.
-        self.assertIn(f"Sillage {version}", guide)
-        release = re.search(
-            r"\[Sillage (\d+\.\d+\.\d+)\]\(https://github.com/salmad3/sillage/releases/tag/v\1\)", readme
-        )
-        self.assertIsNotNone(release)
-        published = release.group(1)
-        self.assertLessEqual(tuple(map(int, published.split("."))), tuple(map(int, version.split("."))))
-        version = published
-        base = f"https://github.com/salmad3/sillage/releases/download/v{version}/"
-        for target in ("macos-universal", "windows-x64", "windows-arm64"):
-            self.assertIn(base + f"Sillage-{version}-{target}.zip", readme)
-        for doc in (readme, guide):
-            self.assertIn(base + "SHA256SUMS", doc)
-        self.assertIn(f"Sillage {version}", guide)
+        self.assertEqual(readme.splitlines()[0], f"# {title}")
+        self.assertIn(f"[{release}]({REPO}/releases/tag/v{version})", readme)
+        for doc in (guide, (ROOT / "docs/mcp.md").read_text(), WINDOWS.read_text()):
+            self.assertIn(release, doc)
+        assets = [f"Sillage-{version}-{target}.zip"
+                  for target in ("macos-universal", "windows-x64", "windows-arm64")]
+        base = f"{REPO}/releases/download/v{version}/"
+        links = re.findall(rf"\]\(({re.escape(REPO)}/releases/download/[^)]+)\)", readme)
+        self.assertCountEqual(links, [base + name for name in [*assets, "SHA256SUMS"]])
+        self.assertIn(f"[SHA256SUMS]({base}SHA256SUMS)", guide)
+        self.assertCountEqual(re.findall(r"Sillage-[^\s/]+\.zip", guide), assets)
+
+    def test_windows_package_links_to_the_matching_source(self):
+        version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+        base = f"{REPO}/blob/v{version}/"
+        for link in re.findall(r"\]\(([^)]+)\)", WINDOWS.read_text()):
+            with self.subTest(link=link):
+                # The ZIP contains this page without the rest of the repository.
+                self.assertTrue(link.startswith("https://"))
+                if link.startswith(REPO + "/"):
+                    self.assertTrue(link.startswith(base))
+                    self.assertTrue((ROOT / link[len(base):].split("#")[0]).is_file())
 
     def test_local_targets_and_sections(self):
         for doc in GUIDES:

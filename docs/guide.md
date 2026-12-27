@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Changes](#see-what-changed) · [Review](#review-unusual-activity) · [Local AI](#use-the-local-investigator) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Runs](#record-a-command) · [Privacy](#coverage-and-privacy)
 
-[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 2.16.0, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
+[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 1.0.0 Beta 1, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -10,16 +10,16 @@ Screenshots in this guide use fictional apps and simulated traffic.
 
 ## Upgrade Sillage
 
+If you use Sillage 2.x, install this beta manually. Version numbering restarts at 1.0.0 Beta 1, so the new build has a lower number than yours.
+
 [Verify the new ZIP](#verify-a-download) and quit Sillage before replacing the app. Open the new version under the same account to continue using your local history. Sillage stores the database outside the application folder.
 
 - On macOS, replace `Sillage.app` in `~/Applications`.
-- On Windows, extract the entire ZIP into a new folder and open `Sillage.exe` there. If you use the full [Packet Lab](../packages/windows/workbench.md#packet-lab), run **Set up Packet Lab.cmd** in the new folder with Sillage closed.
+- On Windows, extract the entire ZIP into a new folder and open `Sillage.exe` there. If you use the full [Packet Lab](../packages/windows/workbench.md#packet-lab), run **Set up Packet Lab.cmd** in the new folder with Sillage closed. Before removing the old folder, update any `PATH` entry and the Python and adapter paths in your MCP clients.
 
 If you use Site Inspector, choose **Settings → Request sources → Set up again** and reload the extension in each browser. The browser loads [Precision](#measure-one-tab) directly from its folder. Keep that folder in place or load the new copy in the browser before deleting the old one.
 
 ## Close the window
-
-*This will ship in the release after 2.16.0. In 2.16.0, closing the window quits Sillage.*
 
 The first time you close the window, Sillage asks whether to keep recording. **Settings → When you close the window** changes the answer.
 
@@ -30,7 +30,7 @@ The first time you close the window, Sillage asks whether to keep recording. **S
 
 ## Start with an unexpected transfer
 
-In the next release, **Graph only** means the physical traffic graph is ahead of saved history. Hover over the status to compare the two times. App details and peak searches use saved readings. Once history catches up, you can investigate the new part of the graph.
+**Graph only** means the physical traffic graph is ahead of saved history. Hover over the status to compare the two times. App details and peak searches use saved readings. Once history catches up, you can investigate the new part of the graph.
 
 1. In **Monitor**, move across either time track. Both readouts follow the same instant. The copper edge represents measured values. The gray lines show increasingly smoothed versions of the same data. Each track has its own vertical scale. Compare rates using the numbers on the right.
 2. Drag horizontally across a spike to open **Investigate**. Selecting a track label opens its peak. Clicking an alert marker opens the event investigation. With keyboard focus on the timeline, use **←** and **→** to scrub, hold **Shift** to extend and press **Return** to inspect.
@@ -47,8 +47,6 @@ In the next release, **Graph only** means the physical traffic graph is ahead of
 </p>
 
 ## See what changed
-
-*Changes will ship in the release after 2.16.0. [Build from source](development.md#platform-support) to use it now.*
 
 **Changes** compares each app with its own past and lists what it did for the first time that day.
 
@@ -82,8 +80,6 @@ The record stays on your computer for 90 days. It needs the seven-day history se
 
 ## See where your traffic goes
 
-*Map will ship in the release after 2.16.0. [Build from source](development.md#platform-support) to use it now.*
-
 **Map** draws the traffic of the last five minutes, or the last hour. Your apps are on the left and the companies they reached are on the right. A thicker line carried more data. Dots move along a line that is in use, toward the company when most of the traffic is going out.
 
 Select an app, a company or a network to follow its lines. The details below the map list its connections.
@@ -106,8 +102,6 @@ Sillage traces only when you choose the button, and only to addresses that an ap
 Sillage sees the traffic of this computer only. Other devices on your network don’t appear. On Windows, byte counts need administrator access. Without it, a dash replaces the amount and the lines still show who is in touch with whom.
 
 ## Find out why something is slow
-
-*This check will ship in the release after 2.16.0. [Build from source](development.md#platform-support) to use it now.*
 
 1. Open **Map** and choose **Is something slow?** You can also select a company on the map and choose **Is it slow?**
 2. Choose the company that feels slow, or **Everything**.
@@ -137,8 +131,6 @@ The check sends small test messages for about 15 seconds. They go to one address
 - It describes the moment it ran. If the trouble comes and goes, check again while you notice it.
 
 ## Keep a provider history
-
-*This history will ship in the release after 2.16.0. [Build from source](development.md#platform-support) to use it now.*
 
 Trouble that comes and goes is hard to show to a provider. Provider history records when it happened, for how long and where it began.
 
@@ -185,7 +177,7 @@ Provider history is off until you start it. While it is on, Sillage sends small 
 
 ## Interpret totals
 
-**Partial** means one or more rate sources have no reliable comparison yet. A dash means unavailable. A zero transfer rate means the sampled counters showed no measurable change. The charts leave gaps for unavailable rates. Historical readings from versions before 2.2 lack a separate physical counter availability marker, so their original coverage cannot be independently verified.
+**Partial** means one or more rate sources have no reliable comparison yet. A dash means unavailable. A zero transfer rate means the sampled counters showed no measurable change. The charts leave gaps for unavailable rates. Sillage cannot verify coverage for readings saved before the original 2.2 release. Those builds did not record whether physical counters were available.
 
 If a sample contains only part of the socket list, Sillage displays the rows it could read. It withholds unreliable rates and restarts measurement after a clean baseline. Transfers during the gap can go unmeasured. The burst detector needs time to learn again after a restart or failed source. A second live collector cannot share the same history folder.
 
@@ -202,7 +194,7 @@ If a sample contains only part of the socket list, Sillage displays the rows it 
    - **For context** includes a first public connection or a CPU or memory alert on its own.
 3. Read the timestamps and measurements in **Summary**. In **Wider view**, the timeline includes up to two minutes before and after the group. Check coverage for gaps. The last 15 minutes can have overall readings even when socket and process details are missing. **Inspect app** takes you to the app in Sillage.
 4. In **Wider view** for a transfer or a large number of connections, the orange line shows outgoing traffic. Vertical marks indicate events. Select an address to focus on that peer. Use **← Review** to return. “Before” compares the same app name over the preceding window, with at least 90% socket coverage in both equal periods. The filter above the figures identifies the traffic included. Public upload spikes, many public destinations and isolated first connections default to **Public IPs**. **All sockets** includes local traffic. The filter follows you into the timeline. Recorded events keep their original definitions. Use **↑** and **↓** to move between groups.
-5. Choose **Mark reviewed** to remove the group from the queue. In a source build the button shows how many events you’ll mark together. **Undo review** brings the group back. Reviewing leaves future alerts, traffic and firewall settings unchanged.
+5. Choose **Mark reviewed** to remove the group from the queue. The button shows how many events you’ll mark together. **Undo review** brings the group back. Reviewing leaves future alerts, traffic and firewall settings unchanged.
 
 If a port opened unexpectedly, check the app and its [incoming connection settings](https://support.apple.com/en-euro/guide/mac-help/mh34041/mac). For sustained CPU or memory use, compare the process with [Activity Monitor](https://support.apple.com/en-ca/guide/activity-monitor/actmntr1006/mac).
 
@@ -220,7 +212,7 @@ Change individual rules, thresholds or durations in **Settings → Alert rules**
 
 Choose an item in **Review**. A group can contain several events. Select the event by rule and time above the tabs. The default is the most actionable rule in the group. Click an alert marker in a timeline, an app’s recent alert in Monitor, or a row in **All events** for an individual investigation. Escape closes that view. Reading evidence leaves review status unchanged.
 
-Choose **Investigate** beside the assessment in 2.16.0 or **Open evidence** in a source build. **Largest recipient** and **Process evidence** rank addresses and processes separately for the flagged minute. The busiest process may have sent its data elsewhere.
+Choose **Open evidence** beside the assessment. **Largest recipient** and **Process evidence** rank addresses and processes separately for the flagged minute. The busiest process may have sent its data elsewhere.
 
 When one public IP clearly received the most data, open **Upload trace** to see which processes sent bytes to that address. **At flag** covers the minute ending at the alert. **Later** counts subsequent samples for the same app and IP. The combined total can include several transfers. Select **By process ID** to see individual senders and any recorded parent. **Verify signature** checks the executable on disk if Sillage can still match the running process.
 
@@ -246,7 +238,7 @@ For a connection warning, Sillage looks for the browser report that triggered th
 
 ### Saved alert snapshots
 
-On a busy computer, connection records can reach their limit while the alert is still in Review. In the source build, open the alert and choose **Saved snapshot** to see what Sillage recorded when the rule fired. The snapshot covers new app, traffic, listener and resource alerts. Browser connection warnings use the original Site Inspector records. Sillage cannot rebuild an expired minute for an older alert.
+On a busy computer, connection records can reach their limit while the alert is still in Review. Open the alert and choose **Saved snapshot** to see what Sillage recorded when the rule fired. The snapshot covers new app, traffic, listener and resource alerts. Browser connection warnings use the original Site Inspector records. Sillage cannot rebuild an expired minute for an older alert.
 
 Choose **Settings → Alert snapshots** to control what survives.
 
@@ -274,7 +266,7 @@ The approvals are independent. Sillage sends the rule and measurements from the 
 On macOS and Windows, you can ask a local model to investigate one alert in **Review**. The investigator chooses checks based on what it finds and links its explanation to the records you can inspect. The workbench, including [earlier peak comparisons](#compare-earlier-peaks), works without a model.
 
 1. Install and start [Ollama](https://ollama.com/download) on the same computer. In Terminal or PowerShell, run `ollama pull qwen3:8b` to download [Qwen3 8B](https://ollama.com/library/qwen3:8b) separately. If you already have `qwen3:8b-q4_K_M`, Sillage can use that copy.
-2. Open **Review**, select the event and choose **Investigate → Run local AI**. The first run can take longer while Ollama loads the model. Each run has a two-minute limit. Monitoring continues. **Stop** ends the run and leaves the original evidence open.
+2. Open **Review**, select the event and choose **Open evidence → Run local AI**. The first run can take longer while Ollama loads the model. Each run has a two-minute limit. Monitoring continues. **Stop** ends the run and leaves the original evidence open.
 3. Read the explanation and what remains unclear. Select a citation to see the corresponding records, then **Back to AI** to return. Expand **evidence checks** to see which checks ran and what each found. Sillage’s rules determine the priority and next step. The model can misinterpret the evidence, so check the measurements before acting.
 
 For an upload, start with **Socket check** when it’s available. Suppose one process sent most of the data and one address received most of it. Sillage checks their intersection on the same sockets in the flagged minute. Tied leaders, a reused process ID or incomplete records can leave that link unresolved. Even an exact match says nothing about the contents or purpose of a transfer.
@@ -304,7 +296,7 @@ The 1 MiB cutoff is a display heuristic. A small transfer can still matter. Reso
 
 ## Agent access to the workbench
 
-The [Codex and Claude setup guide](mcp.md) covers Sillage 2.17.0 source builds. In **Settings → Agent access**, approve live traffic, recent history or alerts for one connection. To share just the evidence on screen, open an investigation and choose **Share this case**. The client can send results to its model provider.
+[Set up Codex or Claude](mcp.md) on the computer running Sillage. In **Settings → Agent access**, approve live traffic, recent history or alerts for one connection. To share just the evidence on screen, open an investigation and choose **Share this case**. The client can send results to its model provider.
 
 ## Read Windows counters
 
@@ -490,7 +482,7 @@ The original file stays in place. The tools work locally on a temporary copy. Th
 
 ## Record a command
 
-`sillage run` records the network connections of one command and every program it starts, including programs that outlive their parent. The desktop app can be open or closed.
+`sillage run` records connections from a command and the programs it starts while the command runs. The desktop app can be open or closed.
 
 On macOS, the command is inside the app. Open Sillage once before you use it, because macOS holds a new download until you have approved the app. Then add a short name to your shell profile.
 
@@ -498,11 +490,13 @@ On macOS, the command is inside the app. Open Sillage once before you use it, be
 alias sillage=~/Applications/Sillage.app/Contents/Resources/sillage
 ```
 
-On Windows, open a terminal as administrator in the extracted folder and use `.\sillage`. Add the folder to `PATH` to use `sillage` anywhere. Windows reports connections only to administrators, so without that access the command stops before it runs anything.
+On Windows, open PowerShell as administrator in the extracted folder. The recorder needs administrator access, and the command you record runs with the same privileges. Only run commands you trust.
 
-```sh
-sillage run -- npm install
+```powershell
+.\sillage.com run -- curl.exe -I https://example.com/
 ```
+
+Add the folder to `PATH` to use `sillage.com` anywhere.
 
 The command uses your terminal as usual. Afterward, Sillage prints the destinations and saves the run. Use `--quiet` to skip the summary.
 
@@ -559,20 +553,20 @@ Sillage saves program names, addresses, ports, times and byte counts. It never s
 
 ## Verify a download
 
-Save [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v2.16.0/SHA256SUMS) alongside the ZIP and open a terminal in that folder. On a Mac, calculate the checksum with `shasum`.
+Save [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.1/SHA256SUMS) alongside the ZIP and open a terminal in that folder. On a Mac, calculate the checksum with `shasum`.
 
 ```sh
-shasum -a 256 Sillage-2.16.0-macos-universal.zip
+shasum -a 256 Sillage-1.0.0-beta.1-macos-universal.zip
 ```
 
 On Windows, run the PowerShell command for the ZIP you downloaded.
 
 ```powershell
 # Intel or AMD
-Get-FileHash -Algorithm SHA256 .\Sillage-2.16.0-windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.1-windows-x64.zip
 
 # Windows on Arm
-Get-FileHash -Algorithm SHA256 .\Sillage-2.16.0-windows-arm64.zip
+Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.1-windows-arm64.zip
 ```
 
 Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignoring letter case. If the values differ, discard the ZIP. A match confirms that your file agrees with the published checksum. It cannot authenticate the publisher.

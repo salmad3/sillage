@@ -85,7 +85,11 @@ Tests select [replay](../scope/platforms/replay.py) explicitly. Synthetic observ
 
 The [packager](../scripts/bundle.py) lists shared files once and adds only the files for the requested target. The desktop app includes the standard [Site Inspector files](../scope/components.py). The standalone monitor contains the live TCP modules and viewer. The development archive includes the shared engine and replay. The Mac build produces Precision separately. The Windows workbench ZIP keeps Precision beside the standard extension. Only the selected build runs in a browser profile.
 
-The Windows workbench packages [its guide](../packages/windows/workbench.md) as `README.md`. Update it alongside the [download links](../README.md#install) and [checksums](guide.md#verify-a-download) before building a release. Use the three desktop ZIPs from a single successful [Actions run](../.github/workflows/ci.yml) and tag the exact commit it tested. Publish the inner ZIPs under their versioned filenames and calculate `SHA256SUMS` over those files.
+## Desktop releases
+
+[`VERSION`](../VERSION) holds the release number. For example, `1.0.0-beta.1` appears as **Sillage 1.0.0 Beta 1** in both title bars. Increment the last number for each beta. For the stable release, use `1.0.0`. The Mac bundle and Windows file versions use the numeric part. Increment the Mac build number in [build.sh](../scripts/build.sh) for each distribution.
+
+The Windows workbench packages [its guide](../packages/windows/workbench.md) as `README.md`. Update it alongside the [download links](../README.md#install) and [checksums](guide.md#verify-a-download) before building a release. Use the three desktop ZIPs from a single successful [Actions run](../.github/workflows/ci.yml) and tag the exact commit it tested. Publish the inner ZIPs under their versioned filenames and calculate `SHA256SUMS` over those files. For a beta, include the suffix in the tag and filenames and mark the GitHub release as a prerelease.
 
 The standard build uses an ad hoc signature on macOS and leaves the Windows launchers unsigned. For Developer ID notarization or Authenticode, follow [Signing the desktop builds](signing.md) and use the verified output of that workflow.
 

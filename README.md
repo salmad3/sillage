@@ -1,4 +1,4 @@
-# Sillage
+# Sillage 1.0.0 Beta 1
 
 Sillage is a local network monitor that shows where your apps connect and how much they send and receive. You can trace a spike back to the connections that carried the traffic, even after the app has quit.
 
@@ -15,15 +15,15 @@ Sillage is a local network monitor that shows where your apps connect and how mu
 
 ## Install
 
-[Sillage 2.16.0](https://github.com/salmad3/sillage/releases/tag/v2.16.0) includes the desktop app, Site Inspector and the optional Precision extension. On both platforms, you can investigate spikes and alerts or [record a command](docs/guide.md#record-a-command). Only [Run local AI](docs/guide.md#use-the-local-investigator) needs a separate model.
+[Sillage 1.0.0 Beta 1](https://github.com/salmad3/sillage/releases/tag/v1.0.0-beta.1) includes the desktop app, Site Inspector and the optional Precision extension. On both platforms, you can investigate spikes and alerts or [record a command](docs/guide.md#record-a-command). Only [Run local AI](docs/guide.md#use-the-local-investigator) needs a separate model.
 
 | Download | System |
 | --- | --- |
-| [Mac · Universal](https://github.com/salmad3/sillage/releases/download/v2.16.0/Sillage-2.16.0-macos-universal.zip) | Apple silicon or Intel, macOS 13 or later |
-| [Windows · x64](https://github.com/salmad3/sillage/releases/download/v2.16.0/Sillage-2.16.0-windows-x64.zip) | Intel or AMD |
-| [Windows · ARM64](https://github.com/salmad3/sillage/releases/download/v2.16.0/Sillage-2.16.0-windows-arm64.zip) | Windows 11 on Arm |
+| [Mac · Universal](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.1/Sillage-1.0.0-beta.1-macos-universal.zip) | Apple silicon or Intel, macOS 13 or later |
+| [Windows · x64](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.1/Sillage-1.0.0-beta.1-windows-x64.zip) | Intel or AMD |
+| [Windows · ARM64](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.1/Sillage-1.0.0-beta.1-windows-arm64.zip) | Windows 11 on Arm |
 
-[Verify your ZIP](docs/guide.md#verify-a-download) against the [SHA-256 checksums](https://github.com/salmad3/sillage/releases/download/v2.16.0/SHA256SUMS). If you already use Sillage, follow the [upgrade instructions](docs/guide.md#upgrade-sillage).
+[Verify your ZIP](docs/guide.md#verify-a-download) against the [SHA-256 checksums](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.1/SHA256SUMS). If you use Sillage 2.x, [upgrade manually](docs/guide.md#upgrade-sillage). The beta starts a new version series and keeps your local history.
 
 ### macOS
 
@@ -34,7 +34,7 @@ Sillage is a local network monitor that shows where your apps connect and how mu
 ### Windows
 
 1. Right-click the ZIP and choose **Extract All**. Keep the files together in a folder you control.
-2. Open **Sillage.exe** from that folder with your regular account. The executables are unsigned. If a counter is unavailable, check the [Windows coverage notes](packages/windows/workbench.md#first-reading).
+2. Open **Sillage.exe** from that folder with your regular account. Sillage.exe is unsigned. If a counter is unavailable, check the [Windows coverage notes](packages/windows/workbench.md#first-reading).
 
 Python is included. The desktop uses .NET Framework 4.8 or later and the [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
 
@@ -60,7 +60,7 @@ Drag across the traffic graph to open [Investigate](docs/guide.md#start-with-an-
 
 ## What changed today
 
-Open [Changes](docs/guide.md#see-what-changed) for a plain account of the day. Sillage learns which companies each app usually contacts and how much it sends. Once it knows an app, it points out a new company, an unusually large upload or an app it has never seen online. Changes will ship in the release after 2.16.0. Until then, [build Sillage from source](docs/development.md#platform-support) to use it.
+Open [Changes](docs/guide.md#see-what-changed) for a plain account of the day. Sillage learns which companies each app usually contacts and how much it sends. Once it knows an app, it points out a new company, an unusually large upload or an app it has never seen online.
 
 <p>
   <picture>
@@ -73,7 +73,7 @@ In this example, Prism Roll began contacting `Meridian Audience Network` half an
 
 ## Where your traffic goes
 
-Open [Map](docs/guide.md#see-where-your-traffic-goes) to see which companies your apps are in touch with right now. Choose **Trace the routes** to find your internet provider and the networks in between. Map will ship in the release after 2.16.0. Until then, [build Sillage from source](docs/development.md#platform-support) to use it.
+Open [Map](docs/guide.md#see-where-your-traffic-goes) to see which companies your apps are in touch with right now. Choose **Trace the routes** to find your internet provider and the networks in between.
 
 <p>
   <picture>
@@ -145,15 +145,15 @@ Does `sync.example` usually receive most of the upload when downloads peak? Pin 
   </picture>
 </p>
 
-In [Review](docs/guide.md#investigate-one-alert), select an alert and choose **Investigate** beside the assessment (**Open evidence** in a source build). Each finding takes you to the records behind it. If several processes could account for a transfer, Sillage shows the candidates and leaves the question open.
+In [Review](docs/guide.md#investigate-one-alert), select an alert and choose **Open evidence** beside the assessment. Each finding takes you to the records behind it. If several processes could account for a transfer, Sillage shows the candidates and leaves the question open.
 
-In the source build, [**Saved snapshot**](docs/guide.md#saved-alert-snapshots) keeps the flagged minute’s totals available when individual connections have dropped out of history. To keep the leading recipients and senders for future uploads, choose **Settings → Alert snapshots → Details**. You can approve a local AI run or share a redacted copy with an MCP client. Each needs your permission for that alert.
+[**Saved snapshot**](docs/guide.md#saved-alert-snapshots) keeps the flagged minute’s totals available when individual connections have dropped out of history. For future uploads, choose **Settings → Alert snapshots → Details** to save the leading recipients and senders. You can approve a local AI run or share a redacted copy with an MCP client. Each needs your permission for that alert.
 
 An app’s busiest process and its largest recipient can appear in the same minute without exchanging a single byte. For an upload alert, choose [**Run local AI**](docs/guide.md#use-the-local-investigator). The investigator can check how much the process sent to that address on the sampled sockets. Open a citation to see the records behind the explanation.
 
 The investigator uses Qwen3 8B in Ollama on your computer. It runs only on alerts you select. After a completed analysis, **Watch for a repeat** can follow the same app and rule for up to 30 minutes without calling the model again.
 
-In the [source build](docs/development.md#desktop-build), choose **Share this case** to let [Codex or Claude](docs/mcp.md) check the evidence behind a single alert or spike. You can also approve live traffic, recent history or alerts in **Settings → Agent access**. Access starts off. Your client may send approved results to its model provider.
+Choose **Share this case** to let [Codex or Claude](docs/mcp.md) check the evidence behind a single alert or spike. You can also approve live traffic, recent history or alerts in **Settings → Agent access**. Access starts off. Your client may send approved results to its model provider.
 
 ## Measured downloads
 
