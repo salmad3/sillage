@@ -50,9 +50,9 @@ On Windows, use the two full paths from PowerShell for `command` and the script 
 
 An approval covers every chat or task that uses that client connection. A client may retain results or send them to its model provider. The adapter itself makes no internet requests. These controls apply only to the workbench tools. They cannot constrain other permissions you give an agent, such as access to your files or desktop.
 
-1. Open Sillage and keep monitoring active. Choose **Share this case** inside an investigation, or **Settings → Agent access → Manage access** for a broader question. Choose **Enable requests**.
+1. Keep monitoring active. For a saved minute, open **Review**, select the alert and choose **Saved snapshot → Share snapshot**. For current records, choose **Share this case** inside an investigation or **Settings → Agent access → Manage access** for a broader question. Choose **Enable requests** if needed.
 2. Ask the client to “Call `sillage_access`, show me the code and wait.” In Sillage, select **Review** beside the request. Compare the six digits with the tool result. The client supplies its own name. Deny a request you didn’t start or a code that differs.
-3. Confirm the match. For a broader question, choose **Live traffic**, **History**, **Alerts** or a combination. Read the preview, choose a duration and select **Allow**. App names are optional and can include personal text.
+3. Confirm the match. For a broader question, choose **Live traffic**, **History**, **Alerts** or a combination. Read the preview, choose a duration and select **Allow**. A snapshot always hides names. Where available, app names are optional and can include personal text.
 4. Ask your question in the same client. For one alert, try “Did the busiest process send its data to the largest recipient? Show which records support that conclusion.” With five minutes of history, try “Compare uploads in the first and second halves. Which apps account for the change?”
 
 ## Evidence
@@ -62,10 +62,12 @@ An approval covers every chat or task that uses that client connection. A client
 | What is moving now? | `sillage_live` | The latest sample, up to 20 apps and 20 open connections. Filter on an app alias for its connections. |
 | When did traffic change? | `sillage_history` | The rolling 5, 15 or 60 minutes you approved. A shorter interval and offset must both fit. |
 | Which rules fired? | `sillage_alerts` | Up to 30 alerts with relative age, app alias and review status. |
-| What supports this finding? | `sillage_case`, `sillage_evidence` | The shared case and its evidence, 12 rows per page. |
+| What supports this finding? | `sillage_case`, `sillage_evidence` | One approved case or saved snapshot, 12 rows per page. |
 | Was that unusual? | `sillage_compare` | Earlier peaks or adjacent minutes in the case. With history access, two halves of the approved period. |
 
-The agent can read only the evidence in the approved case or time window. [Saved alert snapshots](guide.md#saved-alert-snapshots) stay in the desktop app, even when you choose to include app names.
+[Saved snapshots](guide.md#investigate-a-saved-snapshot) require a separate approval for each alert. Ordinary case, history and alert permissions exclude them. If a client already has access, have it call `sillage_disconnect` before requesting a new code.
+
+For a snapshot, ask “How much went to the leading recipient at the flag and afterward? How much could you attribute to the original senders?” The client can call only `sillage_case` and `sillage_evidence` for data. The first returns `kind: snapshot` and lists the available sections. The second reads those rows. Labels such as `peer-1` and `sender-1` refer only to ranks in this snapshot. A missing measurement appears as `null`. Later uploads cannot enter an existing approval.
 
 Sillage substitutes aliases for addresses, request sources, processes and tabs. App aliases are consistent during a traffic approval. A case has its own aliases. The tools omit packet contents, URL paths, raw alert text and exact timestamps. They cannot start a probe, change a rule, run a command or mark an alert reviewed.
 

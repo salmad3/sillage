@@ -163,11 +163,15 @@ The [stdio adapter](../scope/sillage_mcp.py) accepts only the [workbench tools](
 
 The [desktop](../scope/agent_access.py) checks the credential, approval, time and arguments before reading. Only the native dashboard can approve a request. The engine returns [selected fields](../scope/agent_views.py), with aliases scoped to a grant or case snapshot. If the same client process hosts multiple chats, the approval covers all of them. The most recent 32 access events stay in memory. See the [setup guide](mcp.md) for the privacy limits.
 
+The engine builds a separate [redacted view](../scope/snapshot_evidence.py) for a saved alert. Each desktop reply freezes the measurements under a new revision. The exclusive `snapshot` scope binds one client to that view. The engine checks the grant and the underlying record before and after each read. A policy change, deletion or expiry invalidates the view. Later samples require a new revision and approval.
+
 Run `make test-portable` for authorization, transport and protocol tests. `make test-traffic` exercises the [approval dialog](../qa/agent.cjs) with both desktop message formats. The [package test](../qa/agent_roundtrip.py) starts two adapter processes against a temporary replay, grants different permissions, checks the measurements and revokes access. CI runs it from the extracted Mac and Windows packages.
 
 ## Local alert investigator
 
 The [investigator](../scope/investigator.py) accepts an alert revision from the workbench. The workbench uses `start`, `poll` and `cancel` for inference. The last two also require the job identifier. A separate `watch` read checks for a later alert of the same kind and app. The engine derives both from the revision, permits at most a 30-minute lookback and returns only the first matching time and rule. Refreshing calls `eventDetail` with the original identity and replaces the revision. Neither the bridge nor model can supply SQL, a prompt, an endpoint or an executable.
+
+After confirmation, `startSnapshot` runs once against the saved view. The model receives only facts derived from that view. Its citations use index `-1` to return to **Saved snapshot**. Ordinary findings use nonnegative indices. Automatic analysis and repeat watches cannot request the saved checks.
 
 The [checks](../scope/alert_tools.py) take a bounded snapshot while the engine holds its lock. The socket check reconciles the full send total and both leaders’ totals before reporting their overlap. Each model request includes the alert context and the redacted results of the checks selected so far. It can follow up on a recipient after checking the rankings, and test the socket link after examining both parties. Required checks depend on the evidence available. Each check runs at most once. The model can stop early when only optional checks remain. The two-minute deadline covers the whole run.
 

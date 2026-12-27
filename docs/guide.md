@@ -256,7 +256,16 @@ With **Details** on, a saved **Upload trace** requires at least 54 seconds of co
 
 Sillage keeps at most 256 snapshots in the local history database. Each expires when the start of its minute leaves the history window, or sooner if the alert is removed. Shortening the window also shortens existing deadlines. Lengthening it cannot restore or extend them. **Clear history** removes snapshots too.
 
-The local model and MCP clients cannot read snapshots. Snapshots exclude browser reports, file paths and packet contents. If the minute contains more than 60,000 socket changes across the computer, Sillage marks the totals unavailable and omits the ranking.
+Snapshots exclude browser reports, file paths and packet contents. If the minute contains more than 60,000 socket changes across the computer, Sillage marks the totals unavailable and omits the ranking.
+
+### Investigate a saved snapshot
+
+With monitoring active, open **Review**, select the alert and choose **Saved snapshot**. If you want to know how much the leading sender uploaded after the alert, check the **Later** column. The total includes only the samples Sillage collected for that recipient.
+
+- Choose **Run local AI** and confirm one run on this snapshot. Citations lead back to the saved measurements. Each retry needs fresh approval, even if automatic analysis is on for ordinary alerts.
+- Choose **Share snapshot** to [pair an MCP client](mcp.md#approval). Confirm the code and choose how long the client can read this snapshot. Leaving the snapshot ends access. The client may keep results or send them to its model provider.
+
+The approvals are independent. Sillage sends the rule and measurements from the view you approved, including any saved sender counts, resource readings or listener protocols. It omits app and process names, process IDs, addresses, network operators, ports and exact times. To include later samples, reopen the alert with fresh evidence and approve the new view.
 
 ### Use the local investigator
 
@@ -268,9 +277,9 @@ On macOS and Windows, you can ask a local model to investigate one alert in **Re
 
 For an upload, start with **Socket check** when it’s available. Suppose one process sent most of the data and one address received most of it. Sillage checks their intersection on the same sockets in the flagged minute. Tied leaders, a reused process ID or incomplete records can leave that link unresolved. Even an exact match says nothing about the contents or purpose of a transfer.
 
-After an analysis finishes, **Run again** uses the same records. **Refresh evidence** reads the alert again, clears the previous interpretation and highlights changes in the recorded minutes or nearby alerts. You can then request a new analysis.
+After an analysis finishes, **Run again** uses the same records. In an ordinary investigation, **Refresh evidence** reads the alert again, clears the previous interpretation and highlights changes in the recorded minutes or nearby alerts. You can then request a new analysis.
 
-If monitoring is active when you get a result, choose **Watch for a repeat → Start watch**. Sillage looks for the next alert from the same app and rule for up to 30 minutes while the investigation stays open. The watch makes no model calls. You can pause, resume or stop it. Paused time counts toward expiry and appears as a gap. A match shows the time to look for in Review. Refreshing the evidence or closing the investigation ends the watch.
+For an ordinary alert, choose **Watch for a repeat → Start watch** while monitoring is active. Sillage looks for the next alert from the same app and rule for up to 30 minutes while the investigation stays open. The watch makes no model calls. You can pause, resume or stop it. Paused time counts toward expiry and appears as a gap. A match shows the time to look for in Review. Refreshing the evidence or closing the investigation ends the watch.
 
 To run the investigator on alerts you open this session, check the option at the bottom of the dialog. Opening the queue alone never starts a run. Closing the investigation stops unfinished work. Pausing monitoring, changing retention or switching Request sources on or off resets the option. The investigator cannot mark an alert reviewed, change a rule, start a capture or block traffic.
 
