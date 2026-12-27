@@ -12,6 +12,10 @@ function bridge({ snapshot, rules, windows }) {
   let deliver;
   window.transitions = [];
   function postMessage({ action, id, live }) {
+    if (action === 'snapshot' && window.blockSnapshots) {
+      window.readAgain = true;
+      return;
+    }
     if (windows && action === 'trayText') {
       window.trayLive = live;
       return;
@@ -19,6 +23,13 @@ function bridge({ snapshot, rules, windows }) {
     if (action === 'pause' || action === 'resume' || action === 'clear') {
       window.transitions.push(action);
       snapshot.live = action === 'resume';
+      if (action === 'clear' && window.deferTransition) {
+        const data = {
+          ...snapshot, sample: null, apps: [], signals: [], series: [], new: 0, preferences: { pins: [], saved: [] },
+        };
+        window.reply = () => deliver({ id, ok: true, data });
+        return;
+      }
       const error = { id, ok: false, error: 'History busy', live: snapshot.live };
       if (window.deferTransition) window.reply = () => deliver(error);
       else queueMicrotask(() => deliver(error));
@@ -117,19 +128,26 @@ async function exercise(browser, { snapshot, rules }, windows) {
   await page.evaluate(() => window.__go(9));
   await page.locator('#cpu_threshold').fill('97');
   // A late reply is the only way a paused, hidden window can learn it resumed.
-  await page.evaluate(async () => {
+  const late = (action) => page.evaluate(async (action) => {
     window.deferTransition = true;
     const timeout = window.setTimeout;
     window.setTimeout = (fn, ms) => timeout(fn, ms === 18000 ? 0 : ms);
-    await window.__pause();
+    if (action === 'clear') await refresh('clear');
+    else await window.__pause();
     window.setTimeout = timeout;
     window.deferTransition = false;
+    if (action === 'clear') window.blockSnapshots = true;
     window.reply();
-  });
+    if (action === 'clear') return [S.sample === null, S.apps.length, S.signals.length, S.series.length, !!window.readAgain];
+  }, action);
+  await late('resume');
   assert.equal(await page.locator('#collectionToggle').innerText(), 'Pause');
   await page.evaluate(() => refresh('clear'));
   assert.equal(await page.locator('#collectionToggle').innerText(), 'Resume');
   assert.equal(await page.locator('#cpu_threshold').inputValue(), '97');
+  // A confirmed deletion must replace the old data even if no read follows.
+  assert.deepEqual(await late('clear'), [true, 0, 0, 0, false]);
+  assert.equal(await page.locator('#toast').innerText(), 'History cleared. Monitoring paused.');
   assert.deepEqual(errors, []);
   await page.close();
 }

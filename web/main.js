@@ -192,6 +192,9 @@ window.receive = (msg) => {
   if (lateTransition && msg.id === lateTransition.id) {
     const { action } = lateTransition;
     lateTransition = null;
+    // Clear already returned the post-deletion dashboard. A retry could
+    // fail or be skipped, leaving the previous session on screen.
+    if (msg.ok && action === 'clear') return refresh(action, {}, msg);
     const live = msg.ok ? msg.data?.live : msg.live;
     if (S && typeof live === 'boolean') {
       recordingState(action, live, msg.error || 'Waiting for an updated reading.');
@@ -1183,15 +1186,17 @@ function recordingState(action, live, error) {
 }
 let reading = false,
   mutating = false;
-async function refresh(action = 'snapshot', params = {}) {
-  if (action === 'snapshot' && (reading || mutating)) return;
-  if (action !== 'snapshot' && mutating) return;
+async function refresh(action = 'snapshot', params = {}, received = null) {
   const read = action === 'snapshot';
-  if (read) reading = true;
-  else mutating = true;
-  let seq = ++latest;
+  let seq = latest;
+  if (!received) {
+    if (mutating || (read && reading)) return;
+    if (read) reading = true;
+    else mutating = true;
+    seq = ++latest;
+  }
   try {
-    const data = await request(action, { span, ...params });
+    const data = received ? received.data : await request(action, { span, ...params });
     if (seq !== latest) return;
     ivValidate(action, data);
     agentSnapshot(data);
@@ -1246,6 +1251,7 @@ async function refresh(action = 'snapshot', params = {}) {
     if (view === 'runs') fetchRuns(!read);
     if (view === 'changes') fetchChanges(!read);
     if (view === 'map') fetchMap(!read);
+    if (action === 'clear') toast('History cleared. Monitoring paused.');
     return true;
   } catch (e) {
     if (seq === latest) {
@@ -1255,8 +1261,10 @@ async function refresh(action = 'snapshot', params = {}) {
       el('status').className = 'paused';
     }
   } finally {
-    if (read) reading = false;
-    else mutating = false;
+    if (!received) {
+      if (read) reading = false;
+      else mutating = false;
+    }
   }
 }
 let histTimer;
@@ -1501,7 +1509,7 @@ async function dispatch(b) {
       labError = '';
       historyData = null;
       inspect = null;
-      if (await refresh('clear')) toast('History cleared. Monitoring paused.');
+      await refresh('clear');
       break;
     case 'labTab':
       labTab = v;
