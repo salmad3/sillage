@@ -155,7 +155,8 @@ def _app(home):
     p = plistlib.loads(_read(home, APP / "Info.plist"))
     return (isinstance(p, dict)
             and p.get("CFBundleIdentifier") == "local.macscope.desktop"
-            and p.get("CFBundleShortVersionString") == APP_VERSION
+            and p.get("CFBundleShortVersionString") == APP_VERSION.partition("-")[0]
+            and p.get("SillageReleaseVersion") == APP_VERSION
             and p.get("CFBundleExecutable") == "Sillage"
             and _metadata(home, APP / "MacOS/Sillage"))
 

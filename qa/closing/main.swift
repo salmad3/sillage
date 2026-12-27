@@ -31,6 +31,8 @@ app.delegate = host
 }
 
 @MainActor private func check(_ plan: String) async {
+    guard let title = Bundle.main.object(forInfoDictionaryKey: "SillageWindowTitle") as? String,
+          host.window.title == title else { print("failed desktop title"); exit(1) }
     await until("dashboard ready") { await page("return !!S?.sample") as? Bool == true }
     if plan == "minimized" {
         guard let activity = host.recordingActivity else { print("failed recording activity"); exit(1) }

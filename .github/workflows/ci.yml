@@ -212,10 +212,15 @@ jobs:
           python -X utf8 -IB scripts/windows.py "$out" --zeek "$env:RUNNER_TEMP/Zeek"
           $dir = Join-Path $out 'unpacked'
           Expand-Archive -LiteralPath (Join-Path $out 'sillage-workbench-windows.zip') -DestinationPath $dir
-          $version = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          $release = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          $version = $release.Split('-')[0]
+          $title = if ($release -eq $version) { 'Sillage' } else { 'Sillage ' + $release.Replace('-beta.', ' Beta ') }
+          $app = Get-Item -LiteralPath (Join-Path $dir 'Sillage.exe')
+          if ($app.VersionInfo.FileDescription -cne $title) { throw 'Unexpected desktop title' }
           foreach ($name in 'Sillage.exe', 'SiteInspector.exe', 'sillage.com') {
             $file = Get-Item -LiteralPath (Join-Path $dir $name)
             if ($file.VersionInfo.FileVersion -ne "$version.0") { throw "Unexpected version for $name" }
+            if ($file.VersionInfo.ProductVersion.Split('+')[0] -cne $release) { throw "Unexpected release for $name" }
           }
           "SILLAGE_DESKTOP=$dir" >> $env:GITHUB_ENV
       - name: Check MCP approvals with the packaged Windows runtime

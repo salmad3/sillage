@@ -37,6 +37,9 @@ class PackagingTests(unittest.TestCase):
             path.write_bytes(b"stub")
 
         def build(command, **kwargs):
+            version = (windows.ROOT / "VERSION").read_text(encoding="ascii").strip()
+            self.assertIn("-p:AssemblyTitle=" + windows.desktop_title(version), command)
+            self.assertIn("-p:Version=" + version, command)
             write(Path(command[command.index("-o") + 1]) / "Sillage.exe")
 
         def runtime(stage, files, *args):

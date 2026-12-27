@@ -119,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                           styleMask: [.titled, .closable, .resizable, .miniaturizable],
                           backing: .buffered, defer: false)
         window.contentMinSize = NSSize(width: 880, height: 600)
-        window.title = "Sillage"
+        window.title = Bundle.main.object(forInfoDictionaryKey: "SillageWindowTitle") as? String ?? "Sillage"
         // A standard, draggable title bar stays above the WebKit content area.
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -181,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             return m
         }
         let app = menu("Sillage")
-        app.addItem(withTitle: "About Sillage", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "About Sillage", action: #selector(showAbout), keyEquivalent: "").target = self
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Sillage", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h").keyEquivalentModifierMask = [.option, .command]
@@ -283,6 +283,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
         menuBar = menuBar ?? MenuBarItem(target: self, show: #selector(showDashboard(_:)), toggle: #selector(toggleMonitoring(_:)))
         renderRates()
+    }
+
+    @objc private func showAbout() {
+        let release = Bundle.main.object(forInfoDictionaryKey: "SillageReleaseVersion") as? String ?? ""
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: release.replacingOccurrences(of: "-beta.", with: " Beta ")])
     }
 
     // WebKit stops polling when the workbench is covered or minimized.

@@ -9,7 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import precision
-from bundle import EXECUTABLE, ROOT, source
+from bundle import EXECUTABLE, ROOT, desktop_title, numeric_version, source
 
 
 def verify(directory):
@@ -21,7 +21,10 @@ def verify(directory):
         if path.stat().st_mode & 0o777 != 0o755:
             raise ValueError(f"Incorrect executable permissions for {path.name}")
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-    if info["CFBundleShortVersionString"] != (ROOT / "VERSION").read_text(encoding="ascii").strip():
+    release = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+    if (info["CFBundleShortVersionString"] != numeric_version(release)
+            or info["SillageReleaseVersion"] != release or info["SillageWindowTitle"] != desktop_title(release)
+            or (app / "Contents/Resources/VERSION").read_text(encoding="ascii").strip() != release):
         raise ValueError("Unexpected app version")
     for path in (binary, events):
         subprocess.run(["/usr/bin/lipo", path, "-verify_arch", "arm64", "x86_64"], check=True)

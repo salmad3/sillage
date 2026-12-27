@@ -13,6 +13,14 @@ from scripts import bundle, doctor
 
 
 class BundleTests(unittest.TestCase):
+    def test_desktop_build_labels_leave_the_numeric_version_intact(self):
+        self.assertEqual(bundle.desktop_title("1.0.0-beta.1"), "Sillage 1.0.0 Beta 1")
+        self.assertEqual(bundle.desktop_title("1.0.0"), "Sillage")
+        self.assertEqual(bundle.numeric_version("1.0.0-beta.1"), "1.0.0")
+        for value in ("1.0.0-beta", "1.0.0-beta.0", "1.0.0-beta.01", "1.0.0-beta.1\ninvalid", "1.0"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                bundle.desktop_title(value)
+
     def test_desktop_resources_include_only_the_standard_companion(self):
         with tempfile.TemporaryDirectory() as root:
             target = Path(root) / "Resources"

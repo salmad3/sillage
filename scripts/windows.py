@@ -14,7 +14,7 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bundle import ROOT, SCOPE, SHARED, WINDOWS_LIVE, SITE_INSPECTOR, _archive
+from bundle import ROOT, SCOPE, SHARED, WINDOWS_LIVE, SITE_INSPECTOR, _archive, desktop_title
 import precision
 from platforms.windows import browser
 
@@ -147,9 +147,10 @@ def build(directory, zeek=None):
         sdk(stage)
         for name in LIBRARIES.values():
             files[name] = stage / name
+        version = files["scope/VERSION"].read_text(encoding="ascii").strip()
         subprocess.run([
             "dotnet", "build", str(WINDOWS / "Sillage.csproj"), "-c", "Release",
-            "-p:Version=" + (ROOT / "VERSION").read_text(encoding="ascii").strip(),
+            "-p:Version=" + version, "-p:AssemblyTitle=" + desktop_title(version),
             "--artifacts-path", str(stage / "build"), "-o", str(stage / "bin"),
             "-p:WebViewSdk=" + str(stage),
         ], check=True)

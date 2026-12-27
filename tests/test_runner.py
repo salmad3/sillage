@@ -315,7 +315,7 @@ class CommandLineTests(RunnerCase):
     def test_the_file_runs_on_its_own(self):
         result = subprocess.run([sys.executable, "-IB", str(ROOT / "scope/run_cli.py"), "--version"],
                                 capture_output=True, text=True, check=True)
-        self.assertTrue(result.stdout.startswith("Sillage "))
+        self.assertEqual(result.stdout.strip(), "Sillage " + (ROOT / "VERSION").read_text().strip())
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Text;
@@ -83,7 +84,7 @@ sealed class Workbench : Form
     Workbench(bool verify)
     {
         this.verify = verify;
-        Text = "Sillage";
+        Text = typeof(Workbench).Assembly.GetCustomAttribute<AssemblyTitleAttribute>()?.Title ?? "Sillage";
         Icon = Mark(SystemInformation.IconSize);
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(960, 620);

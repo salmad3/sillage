@@ -10,7 +10,7 @@ from zipfile import ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 SCOPE = ROOT / "scope"
 sys.path.insert(0, str(SCOPE))
-from components import SITE_INSPECTOR
+from components import SITE_INSPECTOR, desktop_title, numeric_version
 
 # Never copy a directory recursively. A checkout may contain caches, local
 # history, test output or an optional extension with broader permissions.
@@ -101,7 +101,9 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
     if args.target == "macos-resources":
+        title = desktop_title((ROOT / "VERSION").read_text(encoding="ascii").strip())
         stage_macos(args.destination)
+        print(title)
     elif args.target == "windows":
         print(windows(args.destination))
     else:

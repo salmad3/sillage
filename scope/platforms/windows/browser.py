@@ -5,7 +5,6 @@ import ipaddress
 import json
 import os
 from pathlib import Path
-import re
 import sqlite3
 import stat
 import subprocess
@@ -14,7 +13,7 @@ import threading
 import time
 
 import browserlink
-from components import SITE_INSPECTOR
+from components import SITE_INSPECTOR, numeric_version
 import popup_site
 
 from . import browsers, native, storage
@@ -68,14 +67,14 @@ def _compile(target, source=SOURCE, title="Sillage Site Inspector"):
         raise ValueError("Site Inspector requires the Windows .NET Framework compiler.")
     with tempfile.TemporaryDirectory(dir=target.parent) as temporary:
         staged = Path(temporary) / target.name
-        version = (ROOT.parent / "VERSION").read_text(encoding="ascii").strip()
-        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-            raise ValueError("Invalid Sillage version.")
+        release = (ROOT.parent / "VERSION").read_text(encoding="ascii").strip()
+        version = numeric_version(release)
         metadata = staged.with_suffix(".cs")
         metadata.write_text(
             'using System.Reflection;\n'
             '[assembly: AssemblyProduct("Sillage")]\n'
             f'[assembly: AssemblyTitle("{title}")]\n'
+            f'[assembly: AssemblyInformationalVersion("{release}")]\n'
             f'[assembly: AssemblyVersion("{version}.0")]\n'
             f'[assembly: AssemblyFileVersion("{version}.0")]\n',
             encoding="ascii",

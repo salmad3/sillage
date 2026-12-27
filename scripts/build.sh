@@ -8,8 +8,6 @@ if [ "$#" -lt 1 ] || [ -z "$1" ] || [ "$#" -gt 2 ] || { [ "$#" -eq 2 ] && [ "$2"
     exit 2
 fi
 work="$(cd "$(dirname "$0")/.." && pwd -P)"
-version="$(cat "$work/VERSION")"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid VERSION' >&2; exit 1; }
 source_dir="$work/scope"
 mkdir -p "$1" "$work/native-test/modules" "$work/native-test/tmp"
 destination="$(cd "$1" && pwd -P)/Sillage.app"
@@ -25,7 +23,8 @@ stage="$(mktemp -d "$(/usr/bin/getconf DARWIN_USER_TEMP_DIR)Sillage.build.XXXXXX
 trap 'rm -rf "$stage"' EXIT
 app="$stage/Sillage.app"
 mkdir -p "$app/Contents/MacOS"
-/usr/bin/python3 -IB "$work/scripts/bundle.py" macos-resources "$app/Contents/Resources"
+title="$(/usr/bin/python3 -IB "$work/scripts/bundle.py" macos-resources "$app/Contents/Resources")"
+release="$(cat "$app/Contents/Resources/VERSION")"
 # Import only from the staged app. Leave the sampler and history unopened.
 HOME="$stage" /usr/bin/python3 -IB - "$app/Contents/Resources/engine.py" <<'PY'
 import runpy
@@ -50,8 +49,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleVersion</key><string>22</string>
-    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>23</string>
+    <key>CFBundleShortVersionString</key><string>${release%%-*}</string>
+    <key>SillageReleaseVersion</key><string>$release</string>
+    <key>SillageWindowTitle</key><string>$title</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
