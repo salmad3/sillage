@@ -159,6 +159,28 @@ def alerts(engine, now, grant):
         limits="An alert is a rule match. For linked evidence, ask the user to share one case in Review.")
 
 
+def _page(sections, args):
+    section = args["section"]
+    if section not in sections:
+        return {"error": "Use a section from the shared case."}
+    rows = sections[section]
+    start = args.get("offset", 0)
+    end = start + PAGE
+    return dict(section=section, offset=start, total=len(rows), rows=rows[start:end],
+                nextOffset=end if end < len(rows) else None)
+
+
+def snapshot(proof, tool, args):
+    """Only the approved projection, with no fallback to the ordinary case."""
+    # Both properties materialize fresh values without the revocation metadata.
+    if tool == "sillage_case":
+        return dict(proof.summary, kind="snapshot", rule=proof.rule, mode=proof.mode,
+                    sections={k: len(v) for k, v in proof.sections.items()})
+    if tool == "sillage_evidence":
+        return _page(proof.sections, args)
+    return {"error": "Only the approved snapshot is available."}
+
+
 class SharedCase:
     """A fixed projection of one workbench reply, never a handle for a fresh lookup."""
 
@@ -168,6 +190,7 @@ class SharedCase:
         self.app = None
         self.at = report["asOf"]
         self.kind = report["kind"]
+        self.alert_revision = report.get("revision") if self.kind == "alert" else None
         if self.kind == "spike":
             self._spike(report)
         else:
@@ -251,11 +274,4 @@ class SharedCase:
                         units="observed bytes and relative seconds", limits=self.comparison["limits"])
         if name == "sillage_compare":
             return self.comparison
-        section = args["section"]
-        if section not in self.sections:
-            return {"error": "Use a section from the shared case."}
-        rows = self.sections[section]
-        start = args.get("offset", 0)
-        end = start + PAGE
-        return dict(section=section, offset=start, total=len(rows), rows=rows[start:end],
-                    nextOffset=end if end < len(rows) else None)
+        return _page(self.sections, args)

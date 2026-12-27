@@ -32,6 +32,10 @@ class Replay:
         return None
 
     @staticmethod
+    def tools():
+        return {"wireshark": False, "zeek": False}
+
+    @staticmethod
     def routes():
         raise AssertionError("A synthetic MCP read must never trace a route.")
 
@@ -44,11 +48,12 @@ def seed(app):
                     rx=i*600, tx=i*300, drx=600, dtx=300, rtt=20, retrans=0)
         link = dict(name="en0", kind="physical", up=True, rx=i*3300, tx=i*1500, drx=3300, dtx=1500)
         app.ingest(dict(ts=CLOCK-300+3*i, elapsed=3, interfaces=[link], processes=[process],
-                        flows=[flow], system=dict(cpu=18, usedRam=1024, ram=4096, cores=8)))
+                        flows=[flow] if i else [], system=dict(cpu=18, usedRam=1024, ram=4096, cores=8)))
     with app.db:
         app.alert(CLOCK, "burst", APP, NOTE, NOTE)
     note = app.val("SELECT max(id) FROM notes WHERE kind='burst'")
-    return app.handle(dict(action="eventDetail", note=note))["shareId"]
+    first = app.val("SELECT id FROM notes WHERE kind='first'")
+    return [app.handle(dict(action="eventDetail", note=n))["shareId"] for n in (note, first)]
 
 
 @contextmanager
@@ -108,7 +113,7 @@ def exercise(scope, base, app):
     def desktop(op, **options):
         return app.handle(dict(action="agentAccess", op=op, **options))
 
-    revision = seed(app)
+    revision, saved = seed(app)
     assert not desktop("status")["enabled"]
     with client(scope, base, "codex") as traffic, client(scope, base, "claude") as case:
         traffic("access", denied=True)
@@ -146,6 +151,19 @@ def exercise(scope, base, app):
         desktop("closeCase", revision=revision)
         case("case", denied=True)
         assert case("disconnect")["status"] == "disconnected"
+        third = case("access")
+        request, = desktop("status")["pending"]
+        assert third["code"] == request["code"]
+        desktop("approve", accessId=request["id"], scopes=["snapshot"], revision=saved,
+                minutes=5, duration=5, names=False)
+        snapshot = case("case")
+        assert snapshot["kind"] == "snapshot" and snapshot["sections"] == {"windows": 1}
+        assert case("evidence", section="windows")["rows"][0]["tx"] == 300
+        case("compare", denied=True)
+        case("evidence", section="peers", denied=True)
+        traffic("case", denied=True)
+        app.handle(dict(action="alertSnapshots", clear=True))
+        case("case", denied=True)
         desktop("disable")
         traffic("access", denied=True)
 

@@ -172,6 +172,131 @@ class AgentAccessTests(unittest.TestCase):
         self.grant("case", revision=closed["replacement"])
         self.assertEqual(self.call("case"), case)
 
+    def saved_report(self, mode="details"):
+        self.e.handle(dict(action="alertSnapshots", mode=mode))
+        for offset in range(0, 61, 3):
+            self.t = CLOCK + offset
+            flows = [dict(flow(APP), name="Private helper")] if offset == 60 else []
+            self.e.ingest(sample(self.t, [process(APP)], flows))
+        note = self.e.val("SELECT id FROM notes WHERE kind='first' AND app=?", (APP,))
+        report = self.e.handle(dict(action="eventDetail", note=note))
+        self.assertEqual(report["saved"]["mode"], mode)
+        return report
+
+    def test_snapshot_approval_freezes_one_anonymous_alert(self):
+        report = self.saved_report()
+        key = report["shareId"]
+        # A second transfer lands before the user approves what was displayed.
+        self.t += 3
+        self.e.ingest(sample(self.t, [process(APP)], [dict(flow(APP, delta=921), name="Private helper")]))
+        next_report = self.e.handle(dict(action="eventDetail", note=report["note"]["id"]))
+        self.assertEqual(next_report["saved"]["trace"]["later"], 921)
+        self.grant("snapshot", revision=key)
+        approval = self.call("access")
+        self.assertEqual(approval["scopes"], ["snapshot"])
+        self.assertFalse(approval["names"])
+        case = self.call("case")
+        self.assertEqual((case["kind"], case["mode"], case["rule"]), ("snapshot", "details", "first"))
+        self.assertEqual(case["trace"]["tx"], 300)
+        self.assertIsNone(case["trace"]["later"])
+        self.assertEqual(case["sections"]["windows"], 1)
+        sections = {k: self.call("evidence", section=k) for k in case["sections"]}
+        window, = sections["windows"]["rows"]
+        self.assertEqual((window["period"], window["tx"]), ("during", 300))
+        peer, = sections["peers"]["rows"]
+        sender, = sections["processes"]["rows"]
+        self.assertEqual(sender["destination"], peer["destination"])
+        self.assertEqual(sender["tx"], case["trace"]["tx"])
+        for name in ("live", "history", "alerts", "compare"):
+            self.assertIn("error", self.call(name))
+        for section in ("requests", "related", "comparison", "transport", "measured"):
+            self.assertIn("error", self.call("evidence", section=section))
+        self.assertIn("error", self.call("case", revision=next_report["shareId"]))
+        self.assertIn("error", self.call("evidence", section="windows", note=report["note"]["id"]))
+        self.assertEqual(self.call("case"), case)
+        self.desktop("closeCase", revision=next_report["shareId"])
+        self.assertEqual(self.call("case"), case)
+        log = self.desktop("status")["log"]
+        self.assertIn("Snapshot evidence", {row["event"] for row in log})
+        result = [approval, case, sections, log]
+        self.private(result)
+        for hidden in ("Private helper", report["saved"]["trace"]["operator"], key, report["revision"],
+                       '"appLabel"', '"rport"', '"at"', '"expires"', str(self.t - 3)):
+            self.assertNotIn(hidden, json.dumps(result))
+        self.desktop("closeCase", revision=key)
+        self.assertIn("error", self.call("case"))
+        with self.assertRaises(ValueError):
+            self.grant("snapshot", revision=key)
+
+    def test_snapshot_cannot_use_an_alert_without_saved_evidence(self):
+        missing = self.e.handle(dict(action="eventDetail", note=self.fill()))
+        self.assertNotIn("saved", missing)
+        with self.assertRaises(ValueError):
+            self.grant("snapshot", revision=missing["shareId"])
+
+    def test_snapshot_has_no_implicit_or_combined_scope(self):
+        report = self.saved_report()
+        key = report["shareId"]
+        grant = dict(accessId=self.request(), scopes=["snapshot"], names=False,
+                     duration=5, minutes=5, revision=key)
+        for change in (dict(names=True), dict(revision=report["revision"]), dict(revision=None),
+                       dict(scopes=["case", "snapshot"]), dict(scopes=["snapshot", "live"]),
+                       dict(scopes=["snapshot", "alerts"]), dict(scopes=["snapshot", "history"])):
+            with self.assertRaises(ValueError):
+                self.desktop("approve", **dict(grant, **change))
+        self.desktop("approve", **dict(grant, scopes=["case"]))
+        regular = self.call("case")
+        self.assertEqual(regular["kind"], "alert")
+        self.assertNotIn("trace", regular)
+        self.assertEqual(self.call("evidence", section="windows")["total"], 3)
+        self.call("disconnect")
+        self.grant("history", "alerts", names=True)
+        self.assertIn("error", self.call("case"))
+        self.assertIn("error", self.call("evidence", section="windows"))
+        self.assertNotIn("snapshot", json.dumps(self.call("alerts")))
+
+    def test_snapshot_revocation_grant_limit_and_policy_change(self):
+        report = self.saved_report("totals")
+        key = report["shareId"]
+        request = self.grant("snapshot", revision=key)
+        case = self.call("case")
+        self.assertEqual(case["sections"], {"windows": 1})
+        self.assertIn("error", self.call("evidence", section="peers"))
+        self.desktop("revoke", accessId=request)
+        self.assertIn("error", self.call("case"))
+        self.grant("snapshot", revision=key)
+        self.e.agents.sessions[self.token].remaining = 1
+        self.assertEqual(self.call("case"), case)
+        self.assertIn("error", self.call("case"))
+        self.grant("snapshot", revision=key)
+        self.e.handle(dict(action="alertSnapshots", clear=True))
+        self.assertIn("error", self.call("case"))
+        self.assertEqual(self.desktop("status")["grants"], [])
+        with self.assertRaises(ValueError):
+            self.grant("snapshot", revision=key)
+
+    def test_deleted_snapshot_cannot_be_read_or_approved_again(self):
+        report = self.saved_report()
+        key = report["shareId"]
+        self.grant("snapshot", revision=key)
+        with self.e.db:
+            self.e.db.execute("DELETE FROM notes WHERE id=?", (report["note"]["id"],))
+        self.assertIn("error", self.call("evidence", section="windows"))
+        with self.assertRaises(ValueError):
+            self.grant("snapshot", revision=key)
+
+    def test_snapshot_expiring_while_reading_never_leaves_the_desktop(self):
+        report = self.saved_report()
+        self.grant("snapshot", revision=report["shareId"])
+
+        def expire(*_):
+            self.t += 301
+            return {"result": "must stay private"}
+
+        with patch("agent_views.snapshot", side_effect=expire):
+            self.assertEqual(self.call("case"), engine.agent_access.DENIED)
+        self.assertEqual(self.desktop("status")["grants"], [])
+
     def test_no_case_plus_general_access_or_stale_desktop_approval(self):
         key = self.request()
         good = dict(accessId=key, scopes=["live"], minutes=5, duration=5, names=False)

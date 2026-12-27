@@ -32,14 +32,15 @@ TOOLS = [
                              description="How many minutes ago the interval ended.")),
     _tool("alerts", "Read up to 30 recent alert categories with age, app alias and review status. "
           "Ask the user to share a particular case in Sillage for supporting evidence."),
-    _tool("case", "Read the specific alert or pinned spike shared by the user, including findings, "
-          "coverage and references. A null index means no single row established the finding."),
+    _tool("case", "Read one approved alert, pinned spike or saved snapshot. A snapshot requires its own "
+          "approval and contains only frozen, anonymous observations. For ordinary cases a null index "
+          "means no single row established the finding."),
     _tool("evidence", "Read a page from one shared case. Use a section from sillage_case and a "
           "zero-based row offset. No access to other cases.", ("section",),
           section=dict(type="string", enum=list(SECTIONS)),
           offset=dict(type="integer", minimum=0, maximum=149)),
     _tool("compare", "Compare earlier peaks or neighboring minutes for the shared case. With history "
-          "permission instead, compare both halves of the approved interval."),
+          "permission instead, compare both halves of the approved interval. Unavailable for snapshots."),
     _tool("disconnect", "End only this client's Sillage grant or cancel its pending request."),
 ]
 _SCHEMAS = {t["name"]: t["inputSchema"] for t in TOOLS}
