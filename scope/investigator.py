@@ -51,6 +51,38 @@ close in time. Never invent a site, address, name or cause. No advice, commands,
 links or priority judgments. Sillage supplies the independent priority and next
 action. No markdown, numbers or evidence keys in prose."""
 
+SAVED_REPORT = """Explain one saved alert using only the supplied checks.
+summary: State the strongest observation in two short, plain sentences without
+numbers. Treat sampling time as coverage, never transfer duration. Distinguish
+the flagged minute from later uploads. Sender amounts refer only to the same
+public recipient. An app may have multiple processes. Missing measurements
+cannot show inactivity. Keep unrelated traffic separate from resource alerts.
+uncertainty: Explain one concrete limitation of the recorded measurements.
+evidence: Cite the exact keys of the checks supporting these statements.
+Do not infer identity, intent, content, cause, safety or compromise. Never invent
+a service, address, process or timeline. No advice, commands, links, priority
+judgments, markdown, numbers or evidence keys in prose."""
+
+SAVED_CONTACT = {
+    "first": "Explain that this was the app's first public connection in retained history. "
+             "Earlier activity may predate monitoring. Never imply the app is new.",
+    "spread": "Explain that a high public address count triggered the alert. "
+              "Distinguish addresses contacted from addresses that received uploads.",
+}
+SAVED_UPLOAD = """Explain the saved upload alert. Say whether all, most or a smaller
+share of measured uploads went to one address."""
+
+SAVED_TRACE = """
+Explain this saved alert in a JSON object. Write two short sentences for
+the summary. Begin with the reason for the alert. Describe the share sent to
+the leading address in words such as all, most or some. State whether later
+samples show additional uploads to that same address. If later samples are
+missing say so. Keep public uploads distinct from all uploads.
+The measurements are already shown under the summary. Write no amounts,
+units, digits, percentages, headings or check names in the summary.
+Never infer identity, intent, safety, compromise or a continuous transfer.
+Choose one uncertainty. Include saved_trace in the evidence array."""
+
 # A model may explain the evidence, but never gets to set priority, issue
 # instructions, or supply additional navigation targets.
 DISALLOWED = re.compile(
@@ -69,6 +101,11 @@ TRANSFER_LIMITS = (
     "The samples cannot establish whether these bytes belonged to a single transfer.",
     "A process name alone cannot identify a particular launch of the app.",
 )
+SAVED_LIMITS = (
+    TRANSFER_LIMITS[0],
+    "Matching sender labels cannot prove that the same process kept running.",
+    "Later uploads to the same address could belong to separate transfers.",
+)
 
 
 @dataclass(frozen=True)
@@ -80,9 +117,12 @@ class Case:
     checks: dict
     concern: str
     action: str
+    snapshot_expires: int = 0
+    snapshot_rule: str = ""
 
     def valid(self, now, retention):
-        return now >= self.as_of and now - retention <= self.oldest
+        return (now >= self.as_of and now - retention <= self.oldest
+                and (not self.snapshot_expires or now < self.snapshot_expires))
 
 
 def _record(case, selected):
@@ -95,7 +135,8 @@ def _choose(model, case, selected):
     # Never expose a downstream conclusion before the checks it builds on.
     prerequisites = {"socket_link": {"process", "recipients"}, "follow_up": {"recipients"},
                      "transfer": {"intervals", "recipients"},
-                     "connection_pattern": {"transport"}, "other_alert": {"related"}}
+                     "connection_pattern": {"transport"}, "other_alert": {"related"},
+                     "saved_follow": {"saved_trace"}}
     available = [k for k in case.checks if k not in selected
                  and prerequisites.get(k, set()).issubset(selected)]
     required = set(case.checks).intersection({
@@ -103,14 +144,15 @@ def _choose(model, case, selected):
     })
     if "recipients" in case.checks:
         required.update(("recipients", "intervals"))
-    if selected and required.issubset(selected):
+    if selected and not case.snapshot_expires and required.issubset(selected):
         available.append("finish")
     if not available:
         raise ModelError(INVALID)
     if len(available) == 1:
         return available[0]
     prompt = _record(case, selected) + "\nAvailable checks: " + ", ".join(available)
-    result = model.ask(PLAN, prompt, {"check": dict(type="string", enum=available)}, 40)
+    plan = "Choose the next saved evidence check. Return a JSON object with key check." if case.snapshot_expires else PLAN
+    result = model.ask(plan, prompt, {"check": dict(type="string", enum=available)}, 40)
     if type(result["check"]) is not str or result["check"] not in available:
         raise ModelError(INVALID)
     return result["check"]
@@ -126,15 +168,22 @@ def _explain(model, case, selected):
                                 minItems=1, maxItems=len(selected)))
     # The comparison fixes the app and IP. Let the model choose a genuine
     # limitation instead of questioning those verified inputs.
-    if "transfer" in selected:
-        fields["uncertainty"] = dict(type="string", enum=TRANSFER_LIMITS)
+    report = SAVED_REPORT if case.snapshot_expires else REPORT
+    limits = TRANSFER_LIMITS if "transfer" in selected else ()
+    if "saved_trace" in selected:
+        report = SAVED_CONTACT.get(case.snapshot_rule, SAVED_UPLOAD) + SAVED_TRACE
+        limits = SAVED_LIMITS
+    if limits:
+        fields["uncertainty"] = dict(type="string", enum=limits)
     # Retry one malformed or ungrounded response without feeding its text
     # back into the model. Never turn a failed run into a synthetic answer.
     for attempt in range(2):
-        instruction = REPORT if not attempt else REPORT + " Use words only. No digits. Keep it short."
-        # On a retry remove quantities instead of asking the model to
-        # paraphrase a previous, rejected answer.
-        source = prompt if not attempt else re.sub(r"\d+(?:\.\d+)?(?: [KMGT]?i?B|%)?", "[measured]", prompt)
+        instruction = report if not attempt else report + " Use words only. No digits. Keep it short."
+        # Snapshot checks distinguish zero later bytes, a missing sample and
+        # unassigned traffic. Masking amounts on retry erases those distinctions.
+        source = prompt
+        if attempt and not case.snapshot_expires:
+            source = re.sub(r"\d+(?:\.\d+)?(?: [KMGT]?i?B|%)?", "[measured]", prompt)
         answer = model.ask(instruction, source, fields, 320)
         cited = answer["evidence"]
         if (not isinstance(cited, list) or not 1 <= len(cited) <= len(selected)
@@ -142,10 +191,13 @@ def _explain(model, case, selected):
                 or len(set(cited)) != len(cited)):
             continue
         prose = (answer["summary"], answer["uncertainty"])
-        if "transfer" in selected and answer["uncertainty"] not in TRANSFER_LIMITS:
+        if "saved_trace" in selected and "saved_trace" not in cited:
+            continue
+        if limits and answer["uncertainty"] not in limits:
             continue
         if any(not isinstance(line, str) or not 8 <= len(line.strip()) <= 480
                or DISALLOWED.search(line)
+               or (case.snapshot_expires and re.search(r"\b(?:saved_\w+|(?:summary|uncertainty|evidence):)", line, re.I))
                for line in prose):
             continue
         return dict(summary=prose[0].strip(), uncertainty=prose[1].strip(),
@@ -155,14 +207,19 @@ def _explain(model, case, selected):
 
 
 class Job:
-    def __init__(self, case):
+    def __init__(self, case, now):
         self.case = case
         self.key = uuid4().hex
         self.model = Session()
         self.lock = threading.Lock()
         self.state = dict(revision=case.revision, job=self.key, model="Qwen3 8B",
                           status="running", steps=[])
-        self.timer = threading.Timer(DEADLINE, self.stop, args=(TIMEOUT,))
+        # A slow local model must also stop when the saved minute expires,
+        # even without a polling dashboard.
+        deadline, error = DEADLINE, TIMEOUT
+        if case.snapshot_expires and case.snapshot_expires - now < deadline:
+            deadline, error = case.snapshot_expires - now, EXPIRED
+        self.timer = threading.Timer(deadline, self.stop, args=(error,))
         self.timer.daemon = True
 
     def view(self):
@@ -225,6 +282,11 @@ class Desk:
             self.job.stop()
             self.job = None
 
+    def cancel_snapshot(self, revision=None):
+        if (self.job and self.job.case.snapshot_expires
+                and (revision is None or self.job.case.revision == revision)):
+            self._cancel()
+
     def prune(self, now, retention):
         for case in list(self.cases):
             if not case[0].valid(now, retention):
@@ -270,7 +332,9 @@ class Desk:
             keys.add("job")
         elif op == "watch":
             keys.add("since")
-        if (op not in ("start", "poll", "cancel", "watch") or set(query) - keys
+        elif op == "startSnapshot":
+            keys.add("approved")
+        if (op not in ("start", "startSnapshot", "poll", "cancel", "watch") or set(query) - keys
                 or type(revision) is not str or len(revision) != 32):
             raise ValueError(EXPIRED)
         if op == "watch":
@@ -283,13 +347,24 @@ class Desk:
             t = engine.val("SELECT t FROM notes WHERE kind=? AND app=? AND t>? AND t<=? ORDER BY t LIMIT 1",
                            (kind, app, since, now))
             return dict(revision=revision, now=now, match=None if t is None else dict(t=t, kind=kind))
-        if op == "start":
-            self.pinned = self._find(revision)
-            case = self.pinned[0]
+        if op in ("start", "startSnapshot"):
+            if op == "startSnapshot":
+                if query.get("approved") is not True:
+                    raise ValueError("Approve this saved alert for one local investigation.")
+                proof = engine.saved_evidence.get(revision, now)
+                if not proof or now >= proof.expires:
+                    raise ValueError(EXPIRED)
+                context, checks = alert_tools.saved_checks(proof)
+                # Never put a saved case into the ordinary auto-run/watch cache.
+                case = Case(revision, proof.as_of, proof.at - 60, context, checks, "", "",
+                            snapshot_expires=proof.expires, snapshot_rule=proof.rule)
+            else:
+                self.pinned = self._find(revision)
+                case = self.pinned[0]
             # A late cancel from a previously closed dialog must never own
             # a replacement job, even if it uses the same alert revision.
             self._cancel()
-            job = self.job = Job(case)
+            job = self.job = Job(case, now)
             first = job.view()
             job.timer.start()
             threading.Thread(target=job.run, name="Sillage investigator", daemon=True).start()
@@ -299,6 +374,9 @@ class Desk:
             raise ValueError(EXPIRED)
         if op == "cancel":
             job.stop()
+        elif job.case.snapshot_expires and engine.saved_evidence.get(revision, now) is None:
+            self._cancel()
+            raise ValueError(EXPIRED)
         reply = job.view()
         if reply["status"] != "running":
             self.job = None

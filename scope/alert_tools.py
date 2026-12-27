@@ -75,6 +75,74 @@ def _share(value: float, total: float) -> str:
     return f"{part:g}%" if part else "under 0.1%"
 
 
+def saved_checks(proof):
+    """Use only the frozen, redacted snapshot. All checks link to its own pane."""
+    checks = {}
+
+    def add(key, label, facts):
+        checks[key] = Check(label=label, finding=-1, text=facts, facts=facts)
+
+    event = _EVENTS.get(proof.rule, "recorded event")
+    context = f"Sillage flagged {event}. Only the saved snapshot is available."
+    summary, sections = proof.summary, proof.sections
+    window, = sections["windows"]
+    scope = "all sockets" if summary["scope"] == "all" else "public IPs"
+    if summary["limited"] or not window["good"]:
+        reason = "The scan hit its limit." if summary["limited"] else "No usable traffic samples."
+        minute = f"{reason} Traffic totals are unavailable. Missing data cannot establish inactivity."
+    else:
+        minute = (f"The app sent {_size(window['tx'])} and received {_size(window['rx'])} across {scope}."
+                  f" Sampling covered {window['coverage']:g} of 60 seconds with {window['active']:d} active addresses.")
+        if window["coverage"] < 54 or window["good"] < window["samples"]:
+            minute += " Gaps may hide other traffic."
+    if proof.mode == "totals":
+        minute += " Totals only. No saved process, listener or destination details."
+    add("saved_minute", "Check saved coverage", minute)
+    if proof.mode == "totals":
+        return context, checks
+
+    processes = sections.get("processes", [])
+    trace = summary.get("trace")
+    if trace:
+        share = _share(trace["tx"], window["tx"])
+        uploads = "all measured uploads" if summary["scope"] == "all" else "measured public uploads"
+        facts = (f"One public IP received {_size(trace['tx'])} ({share} of {uploads})."
+                 f" The app sent {_size(window['tx'] - trace['tx'])} elsewhere.")
+        if processes:
+            facts += " Listed senders to that IP sent " + ", ".join(_size(p["tx"]) for p in processes) + "."
+        facts += (f" Other or unknown senders to that IP sent {_size(trace['otherTx'])}."
+                  if trace["otherTx"] else " All bytes to that IP match listed senders.")
+        add("saved_trace", "Check saved senders", facts)
+        if trace["coverage"] > 0:
+            later = (f"Later samples covered {trace['coverage']:g} of {trace['elapsed']:d} seconds."
+                     f" The app sent {_size(trace['later'])} more to that IP,"
+                     f" including {_size(trace['otherLater'])} from other or unknown senders.")
+            if processes:
+                later += " Listed senders in the same order sent " + ", ".join(_size(p["later"]) for p in processes) + "."
+        else:
+            later = "No later samples were saved. The transfer may have continued."
+        add("saved_follow", "Check later uploads", later)
+    elif proof.rule in ("cpu", "ram") and processes:
+        if proof.rule == "cpu":
+            value = f"{max(p['cpu'] for p in processes):.1f}% CPU"
+        else:
+            value = _size(max(p["rss"] for p in processes)) + " resident memory"
+        add("saved_resource", "Check resource use",
+            f"The highest saved process reading at the flag was {value}."
+            " One sample cannot establish how long it lasted or explain the whole app’s usage.")
+    elif proof.rule == "listen" and sections.get("listeners"):
+        rows = sections["listeners"]
+        tcp = sum(p["protocol"] == "TCP" for p in rows)
+        add("saved_listener", "Check saved listeners",
+            f"The snapshot includes {tcp} TCP and {len(rows) - tcp} UDP listeners."
+            " These records cannot establish remote reachability or an incoming connection.")
+    elif sections.get("peers"):
+        add("saved_peers", "Check saved addresses",
+            f"The snapshot lists {len(sections['peers'])} public addresses."
+            " The snapshot does not establish one leading recipient. A listed address may have been idle.")
+    return context, checks
+
+
 def _intervals(report, finding):
     before, current, after = (report[k] for k in ("before", "during", "after"))
     if not current["endValid"] or current["coverage"] < 54:

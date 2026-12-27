@@ -1,4 +1,4 @@
-"""Exercise the real sampler, note lifecycle and desktop-only evidence boundary."""
+"""Exercise the real sampler, note lifecycle and saved evidence permissions."""
 
 import json
 from pathlib import Path
@@ -100,7 +100,7 @@ class SnapshotTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.act("eventDetail", note=self.note, app="Another", time=CLOCK + 60)
 
-    def test_do_not_handoff_the_snapshot_to_ai_or_mcp(self):
+    def test_ordinary_investigation_and_case_never_inherit_the_snapshot(self):
         self.policy(mode="details")
         self.fire()
         self.e.flush()
@@ -116,6 +116,135 @@ class SnapshotTests(unittest.TestCase):
         shared = self.e.agents.cases[r["shareId"]]
         self.assertEqual(shared.sections["peers"], [])
         self.assertNotIn("transfer", self.e.investigator.checks(r["revision"]))
+
+    def test_proof_is_frozen_to_one_reply_and_contains_no_identifiers(self):
+        self.policy(mode="details")
+        self.fire()
+        a = self.case()
+        get = self.e.saved_evidence.get
+        first = get(a["revision"], self.t)
+        self.assertIsNone(get(a["shareId"], self.t))
+        self.assertIsNone(get(str(self.note), self.t))
+        self.assertIsNone(first.summary["trace"]["later"])
+        self.assertEqual(first.sections["windows"][0]["tx"], 3000)
+        self.assertEqual(first.sections["peers"][0]["tx"], 2600)
+        self.assertEqual(first.sections["processes"][0], dict(
+            process="sender-1", destination="peer-1", tx=2600, later=None))
+        self.put(63, dict(flow(delta=300), name="Upload Worker"), flow(pid=31, delta=14))
+        b = self.case()
+        second = get(b["revision"], self.t)
+        self.assertEqual(second.summary["trace"]["later"], 314)
+        self.assertEqual(second.summary["trace"]["otherLater"], 14)
+        self.assertEqual(second.sections["processes"][0]["later"], 300)
+        a["saved"]["trace"]["later"] = 9999
+        first.summary["trace"]["later"] = 9999
+        first.sections["processes"].clear()
+        self.assertIs(first, get(a["revision"], self.t))
+        self.assertIsNone(first.summary["trace"]["later"])
+        self.assertEqual(len(first.sections["processes"]), 1)
+        offered = json.dumps([second.summary, second.sections, second.rule, second.mode])
+        for secret in ("Upload Worker", "8.8.8.8", "1.1.1.1", "Example", "pid", "operator",
+                       str(self.t), str(CLOCK + 60), a["revision"], b["shareId"]):
+            self.assertNotIn(secret, offered)
+
+    def test_saved_resources_and_listeners_expose_only_ranks_metrics_and_protocols(self):
+        self.policy(mode="details")
+        helper = dict(process(cpu=96, rss=3 * 1024**3), name="Private Worker")
+        listener = flow(listen=True, local="*", port=7100)
+        for offset in range(0, 100, 3):
+            self.t = CLOCK + offset
+            self.e.ingest(sample(self.t, [helper], [listener] if offset else []))
+        for kind in ("cpu", "ram", "listen"):
+            note = self.e.val("SELECT id FROM notes WHERE kind=?", (kind,))
+            report = self.act("eventDetail", note=note)
+            proof = self.e.saved_evidence.get(report["revision"], self.t)
+            sections = proof.sections
+            sections.pop("windows")
+            self.assertEqual(proof.rule, kind)
+            if kind == "listen":
+                self.assertEqual(sections, {"listeners": [dict(protocol="TCP")]})
+            else:
+                self.assertEqual(sections, {"processes": [
+                    dict(process="process-1", cpu=helper["cpu"], rss=helper["rss"])]})
+
+    def test_snapshot_evidence_cannot_outlive_its_source_or_be_revived(self):
+        self.fire()
+        get = self.e.saved_evidence.get
+        def view():
+            r = self.case()
+            proof = get(r["revision"], self.t)
+            self.assertEqual(list(proof.sections), ["windows"])
+            self.assertEqual(proof.mode, "totals")
+            return r["revision"]
+        rev = view()
+        self.policy(mode="details")
+        self.assertIsNone(get(rev, self.t))
+        rev = view()
+        self.act("pause")
+        self.assertIsNone(get(rev, self.t))
+        self.assertIsNone(get(self.case()["revision"], self.t))
+        self.act("resume")
+        self.assertIsNone(get(rev, self.t))
+        rev = view()
+        self.assertIsNone(get(rev, self.t - 1))
+        self.assertIsNone(get(rev, self.t))
+        rev = view()
+        self.assertIsNone(get(rev, self.t + self.e.retention))
+        self.assertIsNone(get(rev, self.t))
+        rev = view()
+        with self.e.db:
+            self.e.db.execute("DELETE FROM notes WHERE id=?", (self.note,))
+        self.assertIsNone(get(rev, self.t))
+
+    def test_missing_counters_and_limited_scans_never_turn_into_measured_zero(self):
+        self.policy(mode="details")
+        self.fire()
+        payload = json.loads(self.e.val("SELECT payload FROM alert_snapshots WHERE note=?", (self.note,)))
+        for limited in (True, False):
+            payload.update(trace=None, limited=limited, good=0 if not limited else 20, rx=0, tx=0,
+                           publicRx=0, publicTx=0, active=0, coverage=0 if not limited else 60,
+                           peers=[] if limited else [dict(remote="8.8.8.8", rx=0, tx=0)])
+            with self.e.db:
+                self.e.db.execute("UPDATE alert_snapshots SET payload=?, tracking=0 WHERE note=?",
+                                  (json.dumps(payload), self.note))
+            r = self.case()
+            proof = self.e.saved_evidence.get(r["revision"], self.t)
+            self.assertEqual(proof.summary["limited"], limited)
+            for field in ("rx", "tx", "active", "publicTx", "publicRx"):
+                self.assertIsNone(proof.sections["windows"][0][field])
+            if not limited:
+                self.assertIsNone(proof.sections["peers"][0]["tx"])
+
+    def test_clearing_snapshots_invalidates_open_revisions_without_erasing_other_evidence(self):
+        self.policy(mode="details")
+        self.fire()
+        r = self.case()
+        self.assertIsNotNone(self.e.saved_evidence.get(r["revision"], self.t))
+        self.policy(clear=True)
+        self.assertIsNone(self.e.saved_evidence.get(r["revision"], self.t))
+        self.assertIn(r["shareId"], self.e.agents.cases)
+        self.assertTrue(self.e.investigator.checks(r["revision"]))
+
+    def test_late_sample_is_not_a_wall_clock_rollback(self):
+        self.fire()
+        self.t = CLOCK + 64
+        rev = self.case()["revision"]
+        self.e.ingest(sample(CLOCK + 63, [process()], [flow(delta=60)]))
+        self.e.clean(CLOCK + 63)
+        self.assertIsNotNone(self.e.saved_evidence.get(rev, self.t))
+        self.assertTrue(self.e.investigator.checks(rev))
+
+    def test_views_are_bounded_and_reopen_after_policy_change_needs_a_new_revision(self):
+        self.fire()
+        first = self.case()["revision"]
+        for _ in range(6):
+            latest = self.case()["revision"]
+        get = self.e.saved_evidence.get
+        self.assertIsNone(get(first, self.t))
+        self.assertIsNotNone(get(latest, self.t))
+        self.act("retention", seconds=3600)
+        self.assertIsNone(get(latest, self.t))
+        self.assertIsNotNone(get(self.case()["revision"], self.t))
 
     def test_delete_and_disable_cannot_backfill_an_existing_alert(self):
         self.policy(mode="details")
@@ -155,7 +284,11 @@ class SnapshotTests(unittest.TestCase):
         self.act("retention", seconds=3600)
         expiry = self.case()["saved"]["expires"]
         self.assertEqual(expiry, CLOCK + 3600)
+        self.t = expiry - 1
+        revision = self.case()["revision"]
+        self.assertIsNotNone(self.e.saved_evidence.get(revision, self.t))
         self.t = expiry
+        self.assertIsNone(self.e.saved_evidence.get(revision, self.t))
         self.assertIn("saved", self.case())
         self.t += 1
         self.assertNotIn("saved", self.case())

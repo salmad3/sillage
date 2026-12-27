@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import insights
 import alert_snapshots
+import snapshot_evidence
 import triage
 import browserlink
 import changes
@@ -186,6 +187,7 @@ class Engine:
         self.epoch = 0
         self.graphs = investigations.Graphs()
         self.investigator = investigator.Desk()
+        self.saved_evidence = snapshot_evidence.Views(self)
         self.agents = agent_access.Access(self, lambda: now())
         self.start = now()
         self.error = ""
@@ -215,6 +217,7 @@ class Engine:
         return row[0] if row else None
 
     def reset(self):
+        self.saved_evidence.clear()
         self.agents.disable(clear=True)
         self.versions = versions.Reader(self.host.app_version)  # Running apps are noted again.
         self.graphs.clear()
@@ -272,7 +275,7 @@ class Engine:
     def clean(self, t):
         cutoff = t - self.retention
         self.graphs.prune(cutoff)
-        self.investigator.prune(t, self.retention)
+        self.investigator.prune(now(), self.retention)
         self.browser.save_request_gaps(self.db, cutoff)
         self._expire_memory(cutoff)
         classify.cache_clear()
@@ -331,6 +334,7 @@ class Engine:
             habits.prune(self.db, t, self.retention)
             provider.prune(self.db, t, self.retention)
         self.last_prune = t
+        self.saved_evidence.prune(now())
 
     def alert(self, t, kind, app, title, body, level="Review", cool=3600):
         if not self.thresholds.get(kind, {}).get("enabled", True):
@@ -728,7 +732,11 @@ class Engine:
         self.apps = apps
         self.previous = t
         self.tick += 1
-        self.agents.tick(now())
+        # The collector can finish after a desktop read with a newer clock.
+        # Authorizations follow wall time, never a delayed sample timestamp.
+        wall = now()
+        self.saved_evidence.prune(wall)
+        self.agents.tick(wall)
         self.first = False
         if t - self.last_prune >= 60:
             self.clean(t)
@@ -1009,6 +1017,7 @@ class Engine:
         # pruning or flushing history must never leave the collector running.
         self.live = False
         self.epoch += 1
+        self.saved_evidence.clear()
         self.agents.disable(clear=True)
         self.graphs.clear()
         self.investigator.clear()
@@ -1046,6 +1055,10 @@ class Engine:
             if action == "agentAccess":
                 # Permission changes must still work if storage is unavailable.
                 return self.agents.control(q)
+            if action == "windowClosed":
+                self.investigator.cancel_snapshot()
+                self.agents.disable()
+                return
             if action in ("pause", "clear"):
                 self._pause()
             if action != "clear" and (
@@ -1053,6 +1066,7 @@ class Engine:
                 or (self.current is not None and self.current["ts"] < t - self.retention)
             ):
                 self.clean(t)
+                t = now()
             if action == "siteTraffic":
                 return self.graphs.remember(traffic.report(self, t, q), q.get("displayed"))
             if action == "spikeDetail":
@@ -1078,13 +1092,16 @@ class Engine:
                 self.flush()
                 report = self.investigator.remember(self, investigations.alert(self, t, q))
                 self.agents.remember(report, self.investigator.checks(report["revision"]))
-                # Project the desktop-only snapshot after both consumers have
-                # sealed their own evidence. Never give them a saved report.
+                # Ordinary cases never inherit a snapshot. Only a separately
+                # approved read can use this revision's redacted view.
                 saved = self.snapshots.read(report["note"], t, self.retention)
+                if saved:
+                    self.saved_evidence.remember(report, saved)
                 return dict(report, saved=saved) if saved else report
             if action == "investigator":
                 return self.investigator.handle(self, q, t)
             if action == "braveLink":
+                self.saved_evidence.clear()
                 self.agents.disable(clear=True)
                 self.graphs.clear()
                 self.investigator.clear()
@@ -1132,6 +1149,7 @@ class Engine:
                 self.active.set()
             elif action == "alertSnapshots":
                 self.snapshots.configure(q, t)
+                self.saved_evidence.prune(t)
             elif action == "clear":
                 self.runs.clear()
                 self.reset()
@@ -1181,6 +1199,7 @@ class Engine:
                     # Stop external checks before any fallible disk operation.
                     self.provider.stop()
                     self.provider.watch.forget()
+                self.saved_evidence.clear()
                 self.agents.disable(clear=True)
                 self.versions = versions.Reader(self.host.app_version)
                 self.graphs.clear()
@@ -1204,6 +1223,7 @@ class Engine:
             if self.live and self.current and t - self.current["ts"] > 12:
                 self.error = "Sampling delayed. Showing the last successful reading."
             dbsize = self.history_path.stat().st_size
+            self.saved_evidence.prune(t)
             self.agents.tick(t)
             return dict(
                 agentAccess=self.agents.badge(),
@@ -1280,7 +1300,7 @@ def main(host, folder, *, reader=None, writer=None):
             if q.get("action") == "windowClosed":
                 # The host can keep collecting with no visible dashboard.
                 # End all external access before processing another request.
-                engine.handle(dict(action="agentAccess", op="disable"))
+                engine.handle(q)
                 continue
             if q.get("action") in ("pickTrace", "demoTrace", "identity"):
                 threading.Thread(target=respond, args=(q,), daemon=True).start()
