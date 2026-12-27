@@ -76,6 +76,7 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   const title = () => page.locator('.mpHead h1').innerText();
   const row = (name) => page.locator('.mpRow').filter({ hasText: name });
   const last = () => page.evaluate(() => test.asked.at(-1));
+  const traces = () => page.evaluate(() => test.asked.map((m) => m.trace).filter((v) => v !== undefined));
 
   // The page opens without sending anything into the network.
   assert.deepEqual((await page.locator('#pages button').allInnerTexts()).slice(0, 4), ['Monitor', 'Changes', 'Map', 'Investigate']);
@@ -83,7 +84,7 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   await page.locator('.mpMap').waitFor();
   assert.equal(await title(), '7 apps in touch with 8 companies');
   assert.equal(await page.locator('.mpNode').innerText(), windows ? 'This PC' : 'This Mac');
-  assert.deepEqual(await page.evaluate(() => test.asked.filter((m) => m.trace)), []);
+  assert.deepEqual(await traces(), []);
   assert.match(await page.locator('.mpInvite').innerText(), /It sends a few small test messages to up to 7 companies/);
   assert.equal(await page.locator('.mpApps .mpRow').count(), 7);
   assert.equal(await page.locator('.mpCompanies .mpRow').count(), 8);
@@ -95,7 +96,8 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   await page.locator('.mpInvite [data-act="mapTrace"]').click();
   await page.locator('.mpBusy').waitFor();
   assert.ok(await page.evaluate(() => document.activeElement.matches('.mpBusy')), 'Focus stays with the trace');
-  assert.equal((await last()).trace, 'new');
+  // Progress polls may already have followed the user's one trace command.
+  assert.deepEqual(await traces(), ['new']);
   assert.equal(await page.locator('.mpBusy').innerText(), 'Tracing 3 of 7');
   assert.equal(await page.locator('.mpInvite').count(), 0);
   await shot('running');
