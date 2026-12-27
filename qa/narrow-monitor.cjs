@@ -8,11 +8,24 @@ const path = require('node:path');
 const { chromium } = require('playwright-core');
 const { dashboardInput } = require('./dashboard-input.cjs');
 
-function bridge({ snapshot, windows }) {
+function bridge({ snapshot, rules, windows }) {
   let deliver;
-  function postMessage({ action, id }) {
-    if (action !== 'snapshot' && action !== 'icons') throw Error('Unexpected request ' + action);
-    const data = action === 'snapshot' ? snapshot : {};
+  window.transitions = [];
+  function postMessage({ action, id, live }) {
+    if (windows && action === 'trayText') {
+      window.trayLive = live;
+      return;
+    }
+    if (action === 'pause' || action === 'resume' || action === 'clear') {
+      window.transitions.push(action);
+      snapshot.live = action === 'resume';
+      const error = { id, ok: false, error: 'History busy', live: snapshot.live };
+      if (window.deferTransition) window.reply = () => deliver(error);
+      else queueMicrotask(() => deliver(error));
+      return;
+    }
+    if (!['snapshot', 'icons', 'rules'].includes(action)) throw Error('Unexpected request ' + action);
+    const data = action === 'snapshot' ? snapshot : action === 'rules' ? rules : {};
     queueMicrotask(() => deliver({ id, ok: true, data: structuredClone(data) }));
   }
   if (windows) {
@@ -27,7 +40,7 @@ function bridge({ snapshot, windows }) {
   }
 }
 
-async function exercise(browser, snapshot, windows) {
+async function exercise(browser, { snapshot, rules }, windows) {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     colorScheme: windows ? 'dark' : 'light',
@@ -49,7 +62,7 @@ async function exercise(browser, snapshot, windows) {
     }));
     snapshot = { ...snapshot, span, series };
   }
-  await page.evaluate(bridge, { snapshot, windows });
+  await page.evaluate(bridge, { snapshot, rules, windows });
   await page.setContent(fs.readFileSync(path.resolve(__dirname, '../scope/index.html'), 'utf8'));
   await page.locator('#sharedPlot svg').waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -90,17 +103,44 @@ async function exercise(browser, snapshot, windows) {
   await page.locator('#sash').waitFor();
   assert.ok((await box('#content')).width > 400);
   assert.equal(await selected.innerText(), 'Loam Browser');
+  // The engine can change state even if the snapshot that follows fails.
+  // The next native menu action must use the new state on both platforms.
+  await page.evaluate(() => window.__freeze());
+  for (const action of ['pause', 'resume', 'pause']) {
+    await page.evaluate(() => window.__pause());
+    assert.equal(await page.evaluate(() => window.transitions.at(-1)), action);
+    assert.equal(await page.locator('#toggle').getAttribute('aria-label'), action === 'pause' ? 'Resume' : 'Pause');
+    assert.equal(await page.locator('#toast').innerText(), 'History busy');
+    if (windows) assert.equal(await page.evaluate(() => window.trayLive), action === 'resume');
+  }
+  assert.deepEqual(await page.evaluate(() => window.transitions), ['pause', 'resume', 'pause']);
+  await page.evaluate(() => window.__go(9));
+  await page.locator('#cpu_threshold').fill('97');
+  // A late reply is the only way a paused, hidden window can learn it resumed.
+  await page.evaluate(async () => {
+    window.deferTransition = true;
+    const timeout = window.setTimeout;
+    window.setTimeout = (fn, ms) => timeout(fn, ms === 18000 ? 0 : ms);
+    await window.__pause();
+    window.setTimeout = timeout;
+    window.deferTransition = false;
+    window.reply();
+  });
+  assert.equal(await page.locator('#collectionToggle').innerText(), 'Pause');
+  await page.evaluate(() => refresh('clear'));
+  assert.equal(await page.locator('#collectionToggle').innerText(), 'Resume');
+  assert.equal(await page.locator('#cpu_threshold').inputValue(), '97');
   assert.deepEqual(errors, []);
   await page.close();
 }
 
 (async () => {
-  const { snapshot } = dashboardInput();
+  const fixture = dashboardInput();
   const browser = await chromium.launch({ executablePath: process.env.MACSCOPE_CHROMIUM });
   try {
-    await exercise(browser, snapshot, false);
-    await exercise(browser, snapshot, true);
-    console.log('Narrow Monitor selection, inspector, keyboard and time labels passed on both bridges.');
+    await exercise(browser, fixture, false);
+    await exercise(browser, fixture, true);
+    console.log('Narrow Monitor layout, keyboard, time labels and recording controls passed on both bridges.');
   } finally {
     await browser.close();
   }

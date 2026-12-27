@@ -11704,12 +11704,16 @@ if (windowsHost) {
     e.stopImmediatePropagation();
   }, true);
 }
+let lateTransition = null;
 function request(action, params = {}) {
   const id = ++ticket;
+  const transition = ['pause', 'resume', 'clear'].includes(action);
+  if (transition) lateTransition = null;
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(
       () => {
         pending.delete(id);
+        if (transition) lateTransition = { id, action };
         reject(Error('Local engine took too long to respond.'));
       },
       ['saveReport', 'pickTrace', 'braveLink'].includes(action) ? 900000 : action === 'demoTrace' ? 60000 : 18000,
@@ -11719,12 +11723,26 @@ function request(action, params = {}) {
   });
 }
 window.receive = (msg) => {
-  let p = pending.get(msg.id);
+  // A timeout doesn't cancel the engine's command. A hidden, paused page
+  // won't poll for another snapshot until it learns recording has resumed.
+  if (lateTransition && msg.id === lateTransition.id) {
+    const { action } = lateTransition;
+    lateTransition = null;
+    const live = msg.ok ? msg.data?.live : msg.live;
+    if (S && typeof live === 'boolean') {
+      recordingState(action, live, msg.error || 'Waiting for an updated reading.');
+      if (msg.ok) refresh();
+      else toast(msg.error);
+    }
+    return;
+  }
+  const p = pending.get(msg.id);
   if (!p) return;
+  if (lateTransition && msg.id > lateTransition.id && msg.ok && msg.data?.tick != null) lateTransition = null;
   clearTimeout(p.timeout);
   pending.delete(msg.id);
   if (msg.ok) p.resolve(msg.data);
-  else p.reject(Error(msg.error || 'Request failed'));
+  else p.reject(Object.assign(Error(msg.error || 'Request failed'), { live: msg.live }));
 };
 let toastTimer;
 function toast(text) {
@@ -11812,9 +11830,15 @@ function sidebar() {
   let ok = S.live && !S.error && S.sample;
   el('status').textContent = S.live ? (S.error ? 'Delayed' : ok ? 'Live' : 'Starting') : 'Paused';
   el('status').className = ok ? '' : 'paused';
+  const action = S.live ? 'pause' : 'resume', label = S.live ? 'Pause' : 'Resume';
   el('toggle').innerHTML = icon(S.live ? 'pause' : 'play');
-  el('toggle').setAttribute('aria-label', S.live ? 'Pause' : 'Resume');
-  el('toggle').dataset.act = S.live ? 'pause' : 'resume';
+  el('toggle').setAttribute('aria-label', label);
+  el('toggle').dataset.act = action;
+  const setting = el('collectionToggle');
+  if (setting && setting.dataset.act !== action) {
+    setting.dataset.act = action;
+    setting.innerHTML = icon(S.live ? 'pause' : 'play') + label;
+  }
   el('sync').textContent = S.sample ? ts(S.sample.ts) : 'On demand';
   el('status').title = statusSummary();
   if (ok && !frozen && (!sourceAvailable('physical') || !sourceAvailable('rates'))) {
@@ -12322,7 +12346,7 @@ function settings() {
       pref(
         'On demand',
         'Every 3 seconds while Sillage is running. Quit to stop. No login helper, remote dashboard or packet recording.',
-        btn(S.live ? 'pause' : 'resume', S.live ? 'Pause' : 'Resume', S.live ? 'pause' : 'play'),
+        btn(S.live ? 'pause' : 'resume', S.live ? 'Pause' : 'Resume', S.live ? 'pause' : 'play', '', '', 'id="collectionToggle"'),
       ) +
       braveSettings() +
       agentPreference() +
@@ -12680,6 +12704,19 @@ function go(next, sub = 'all', app = '', query = '') {
   }
   if (view === 'map') openMap();
 }
+// A transition can take effect before the engine fails to read history.
+function recordingState(action, live, error) {
+  const state = { ...S, live, error, agentAccess: null };
+  ivValidate(action, state);
+  agentSnapshot(state);
+  frozen = false;
+  held = null;
+  S = state;
+  sidebar();
+  if (windowsHost) postNative({
+    id: ++ticket, action: 'trayText', text: live ? 'Sillage · Recording' : 'Sillage · Paused', live,
+  });
+}
 let reading = false,
   mutating = false;
 async function refresh(action = 'snapshot', params = {}) {
@@ -12749,6 +12786,7 @@ async function refresh(action = 'snapshot', params = {}) {
   } catch (e) {
     if (seq === latest) {
       toast(e.message);
+      if (S && typeof e.live === 'boolean') return recordingState(action, e.live, e.message);
       el('status').textContent = 'Unavailable';
       el('status').className = 'paused';
     }
