@@ -131,7 +131,7 @@ The [test runner](../scripts/qa.py) gives Python a temporary home and disables b
 
 The Windows jobs test each extracted x64 and ARM64 workbench twice. They run the [built-in reader](../qa/windows_lab.py), invoke the same setup command a user would run, then [check the full analyzers](../qa/windows_deep.py) against the Mac reference. Both passes exercise the desktop with `--verify`, which also hides the window, waits for a new reading and opens Sillage a second time to bring it back. The [Zeek workflow](../.github/workflows/zeek.yml) builds the x64 runtime once and caches it by the build script digest. A first build can take about an hour.
 
-Both desktop tests hide the open Monitor with menu bar or tray rates off. They watch the time axis advance twice without requesting a snapshot. The macOS test also minimizes the window to the Dock for 80 seconds. It checks the gaps between graph updates and between readings saved to history, then verifies that pausing releases the recording activity and resuming starts a new one.
+Both desktop tests hide the open Monitor with menu bar or tray rates off. They watch the time axis advance twice without requesting a snapshot. The macOS test also minimizes the window to the Dock for 80 seconds. A second SQLite connection holds the write lock for 30 seconds in the test’s disposable database. The test checks the longest gap between changes to the time axis and verifies that readings from the blocked interval reach history. It then checks that pausing releases the recording activity and resuming starts a new one.
 
 The jobs also replay alert investigations with scripted model replies and require no Ollama installation.
 
@@ -185,7 +185,9 @@ Run `make test-portable` for the scripted decision loop, cancellation, redaction
 
 ## Reconstructing the alert minute
 
-On both platforms, one thread reads the counters and another writes history in order. Up to 32 polls can wait in memory while SQLite is busy. The graph can lag during a slow write. If the queue fills, polling waits for space and the next reading uses the actual elapsed time. Pause, Clear and Quit discard queued readings. A poll that finishes after a restart cannot enter the new session.
+On both platforms, one thread reads the counters and another writes history in order. Up to 32 polls can wait in memory while SQLite is busy. If the queue fills, polling waits for space and the next reading uses the actual elapsed time. Pause, Clear and Quit discard queued readings. A poll that finishes after a restart cannot enter the new session.
+
+When a dashboard read runs late, Monitor requests `liveGraph` through the desktop pipe. A separate worker returns up to 33 sets of aggregate counters, including the poll the writer is processing. The graph uses only readings from the current recording after the last saved sample. As history catches up, saved readings replace them. App details, peak searches, exports and investigations use saved data throughout.
 
 On macOS, the [Swift shell](../scope/Sillage.swift) owns the native window, file picker and process pipe. The [collector](../scope/collector.py) compares successive Darwin counters. A small [helper process](../scope/SillageEvents.m) reports each TCP or connected UDP socket as it closes, using the private NetworkStatistics framework behind `nettop`. It needs no entitlement or administrator access. It exits when its input closes. If the framework changes or the helper stops, polling continues alone. The [ledger](../scope/closures.py) matches each close to the last poll and credits only the bytes that poll had not seen. The [engine](../scope/engine.py) stores those readings, evaluates rules and prunes history. The app reads the same history when the user returns to an alert.
 

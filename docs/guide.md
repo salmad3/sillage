@@ -30,6 +30,8 @@ The first time you close the window, Sillage asks whether to keep recording. **S
 
 ## Start with an unexpected transfer
 
+In the next release, **Graph only** means the physical traffic graph is ahead of saved history. Hover over the status to compare the two times. App details and peak searches use saved readings. Once history catches up, you can investigate the new part of the graph.
+
 1. In **Monitor**, move across either time track. Both readouts follow the same instant. The copper edge represents measured values. The gray lines show increasingly smoothed versions of the same data. Each track has its own vertical scale. Compare rates using the numbers on the right.
 2. Drag horizontally across a spike to open **Investigate**. Selecting a track label opens its peak. Clicking an alert marker opens the event investigation. With keyboard focus on the timeline, use **←** and **→** to scrub, hold **Shift** to extend and press **Return** to inspect.
 3. Compare the selected window with the immediately preceding window of equal length. Check both coverage figures. Gaps, pauses and short sessions can distort percentage changes. Sillage withholds relative changes when either window has under 90% coverage for that measurement. The date button accepts exact local times.

@@ -160,6 +160,8 @@ function mockBridge(f) {
           triage: triage({}, 5),
           preferences: { pins: [], saved: [] },
         });
+      case 'liveGraph':
+        return { epoch: s.epoch, points: [] };
       case 'snapshot':
         s.span = m.span;
         s.series = !s.sample ? [] : m.span > 300 ? f.snapshotLong.series : shortSeries;

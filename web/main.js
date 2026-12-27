@@ -178,7 +178,7 @@ function request(action, params = {}) {
       () => {
         pending.delete(id);
         if (transition) lateTransition = { id, action };
-        reject(Error('Local engine took too long to respond.'));
+        reject(Object.assign(Error('Local engine took too long to respond.'), { timeout: true }));
       },
       ['saveReport', 'pickTrace', 'braveLink'].includes(action) ? 900000 : action === 'demoTrace' ? 60000 : 18000,
     );
@@ -316,6 +316,7 @@ function sidebar() {
     el('status').textContent = 'Frozen';
     el('status').className = 'paused';
   }
+  graphStatus();
   el('notices').textContent = [
     frozen
       ? 'View frozen at ' + ts(S.sample?.ts) + '. Monitoring continues. Return to live to see new activity.'
@@ -1173,6 +1174,7 @@ function go(next, sub = 'all', app = '', query = '') {
 }
 // A transition can take effect before the engine fails to read history.
 function recordingState(action, live, error) {
+  liveGraph = null;
   const state = { ...S, live, error, agentAccess: null };
   ivValidate(action, state);
   agentSnapshot(state);
@@ -1186,11 +1188,15 @@ function recordingState(action, live, error) {
 }
 let reading = false,
   mutating = false;
+const holdingView = () => rowHeld || actionMenu || frozen || brushing || columnsBusy || splitBusy || studioScrub;
 async function refresh(action = 'snapshot', params = {}, received = null) {
   const read = action === 'snapshot';
   let seq = latest;
   if (!received) {
-    if (mutating || (read && reading)) return;
+    if (mutating) return;
+    if (read && reading) return refreshGraph();
+    if (read && (liveGraph || S?.now - S?.sample?.ts > 2 * S?.interval)) refreshGraph();
+    if (['pause', 'resume', 'clear'].includes(action)) liveGraph = null;
     if (read) reading = true;
     else mutating = true;
     seq = ++latest;
@@ -1200,7 +1206,7 @@ async function refresh(action = 'snapshot', params = {}, received = null) {
     if (seq !== latest) return;
     ivValidate(action, data);
     agentSnapshot(data);
-    if (read && (rowHeld || actionMenu || frozen || brushing || columnsBusy || splitBusy || studioScrub)) {
+    if (read && holdingView()) {
       held = data;
       return;
     }
@@ -1216,7 +1222,9 @@ async function refresh(action = 'snapshot', params = {}, received = null) {
       const ids = new Map(data.sample.processes.map((p) => [p.pid, p.lifetime || p.started]));
       for (const p of prevTasks) if ((p.lifetime || p.started) !== ids.get(p.pid) || !ids.has(p.pid)) cached.delete(p.pid);
     }
+    if (data.sample?.ts < S?.sample?.ts) liveGraph = null;
     S = data;
+    if (!graphTail().length) liveGraph = null;
     if (caseState && caseState.note.t < S.now - S.retention) {
       closeCase();
       el('caseInline')?.replaceChildren('Event expired.');
@@ -1255,6 +1263,7 @@ async function refresh(action = 'snapshot', params = {}, received = null) {
     return true;
   } catch (e) {
     if (seq === latest) {
+      if (read && e.timeout && graphStatus()) return;
       toast(e.message);
       if (S && typeof e.live === 'boolean') return recordingState(action, e.live, e.message);
       el('status').textContent = 'Unavailable';

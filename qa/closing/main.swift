@@ -53,21 +53,28 @@ app.delegate = host
                 observer.observe(el('tape'), {childList: true, subtree: true});
                 window.endGraphCheck = () => {
                   observer.disconnect();
-                  return document.hidden && S.live && !S.menuBar && Date.now() / 1000 - S.sample.ts <= 12 &&
-                    Math.max(longest, performance.now() - last) <= 12000;
+                  const fresh = Date.now() / 1000 - S.sample.ts <= 12;
+                  if (!document.hidden || !S.live || S.menuBar || !fresh) return null;
+                  return Math.max(longest, performance.now() - last) / 1000;
                 };
                 return true;
                 """) as? Bool == true
         }
         // Leave both the native window and WebKit alone for the whole interval.
         print("minimized", Date().timeIntervalSince1970)
+        guard let home = ProcessInfo.processInfo.environment["HOME"],
+              FileManager.default.createFile(atPath: home + "/stall-history", contents: nil) else {
+            print("failed to request a slow history write")
+            exit(1)
+        }
         try? await Task.sleep(nanoseconds: 80_000_000_000)
         print("checked", Date().timeIntervalSince1970)
         guard host.window.isMiniaturized, host.menuBar == nil, host.recordingActivity === activity,
-              await page("return window.endGraphCheck()") as? Bool == true else {
+              let gap = await page("return window.endGraphCheck()") as? Double else {
             print("failed minimized graph")
             exit(1)
         }
+        print("graphGap", gap)
         host.showWindow()
         await until("restored without restarting recording") {
             !host.window.isMiniaturized && host.recordingActivity === activity

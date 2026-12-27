@@ -1,3 +1,69 @@
+// Keep the unsaved tail out of snapshots, exports and investigations. A late
+// snapshot may cover only part of it, even within the same time bucket.
+let liveGraph = null, graphReading = false;
+function graphTail() {
+  if (!liveGraph || !S?.live || !S.sample || liveGraph.epoch !== S.epoch) return [];
+  if (liveGraph.points.at(-1)?.t > Date.now() / 1000 + 1) return [];
+  const saved = Math.floor(S.sample.ts);
+  return liveGraph.points.filter((p) => p.t > saved);
+}
+function graphStatus() {
+  if (frozen || !inDesk()) return false;
+  const point = graphTail().at(-1);
+  if (!point) return false;
+  const status = el('status');
+  const age = Date.now() / 1000 - point.t;
+  status.textContent = !solo && age >= -1 && age <= 12 ? 'Graph only' : 'Delayed';
+  status.className = 'paused';
+  status.title = (solo ? '' : 'Graph through ' + ts(point.t) + '. ') + 'Details through ' + ts(S.sample.ts) + '.';
+  return true;
+}
+function graphReady() {
+  return S?.live && S.sample && Number.isInteger(S.epoch) && inDesk() && !solo && !mutating &&
+    !lateTransition && !holdingView() && (document.hidden || !el('values')?.classList.contains('scrub'));
+}
+async function refreshGraph() {
+  if (graphReading || !graphReady()) return;
+  if (liveGraph && !graphTail().length) {
+    // A clock correction can land between the saved and live readings.
+    liveGraph = null;
+    sidebar();
+    mountTape();
+    drawTracks();
+  }
+  graphReading = true;
+  try {
+    const graph = await request('liveGraph');
+    if (!graphReady() || graph.epoch !== S.epoch) return;
+    const last = graph.points.at(-1)?.t;
+    if (last <= Date.now() / 1000 + 1 && last > (graphTail().at(-1)?.t ?? Math.floor(S.sample.ts))) {
+      liveGraph = graph;
+      drawTracks();
+    }
+    graphStatus();
+  } catch {
+    // The full request reports engine failures. A stopped graph ages out too.
+    graphStatus();
+  } finally {
+    graphReading = false;
+  }
+}
+function graphBuckets(tail, step) {
+  const first = Math.floor((tail.at(-1).t - S.span) / step) * step;
+  const points = S.series.filter((p) => p.t >= first);
+  for (const p of tail) {
+    const t = Math.floor(p.t / step) * step;
+    const prev = points.at(-1)?.t === t ? points.pop() : null;
+    const coverage = (prev?.coverage || 0) + p.coverage;
+    const rx = (prev?.rx || 0) + p.rx, tx = (prev?.tx || 0) + p.tx;
+    const polls = (prev?.polls || 0) + 1;
+    const mean = (k) => p[k] == null || (prev && prev[k] == null)
+      ? null : ((prev?.[k] || 0) * (polls - 1) + p[k]) / polls;
+    points.push({ t, coverage, rx, tx, polls, cpu: mean('cpu'), peers: mean('peers'),
+      down: coverage ? Math.round(rx / coverage) : null, up: coverage ? Math.round(tx / coverage) : null });
+  }
+  return points;
+}
 function activePoints() {
   if (!solo) return S.series;
   const app = S.apps.find((a) => a.app === solo);
@@ -16,16 +82,17 @@ function inspectTrack(k) {
   const list = activePoints().filter((p) => metricAvailable(p, k, !!solo));
   if (!list.length) return toast('No recorded activity for this track.');
   const p = list.reduce((a, b) => (a[k] > b[k] ? a : b));
-  launchExplore({ ...boundsForPoint(p.t, solo ? 3 : Math.max(3, span / 120)), app: solo });
+  launchExplore({ ...boundsForPoint(p.t, solo ? 3 : Math.max(3, S.span / 120)), app: solo });
 }
 const trackVal = (k, v) =>
   v == null ? '—' : k === 'cpu' ? pct(v) : k === 'peers' ? N(v) : byte(v, true, true);
 function mountTape() {
+  graphStatus();
   const t = el('tape');
   const ranges = segments(
     'span',
     Object.fromEntries(Object.entries(rangeLabels).filter(([k]) => k <= S.retention)),
-    span,
+    S.span,
   );
   const data = solo
     ? `<div class="row soloName">${btn('solo', solo, 'x', 'highlight', solo)}<small>Recent samples</small></div>`
@@ -37,8 +104,19 @@ function mountTape() {
 function drawTracks() {
   const host = el('sharedPlot');
   if (!host || !inDesk() || !S?.sample) return;
-  const pts = activePoints(),
+  const step = solo ? 3 : Math.max(3, Math.floor(S.span / 120)),
+    tail = solo ? [] : graphTail(),
+    pts = tail.length ? graphBuckets(tail, step) : activePoints(),
     keys = solo ? ['down', 'up'] : layout.tracks;
+  if (tail.length) {
+    const p = tail.at(-1);
+    const values = { ...p, down: p.coverage ? p.rx / p.coverage : null, up: p.coverage ? p.tx / p.coverage : null };
+    el('values').innerHTML = keys.map((k) => `<strong>${trackVal(k, values[k])}</strong>`).join('');
+    el('values').classList.remove('scrub');
+    // The newest rate can exceed every peak the user can investigate.
+    for (const label of el('trackLabels').querySelectorAll('button:enabled small'))
+      label.textContent = 'Saved peak';
+  }
   const w = host.clientWidth,
     h = host.clientHeight;
   if (!pts.length || w < 60) {
@@ -47,8 +125,7 @@ function drawTracks() {
   }
   const t0 = pts[0].t,
     t1 = pts.at(-1).t,
-    first = Math.min(t0, t1 - 15),
-    step = solo ? 3 : Math.max(3, Math.floor(span / 120));
+    first = Math.min(t0, t1 - 15);
   const mesh = projection === 'mesh',
     offset = mesh ? Math.min(w * 0.052, 60) : 0,
     x0 = 5,
@@ -155,6 +232,8 @@ function drawTracks() {
         : { start: at(Math.min(r, l)), end: at(Math.max(r, l)) };
     leave();
     if (note && Math.abs(l - r) < 5) detachedCase(note);
+    else if (tail.length && at(Math.max(l, r)) >= Math.floor(tail[0].t / step) * step)
+      toast('Wait for history to catch up before investigating this interval.');
     else launchExplore({ ...selection, app: solo });
   }
   host.onpointerdown = (e) => {

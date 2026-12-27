@@ -11,9 +11,14 @@ const { dashboardInput } = require('./dashboard-input.cjs');
 function bridge({ snapshot, rules, windows }) {
   let deliver;
   window.transitions = [];
+  window.recording = snapshot;
   function postMessage({ action, id, live }) {
+    if (action === 'liveGraph') {
+      queueMicrotask(() => deliver({ id, ok: true, data: structuredClone(window.graph) }));
+      return;
+    }
     if (action === 'snapshot' && window.blockSnapshots) {
-      window.readAgain = true;
+      window.finishSnapshot = () => deliver({ id, ok: true, data: structuredClone(snapshot) });
       return;
     }
     if (windows && action === 'trayText') {
@@ -51,6 +56,90 @@ function bridge({ snapshot, rules, windows }) {
   }
 }
 
+async function slowHistory(page, { now, series }) {
+  const axis = () => page.locator('#sharedPlot svg text').last().textContent();
+  const label = (seconds) => new Date((now + seconds) * 1000).toISOString().slice(11, 19);
+  await page.mouse.move(1, 1);
+  await page.evaluate(async ({ now, series }) => {
+    const saved = window.recording;
+    Object.assign(saved, { series, span: 300, epoch: 0, menuBar: false });
+    await refresh();
+    const points = [3, 6, 9, 12].map((s) => ({ t: now + s, coverage: 3, rx: 12288, tx: 6144, cpu: 8, peers: 4 }));
+    Object.assign(points[1], { coverage: 0, rx: 0, tx: 0 });
+    window.graph = { epoch: 1, points: points.slice(0, 3) };
+    window.saveThrough = (count) => {
+      saved.tick++;
+      saved.series = series.concat(points.slice(0, count).map((p) => ({
+        ...p, down: p.coverage ? p.rx / p.coverage : null, up: p.coverage ? p.tx / p.coverage : null,
+      })));
+      const { t, down, up } = saved.series.at(-1);
+      Object.assign(saved.sample, { ts: t, down, up });
+      saved.now = t;
+    };
+    window.blockSnapshots = true;
+    window.stalled = refresh();
+  }, { now, series });
+  await page.clock.setFixedTime(new Date((now + 9) * 1000));
+  await page.evaluate(() => window.__backgroundRefresh());
+  assert.equal(await axis(), label(0), 'A different recording changed the graph');
+  await page.evaluate(() => {
+    window.graph.epoch = 0;
+    return window.__backgroundRefresh();
+  });
+  assert.equal(await axis(), label(9), 'The graph waited for history');
+  assert.equal(await page.locator('#status').textContent(), 'Graph only');
+  assert.equal(await page.locator('#trackLabels small').first().textContent(), 'Saved peak');
+  assert.deepEqual(await page.locator('#values strong').allTextContents(), ['4.00KiB/s', '2.00KiB/s']);
+  assert.deepEqual(await page.evaluate(() => [S.sample.ts, S.series]), [now, series]);
+  assert.equal(await page.locator('#inspector .selectedName strong').innerText(), 'Loam Browser');
+  await page.evaluate(() => studioAction('solo', 'Loam Browser'));
+  assert.equal(await page.locator('#status').textContent(), 'Delayed');
+  await page.evaluate(() => studioAction('solo', 'Loam Browser'));
+  assert.equal(await axis(), label(9));
+  await page.evaluate(async () => {
+    span = 604800;
+    await refresh();
+    render();
+  });
+  assert.equal(await axis(), label(9), 'Changed bucket width before the new range arrived');
+  await page.evaluate(() => { span = 300; });
+  await page.locator('#chart').press('ArrowLeft');
+  assert.deepEqual(await page.locator('#values strong').allTextContents(), ['—', '—'], 'Counter gap shown as traffic');
+  await page.locator('#chart').press('End');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => view), 'overview', 'Opened an investigation on an unsaved point');
+
+  // A clock correction can land between the saved and live readings.
+  await page.clock.setFixedTime(new Date((now + 5) * 1000));
+  await page.evaluate(() => window.__backgroundRefresh());
+  assert.equal(await axis(), label(0), 'A future graph point remained after a clock change');
+  await page.clock.setFixedTime(new Date((now + 9) * 1000));
+  await page.evaluate(() => window.__backgroundRefresh());
+
+  // A reply can be newer than the table and still older than the graph.
+  await page.evaluate(async () => {
+    window.saveThrough(1);
+    window.finishSnapshot();
+    await window.stalled;
+  });
+  assert.equal(await page.evaluate(() => S.sample.ts), now + 3);
+  assert.equal(await axis(), label(9), 'Partial history rolled the graph back');
+  await page.clock.setFixedTime(new Date((now + 12) * 1000));
+  await page.evaluate(() => {
+    window.__freeze();
+    window.blockSnapshots = false;
+    delete window.finishSnapshot;
+    window.saveThrough(4);
+    return refresh();
+  });
+  assert.equal(await axis(), label(9), 'A frozen graph moved');
+  await page.evaluate(() => window.__freeze());
+  assert.equal(await axis(), label(12));
+  assert.equal(await page.evaluate(() => S.series.at(-1).t), now + 12);
+  assert.equal(await page.locator('#status').textContent(), 'Live');
+
+}
+
 async function exercise(browser, { snapshot, rules }, windows) {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
@@ -65,6 +154,7 @@ async function exercise(browser, { snapshot, rules }, windows) {
   page.on('request', (r) => errors.push(r.url()));
   await page.clock.setFixedTime(new Date(snapshot.now * 1000));
   // Cover both clock labels and the longer multiday date labels.
+  const initial = snapshot;
   if (windows) {
     const span = 7 * 86400;
     const series = snapshot.series.map((p, i, rows) => ({
@@ -114,6 +204,7 @@ async function exercise(browser, { snapshot, rules }, windows) {
   await page.locator('#sash').waitFor();
   assert.ok((await box('#content')).width > 400);
   assert.equal(await selected.innerText(), 'Loam Browser');
+  await slowHistory(page, initial);
   // The engine can change state even if the snapshot that follows fails.
   // The next native menu action must use the new state on both platforms.
   await page.evaluate(() => window.__freeze());
@@ -138,7 +229,7 @@ async function exercise(browser, { snapshot, rules }, windows) {
     window.deferTransition = false;
     if (action === 'clear') window.blockSnapshots = true;
     window.reply();
-    if (action === 'clear') return [S.sample === null, S.apps.length, S.signals.length, S.series.length, !!window.readAgain];
+    if (action === 'clear') return [S.sample === null, S.apps.length, S.signals.length, S.series.length, !!window.finishSnapshot];
   }, action);
   await late('resume');
   assert.equal(await page.locator('#collectionToggle').innerText(), 'Pause');
@@ -158,7 +249,7 @@ async function exercise(browser, { snapshot, rules }, windows) {
   try {
     await exercise(browser, fixture, false);
     await exercise(browser, fixture, true);
-    console.log('Narrow Monitor layout, keyboard, time labels and recording controls passed on both bridges.');
+    console.log('Narrow Monitor layout, keyboard, live graph and recording controls passed on both bridges.');
   } finally {
     await browser.close();
   }
