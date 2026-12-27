@@ -359,11 +359,15 @@ function controls() {
 
 function table(columns, list, type = '', empty = 'No matching results') {
   if (!list.length) return unreadable(empty);
-  let headers = columns
-    .map(
-      ([k, label, width, fmt, num]) =>
-        `<th style="width:${width}%" class="${num ? 'num' : ''}" ${k && type && !['saved', 'trace', 'totals', 'result', 'exploreApp', 'destination', 'event'].includes(type) && !inspect ? 'data-sort="' + k + '" tabindex="0"' : ''}>${esc(label)} ${sortKey && k === sortKey && type !== 'saved' ? icon(sortDown ? 'arrow-down' : 'arrow-up') : ''}</th>`,
-    )
+  const sortable = !inspect && ['app', 'process', 'flow', 'link'].includes(type);
+  const headers = columns
+    .map(([k, label, width, fmt, num]) => {
+      const sort = sortable && k ? ` data-sort="${k}" tabindex="0"` : '';
+      const active = sort && k === sortKey;
+      const direction = active ? ` aria-sort="${sortDown ? 'descending' : 'ascending'}"` : '';
+      const arrow = active ? icon(sortDown ? 'arrow-down' : 'arrow-up') : '';
+      return `<th style="width:${width}%" class="${num ? 'num' : ''}"${sort}${direction}>${esc(label)} ${arrow}</th>`;
+    })
     .join('');
   return `<table data-kind="${type}"><thead><tr>${headers}</tr></thead><tbody>${list
     .map((item) => {
@@ -382,10 +386,15 @@ function table(columns, list, type = '', empty = 'No matching results') {
     })
     .join('')}</tbody></table>`;
 }
+const interfaceErrors = (i) => i.rxErrors + i.txErrors;
 function sorted(items, key, desc = true) {
   const k = sortKey || key,
     down = sortKey ? sortDown : desc;
-  const val = (a) => (k === 'speed' ? a.up + a.down : a[k]);
+  const val = (a) => {
+    if (k === 'speed') return a.up + a.down;
+    if (k === 'errors') return interfaceErrors(a);
+    return a[k];
+  };
   return items.slice().sort((a, b) => {
     let x = val(a),
       y = val(b);
@@ -552,7 +561,7 @@ function interfaces() {
           ...speedCols(14, 'physical'),
           ['rx', 'Received', 15, (i) => byte(i.rx), 1],
           ['tx', 'Sent', 15, (i) => byte(i.tx), 1],
-          ['rxErrors', 'Errors', 12, (i) => N(i.rxErrors + i.txErrors), 1],
+          ['errors', 'Errors', 12, (i) => N(interfaceErrors(i)), 1],
         ],
         list,
         'link',
@@ -863,7 +872,7 @@ function drawDetail() {
             ]
           : [
               ['Interface type', a.kind],
-              ['Errors', N(a.rxErrors + a.txErrors)],
+              ['Errors', N(interfaceErrors(a))],
             ]),
       ]);
       if (byApp) body += appButtons(a) + appActions(a.app);

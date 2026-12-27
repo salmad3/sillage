@@ -137,7 +137,7 @@ function inspectorMarkup(obj) {
         ['Type', r.kind],
         ['Received', byte(r.rx)],
         ['Sent', byte(r.tx)],
-        ['Errors', N(r.rxErrors + r.txErrors)],
+        ['Errors', N(interfaceErrors(r))],
       ]) +
       `<h3 class="sideHeading">Sockets · ${flows.length}</h3>` +
       list

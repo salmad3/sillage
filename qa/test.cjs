@@ -32,6 +32,9 @@ function mockBridge(f) {
   const qa = (window.__qa = { requests: [], errors: [], waiting: 0 });
   const s = f.snapshot,
     shortSeries = s.series;
+  // Received errors alone would put the second interface ahead of the first.
+  Object.assign(s.sample.interfaces[0], { rxErrors: 1, txErrors: 100 });
+  Object.assign(s.sample.interfaces[1], { rxErrors: 2, txErrors: 0 });
   s.menuBar = false;
   s.alertSnapshots = { mode: 'totals', count: 2, limit: 256, skipped: false, revision: 0, seconds: s.retention };
   function matches(row, m) {
@@ -711,6 +714,13 @@ function mockBridge(f) {
     assert((await last('investigate')).app);
     await nav('links');
     await shot('links');
+    const errorColumn = page.locator('#content th', { hasText: 'Errors' });
+    for (const direction of ['descending', 'ascending']) {
+      await errorColumn.press('Enter');
+      assert.equal(await errorColumn.getAttribute('aria-sort'), direction);
+      const counts = await page.locator('#content tbody tr td:last-child').allTextContents();
+      assert.deepEqual(counts, direction === 'descending' ? ['101', '2', '0'] : ['0', '2', '101']);
+    }
     await nav('lab');
     await click('sample');
     await page.waitForSelector('#content table');
