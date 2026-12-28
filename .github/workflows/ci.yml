@@ -22,7 +22,7 @@ jobs:
   macos:
     name: Build and test on macOS
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       MACSCOPE_CHROMIUM: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
     steps:
@@ -45,8 +45,9 @@ jobs:
         run: MAC_EVENTS_SMOKE=release/Sillage.app/Contents/MacOS/SillageEvents /usr/bin/python3 -IB tests/test_macos_events_live.py
       - name: Record a real process tree with the packaged command
         run: SILLAGE_CLI="$PWD/release/Sillage.app/Contents/Resources/sillage" /usr/bin/python3 -IB tests/test_run_live.py
-      - name: Close, reopen and quit the Mac app
-        run: SILLAGE_APP=release/Sillage.app /usr/bin/python3 -IB tests/test_closing_live.py
+      - name: Verify five minutes of minimized sampling under disk load and Mac window behavior
+        timeout-minutes: 13
+        run: SILLAGE_APP=release/Sillage.app /usr/bin/python3 -uIB tests/test_closing_live.py -v
       - name: Verify the extracted universal Mac download
         run: |
           make macos-release OUT="$RUNNER_TEMP/Sillage desktop"
@@ -99,7 +100,7 @@ jobs:
     needs: zeek
     name: Windows ${{ matrix.arch }} · workbench and browser
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         shell: pwsh
@@ -223,6 +224,9 @@ jobs:
             if ($file.VersionInfo.ProductVersion.Split('+')[0] -cne $release) { throw "Unexpected release for $name" }
           }
           "SILLAGE_DESKTOP=$dir" >> $env:GITHUB_ENV
+      - name: Verify five minutes of minimized sampling under disk load
+        timeout-minutes: 10
+        run: python -X utf8 -uIB qa/closing/sampling.py
       - name: Check MCP approvals with the packaged Windows runtime
         timeout-minutes: 3
         run: |
