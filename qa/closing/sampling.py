@@ -193,15 +193,16 @@ def run(command, home, env, physical=True):
 if __name__ == "__main__":
     if sys.platform != "win32":
         sys.exit("Use tests/test_closing_live.py for the Mac build.")
-    with tempfile.TemporaryDirectory() as root:
-        home = Path(root)
+    package = Path(os.environ["SILLAGE_DESKTOP"])
+    sys.path.insert(0, str(package / "scope"))
+    from platforms.windows import system
+    from windows_workbench import verification_directory
+
+    with verification_directory() as home:
         desktop = home / "desktop"
-        shutil.copytree(os.environ["SILLAGE_DESKTOP"], desktop, ignore=shutil.ignore_patterns("Zeek"))
-        scope = desktop / "scope"
-        install_probe(scope)
-        sys.path.insert(0, str(scope))
-        from platforms.windows import system
+        shutil.copytree(package, desktop, ignore=shutil.ignore_patterns("Zeek"))
+        install_probe(desktop / "scope")
         physical = any(link["kind"] == "physical" for link in system.interfaces().values())
-        # windows_workbench.verify creates a unique directory inside this temp root.
-        env = dict(os.environ, TEMP=root, TMP=root, TMPDIR=root, SILLAGE_VERIFY_SAMPLING="1")
+        # The --verify child creates a unique directory inside this temp root.
+        env = dict(os.environ, TEMP=str(home), TMP=str(home), TMPDIR=str(home), SILLAGE_VERIFY_SAMPLING="1")
         run([desktop / "Sillage.exe", "--verify"], home, env, physical)

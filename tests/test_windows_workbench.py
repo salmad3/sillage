@@ -16,6 +16,33 @@ from scripts import windows
 
 
 class StartupTests(unittest.TestCase):
+    def test_temporary_desktop_waits_for_webview_handles(self):
+        for code in (5, 32, 145):
+            busy = PermissionError()
+            busy.winerror = code
+            remove = launcher.shutil.rmtree
+            with self.subTest(code=code), patch.object(launcher.time, "sleep") as sleep:
+                def delayed(path):
+                    if not sleep.called:
+                        raise busy
+                    remove(path)
+
+                with patch.object(launcher.shutil, "rmtree", side_effect=delayed):
+                    with launcher.verification_directory() as root:
+                        (root / "loader.dll").touch()
+                self.assertFalse(root.exists())
+                sleep.assert_called_once_with(.25)
+
+    def test_cleanup_still_fails_on_persistent_or_unexpected_errors(self):
+        for code, attempts in ((5, 60), (87, 1)):
+            error = OSError()
+            error.winerror = code
+            with self.subTest(code=code), patch.object(launcher.time, "sleep"):
+                with patch.object(launcher.shutil, "rmtree", side_effect=error) as remove:
+                    with self.assertRaises(OSError), launcher.verification_directory() as root:
+                        self.addCleanup(root.rmdir)
+                self.assertEqual(remove.call_count, attempts)
+
     def test_window_creation_alone_never_starts_collection(self):
         with patch.object(launcher.host, "exclusive_session", return_value=nullcontext()), \
              patch.object(launcher.engine, "main") as engine:

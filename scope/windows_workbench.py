@@ -1,7 +1,9 @@
 """Private child process of the Windows workbench. EOF ends the session."""
 
+from contextlib import contextmanager
 import json
 from pathlib import Path
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -25,18 +27,20 @@ def run(folder, reader, writer):
                 lab.shutdown()
 
 
-def verify():
-    directory = tempfile.TemporaryDirectory()
+@contextmanager
+def verification_directory():
+    directory = Path(tempfile.mkdtemp())
     try:
-        run(Path(directory.name) / "Sillage", sys.stdin, sys.stdout)
+        yield directory
     finally:
-        # WebView2 releases profile handles asynchronously after the form exits.
+        # WebView2 can release its profile and loader DLL after the form exits.
+        # Retry the removal itself, even after a partially deleted tree.
         for attempt in range(60):
             try:
-                directory.cleanup()
+                shutil.rmtree(directory)
                 break
             except OSError as error:
-                if error.winerror not in (5, 32, 145) or attempt == 59:
+                if getattr(error, "winerror", None) not in (5, 32, 145) or attempt == 59:
                     raise
                 time.sleep(.25)
 
@@ -46,7 +50,8 @@ if __name__ == "__main__":
         sys.exit("This launcher requires Windows.")
     try:
         if sys.argv[1:] == ["--verify"]:
-            verify()
+            with verification_directory() as root:
+                run(root / "Sillage", sys.stdin, sys.stdout)
         elif sys.argv[1:] == ["--desktop"]:
             run(host.prepare(), sys.stdin, sys.stdout)
         else:
