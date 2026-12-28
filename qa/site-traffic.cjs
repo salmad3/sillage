@@ -11,7 +11,7 @@ const load = (name) => fs.readFileSync(path.resolve(__dirname, '..', name), 'utf
 let html = load('scope/index.html');
 if (process.argv.includes('--source')) {
   const start = html.indexOf('// Browser activity. Only Site traffic');
-  const end = html.indexOf('installHotkeys();', start);
+  const end = html.indexOf('// A finding and its evidence', start);
   assert(start > 0 && end > start);
   html =
     html.slice(0, start) +
@@ -426,6 +426,7 @@ const exe = path.join(
             postMessage(q) {
               if (q.action === 'siteTrafficTick') {
                 clearTimeout(window.tickTimer);
+                window.tickDelay = q.delay;
                 window.tickTimer = setTimeout(() => window.__siteTrafficTick(q.id), q.delay);
                 return;
               }
@@ -977,17 +978,28 @@ const exe = path.join(
     assert.match(await p.innerText('#stDetail'), /source-63\.example.*45 attributed/s);
     await p.evaluate(() => delete document.hidden);
 
-    // A held observation follows its timestamp through a live update, then
-    // releases on a different site. Dropping the point retires the pin too.
-    await p.evaluate(() => openTransport('traffic'));
+    // A slow opening read delays the next poll. Follow the host timer and
+    // verify that the series moves forward while the pin stays at its time.
+    await p.evaluate(() => {
+      window.holdSite = true;
+      openTransport('traffic');
+    });
+    await p.clock.runFor(500);
+    await p.evaluate(() => {
+      window.holdSite = false;
+      window.releaseSite();
+    });
     await ready();
     await p.click('#stPeak');
     await checkSample(30, true);
-    await p.evaluate(() => {
+    const [delay, lastPoint] = await p.evaluate(() => {
       window.quiet = true;
       window.changeSite(0, {});
+      return [window.tickDelay, window.series.points.at(-1).t];
     });
-    await p.clock.runFor(3300);
+    assert.ok(delay >= 5000);
+    await p.clock.runFor(delay + 300);
+    assert.equal(await p.evaluate(() => window.series.points.at(-1).t), lastPoint + 3);
     await checkSample(31, true);
     await p.click('#stLatest');
     await checkSample();
