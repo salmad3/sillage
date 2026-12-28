@@ -1,8 +1,10 @@
-# Sillage 1.0.0 Beta 1 for Windows
+# Sillage 1.0.0 Beta 2 for Windows
 
 Extract the whole ZIP to a folder you control and open **Sillage.exe**. Keep the files together. Choose the x64 build for an Intel or AMD PC and ARM64 for Windows 11 on Arm. Each build includes Python. The window uses .NET Framework 4.8 or later and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-Upgrades from 2.x are manual. The version number is lower because the beta starts a new series. Quit Sillage and extract the new version into a fresh folder. Open it under the same account to keep using your local history. Run the optional Packet Lab setup in the new folder. If you use Site Inspector, choose **Settings → Request sources → Set up again** and reload the extension. Keep any folder your browser still uses for Precision. Before removing the old folder, update any `PATH` entry and the Python and adapter paths in your MCP clients.
+To upgrade from Beta 1 or Sillage 2.x, quit Sillage and extract Beta 2 into a new folder. If you use the full Packet Lab, run **Set up Packet Lab.cmd** in that folder before opening Sillage. Open the app under the same account to keep using your local history.
+
+If you use Site Inspector, choose **Settings → Request sources → Set up again** and reload the extension. Keep any folder your browser still uses for Precision. Before removing the old folder, update any `PATH` entry and the Python and adapter paths in your MCP clients.
 
 ## First reading
 
@@ -20,7 +22,7 @@ Windows can restrict TCP counters and UDP tracing. Check the coverage notices fi
 
 Pin a point in **Site traffic** and choose **Investigate** to compare earlier peaks. In **Review**, select an alert and choose **Open evidence** beside the assessment. Select a finding to open the process, destination or browser records behind it.
 
-For an explanation of an individual alert, [set up local AI](https://github.com/salmad3/sillage/blob/v1.0.0-beta.1/docs/guide.md#use-the-local-investigator) and choose **Run local AI**. Ollama and Qwen3 8B are optional and installed separately. You can follow the original findings without either.
+For an explanation of an individual alert, [set up local AI](https://github.com/salmad3/sillage/blob/v1.0.0-beta.2/docs/guide.md#use-the-local-investigator) and choose **Run local AI**. Ollama and Qwen3 8B are optional and installed separately. You can follow the original findings without either.
 
 ## Record a command
 
@@ -30,7 +32,7 @@ Open PowerShell as administrator in this folder. The command you record also run
 .\sillage.com run -- curl.exe -I https://example.com/
 ```
 
-Open **Runs** to compare it with earlier runs of the same command. Arguments and the working folder are never saved. UDP traffic, including HTTP/3, is not recorded. The [user guide](https://github.com/salmad3/sillage/blob/v1.0.0-beta.1/docs/guide.md#record-a-command) covers names, scripts, traces and agent access.
+Open **Runs** to compare it with earlier runs of the same command. Arguments and the working folder are never saved. UDP traffic, including HTTP/3, is not recorded. The [user guide](https://github.com/salmad3/sillage/blob/v1.0.0-beta.2/docs/guide.md#record-a-command) covers names, scripts, traces and agent access.
 
 ## Packet Lab
 
@@ -52,12 +54,12 @@ For per-tab downloads, load **Sillage Precision** from this package in place of 
 
 ## Local data
 
-**Ctrl Shift P** pauses monitoring. **Ctrl Shift F** freezes the display while collection continues. The first time you close the window, choose whether Sillage keeps recording in the notification area. If it does, right-click its icon and choose **Quit Sillage** to stop. The database at `%LOCALAPPDATA%\Sillage\history.sqlite` contains sensitive metadata. Choose an hour, a day or seven days of retention in Settings. With seven days, a [smaller daily record](https://github.com/salmad3/sillage/blob/v1.0.0-beta.1/docs/guide.md#what-the-daily-record-holds) for Changes stays for 90. **Clear history** also pauses sampling.
+**Ctrl Shift P** pauses monitoring. **Ctrl Shift F** freezes the display while collection continues. The first time you close the window, choose whether Sillage keeps recording in the notification area. If it does, right-click its icon and choose **Quit Sillage** to stop. The database at `%LOCALAPPDATA%\Sillage\history.sqlite` contains sensitive metadata. Choose an hour, a day or seven days of retention in Settings. With seven days, a [smaller daily record](https://github.com/salmad3/sillage/blob/v1.0.0-beta.2/docs/guide.md#what-the-daily-record-holds) for Changes stays for 90. **Clear history** also pauses sampling.
 
 To uninstall, turn off request sources, remove the extension from each browser and quit Sillage. You can then remove the application folder. Removing `%LOCALAPPDATA%\Sillage` deletes the local history and helper files. Display preferences live under `HKEY_CURRENT_USER\Software\Sillage\Workbench`.
 
 ## Packet Lab sources
 
-The full package includes [Zeek 9.0.2](https://github.com/zeek/zeek/releases/tag/v9.0.2) and [ZeroMQ 4.3.5](https://github.com/zeromq/libzmq/tree/v4.3.5). The [build script](https://github.com/salmad3/sillage/blob/v1.0.0-beta.1/scripts/zeek.ps1) records the source hashes and the change to Zeek’s internal notification pipe. See `Packet Lab\Zeek` and `Packet Lab\Notices` for the third-party notices.
+The full package includes [Zeek 9.0.2](https://github.com/zeek/zeek/releases/tag/v9.0.2) and [ZeroMQ 4.3.5](https://github.com/zeromq/libzmq/tree/v4.3.5). The [build script](https://github.com/salmad3/sillage/blob/v1.0.0-beta.2/scripts/zeek.ps1) records the source hashes and the change to Zeek’s internal notification pipe. See `Packet Lab\Zeek` and `Packet Lab\Notices` for the third-party notices.
 
-[User guide](https://github.com/salmad3/sillage/blob/v1.0.0-beta.1/docs/guide.md) · [Build and test](https://github.com/salmad3/sillage/blob/v1.0.0-beta.1/docs/development.md#windows)
+[User guide](https://github.com/salmad3/sillage/blob/v1.0.0-beta.2/docs/guide.md) · [Build and test](https://github.com/salmad3/sillage/blob/v1.0.0-beta.2/docs/development.md#windows)

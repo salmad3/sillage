@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Changes](#see-what-changed) · [Review](#review-unusual-activity) · [Local AI](#use-the-local-investigator) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Runs](#record-a-command) · [Privacy](#coverage-and-privacy)
 
-[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 1.0.0 Beta 1, Site Inspector 1.5.3 and [Precision 1.6.5](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
+[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 1.0.0 Beta 2, Site Inspector 1.5.3 and [Precision 1.6.5](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -10,7 +10,7 @@ Screenshots in this guide use fictional apps and simulated traffic.
 
 ## Upgrade Sillage
 
-If you use Sillage 2.x, install this beta manually. Version numbering restarts at 1.0.0 Beta 1, so the new build has a lower number than yours.
+Install Beta 2 manually if you use Beta 1 or Sillage 2.x. The first beta restarted the version series at 1.0.0, so the new build has a lower number than 2.x.
 
 [Verify the new ZIP](#verify-a-download) and quit Sillage before replacing the app. Open the new version under the same account to continue using your local history. Sillage stores the database outside the application folder.
 
@@ -30,7 +30,9 @@ The first time you close the window, Sillage asks whether to keep recording. **S
 
 ## Start with an unexpected transfer
 
-**Graph only** means the physical traffic graph is ahead of saved history. Hover over the status to compare the two times. App details and peak searches use saved readings. Once history catches up, you can investigate the new part of the graph.
+**Graph only** means the physical traffic graph is ahead of saved history. Hover over the status to compare the two times. App details, peak searches and investigations use saved readings.
+
+While the disk is busy, Sillage can hold up to 100 readings in memory, about five minutes at the usual pace. If the buffer reaches its size or count limit, Sillage drops the oldest waiting readings, leaving a gap in history. Wait for history to catch up before pausing or quitting. Both actions discard any readings still waiting to be saved.
 
 1. In **Monitor**, move across either time track. Both readouts follow the same instant. The copper edge represents measured values. The gray lines show increasingly smoothed versions of the same data. Each track has its own vertical scale. Compare rates using the numbers on the right.
 2. Drag horizontally across a spike to open **Investigate**. Selecting a track label opens its peak. Clicking an alert marker opens the event investigation. With keyboard focus on the timeline, use **←** and **→** to scrub, hold **Shift** to extend and press **Return** to inspect.
@@ -553,20 +555,20 @@ Sillage saves program names, addresses, ports, times and byte counts. It never s
 
 ## Verify a download
 
-Save [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.1/SHA256SUMS) alongside the ZIP and open a terminal in that folder. On a Mac, calculate the checksum with `shasum`.
+Save [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.2/SHA256SUMS) alongside the ZIP and open a terminal in that folder. On a Mac, calculate the checksum with `shasum`.
 
 ```sh
-shasum -a 256 Sillage-1.0.0-beta.1-macos-universal.zip
+shasum -a 256 Sillage-1.0.0-beta.2-macos-universal.zip
 ```
 
 On Windows, run the PowerShell command for the ZIP you downloaded.
 
 ```powershell
 # Intel or AMD
-Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.1-windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.2-windows-x64.zip
 
 # Windows on Arm
-Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.1-windows-arm64.zip
+Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.2-windows-arm64.zip
 ```
 
 Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignoring letter case. If the values differ, discard the ZIP. A match confirms that your file agrees with the published checksum. It cannot authenticate the publisher.

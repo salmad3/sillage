@@ -1,4 +1,4 @@
-# Sillage 1.0.0 Beta 1
+# Sillage 1.0.0 Beta 2
 
 Sillage is a local network monitor that shows where your apps connect and how much they send and receive. You can trace a spike back to the connections that carried the traffic, even after the app has quit.
 
@@ -15,15 +15,15 @@ Sillage is a local network monitor that shows where your apps connect and how mu
 
 ## Install
 
-[Sillage 1.0.0 Beta 1](https://github.com/salmad3/sillage/releases/tag/v1.0.0-beta.1) includes the desktop app, Site Inspector and the optional Precision extension. On both platforms, you can investigate spikes and alerts or [record a command](docs/guide.md#record-a-command). Only [Run local AI](docs/guide.md#use-the-local-investigator) needs a separate model.
+[Sillage 1.0.0 Beta 2](https://github.com/salmad3/sillage/releases/tag/v1.0.0-beta.2) includes the desktop app, Site Inspector and the optional Precision extension. On both platforms, you can investigate spikes and alerts or [record a command](docs/guide.md#record-a-command). Only [Run local AI](docs/guide.md#use-the-local-investigator) needs a separate model.
 
 | Download | System |
 | --- | --- |
-| [Mac · Universal](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.1/Sillage-1.0.0-beta.1-macos-universal.zip) | Apple silicon or Intel, macOS 13 or later |
-| [Windows · x64](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.1/Sillage-1.0.0-beta.1-windows-x64.zip) | Intel or AMD |
-| [Windows · ARM64](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.1/Sillage-1.0.0-beta.1-windows-arm64.zip) | Windows 11 on Arm |
+| [Mac · Universal](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.2/Sillage-1.0.0-beta.2-macos-universal.zip) | Apple silicon or Intel, macOS 13 or later |
+| [Windows · x64](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.2/Sillage-1.0.0-beta.2-windows-x64.zip) | Intel or AMD |
+| [Windows · ARM64](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.2/Sillage-1.0.0-beta.2-windows-arm64.zip) | Windows 11 on Arm |
 
-[Verify your ZIP](docs/guide.md#verify-a-download) against the [SHA-256 checksums](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.1/SHA256SUMS). If you use Sillage 2.x, [upgrade manually](docs/guide.md#upgrade-sillage). The beta starts a new version series and keeps your local history.
+[Verify your ZIP](docs/guide.md#verify-a-download) against the [SHA-256 checksums](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.2/SHA256SUMS). If you use Beta 1 or Sillage 2.x, [quit Sillage before upgrading](docs/guide.md#upgrade-sillage). Open Beta 2 under the same account to keep your history.
 
 ### macOS
 
@@ -43,9 +43,11 @@ Python is included. The desktop uses .NET Framework 4.8 or later and the [WebVie
 Opening Sillage starts monitoring. Rates appear after the second sample, about three seconds later. Sillage keeps up to seven days of detailed metadata on your device. [Changes](#what-changed-today) adds a [smaller daily record](docs/guide.md#what-the-daily-record-holds) that lasts 90 days. You can pause collection, [shorten retention or clear history](docs/guide.md#coverage-and-privacy).
 
 - To see which sites initiate requests, choose **Settings → Request sources → Set up**, then [load Site Inspector](docs/guide.md#set-up-site-inspector) in your browser.
-- To inspect a saved capture, open [Packet Lab](docs/guide.md#analyze-a-capture). On Windows, run **Set up Packet Lab.cmd** once for full analysis. On macOS, [install Wireshark and Zeek separately](docs/development.md#macos-tools). The live monitor records no packet contents.
+- To inspect a saved capture, open [Packet Lab](docs/guide.md#analyze-a-capture). For full analysis on Windows, quit Sillage and run **Set up Packet Lab.cmd** once in each new installation folder. On macOS, [install Wireshark and Zeek separately](docs/development.md#macos-tools). The live monitor records no packet contents.
 
 ## Follow a transfer
+
+Beta 2 keeps sampling while the disk is busy, even with the window minimized. If you see [**Graph only**](docs/guide.md#start-with-an-unexpected-transfer), wait for history to catch up before investigating the latest spike.
 
 Drag across the traffic graph to open [Investigate](docs/guide.md#start-with-an-unexpected-transfer). Sillage compares the selection with the previous interval of the same length. Select an app to see which addresses accounted for the change, then follow an address back to the processes that used it.
 
