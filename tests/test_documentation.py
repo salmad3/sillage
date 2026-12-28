@@ -1,13 +1,16 @@
 """Check the local links and paired screenshots shipped with the guides."""
 
+import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scope.components import desktop_title
+from scripts import precision
 
 REPO = "https://github.com/salmad3/sillage"
 WINDOWS = ROOT / "packages/windows/workbench.md"
@@ -15,6 +18,14 @@ GUIDES = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
 
 
 class DocumentationTests(unittest.TestCase):
+    def test_guide_matches_both_browser_extensions(self):
+        guide = (ROOT / "docs/guide.md").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as directory:
+            built = precision.build(Path(directory))
+            for name, folder in (("Site Inspector", precision.BASE), ("Precision", built)):
+                manifest = json.loads((folder / "manifest.json").read_bytes())
+                self.assertIn(manifest["version"], re.findall(rf"{name} (\d+(?:\.\d+)+)", guide))
+
     def test_downloads_point_to_the_published_release(self):
         version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
         title = desktop_title(version)

@@ -20,8 +20,8 @@ def generate(out):
             or manifest["incognito"] != "not_allowed"):
         raise ValueError("Unexpected standard permissions")
     manifest.update(
-        name=NAME, version="1.6.4", minimum_chrome_version="125",
-        description="Measure received bytes on tabs you choose. Requires Sillage 2.10 or later.",
+        name=NAME, version="1.6.5", minimum_chrome_version="125",
+        description="Measure received bytes on tabs you choose. Requires the Sillage desktop app.",
     )
     manifest["permissions"].extend(["storage", "debugger"])
     (out / "manifest.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))

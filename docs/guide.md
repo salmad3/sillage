@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Changes](#see-what-changed) · [Review](#review-unusual-activity) · [Local AI](#use-the-local-investigator) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Runs](#record-a-command) · [Privacy](#coverage-and-privacy)
 
-[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 1.0.0 Beta 1, Site Inspector 1.5.3 and [Precision 1.6.4](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
+[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 1.0.0 Beta 1, Site Inspector 1.5.3 and [Precision 1.6.5](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 

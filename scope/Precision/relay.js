@@ -3,7 +3,7 @@
 'use strict';
 
 let meterPort = null;
-const meterOffline = 'Open Sillage 2.10 or later, enable Request sources and resume monitoring.';
+const meterOffline = 'Open Sillage, enable Request sources and resume monitoring.';
 const meterChanged = 'The active tab changed. Reopen Site Inspector on the tab you want to measure.';
 
 function releaseMeter(link, failed) {
