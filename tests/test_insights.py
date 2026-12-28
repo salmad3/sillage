@@ -342,6 +342,51 @@ class InsightsTest(unittest.TestCase):
         self.assertEqual(self.ask(remote="192.0.2.198")["totals"]["alerts"], 0)
         self.assertEqual(self.ask(search="Sample text")["totals"]["alerts"], 1)
 
+    def test_session_cap_prunes_detail_once_and_preserves_physical_gaps(self):
+        db = self.e.db
+        oldest = self.t - self.e.retention
+        with db:
+            db.executemany(
+                "INSERT INTO connections(id,first,last) VALUES(?,?,?)",
+                [
+                    ("expired", oldest - 1, oldest - 1),
+                    ("z", oldest, oldest),
+                    ("a", oldest, oldest),
+                    ("b", oldest + 3, oldest + 3),
+                ],
+            )
+            for table in ("readings", "detail_ticks"):
+                db.executemany(
+                    "INSERT INTO " + table + "(t) VALUES(?)", [(oldest,), (oldest + 3,)]
+                )
+            db.execute("INSERT INTO interface_gaps VALUES(?)", (oldest,))
+            db.executemany(
+                "INSERT INTO socket_delta VALUES(?,?,1,1)",
+                [(oldest, "z"), (oldest, "a"), (oldest + 3, "b")],
+            )
+        with patch.object(engine, "MAX_CONNECTIONS", 2), patch.object(
+            insights, "prune", wraps=insights.prune
+        ) as prune:
+            self.e.clean(self.t)
+        prune.assert_called_once()
+        self.assertEqual(
+            [r[0] for r in db.execute("SELECT id FROM connections ORDER BY rowid")],
+            ["a", "b"],
+        )
+        self.assertEqual(self.e.val("SELECT t FROM interface_gaps"), oldest)
+        for table in ("socket_delta", "detail_ticks"):
+            self.assertEqual(self.e.val("SELECT MIN(t) FROM " + table), oldest + 3)
+
+    def test_delta_cap_drops_whole_ticks_on_ties(self):
+        for second in (0, 3, 6):
+            self.push(second, flows=[flow(), flow(port=80)])
+        with patch.object(insights, "MAX_DELTAS", 3):
+            self.e.clean(self.t)
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM socket_delta"), 2)
+        self.assertEqual(self.e.val("SELECT MIN(t) FROM socket_delta"), self.t)
+        self.assertEqual(self.e.val("SELECT MIN(t) FROM detail_ticks"), self.t)
+        self.assertEqual(self.ask(app="Example")["detailedCoverage"], 3)
+
     def test_cap_retention_and_clear(self):
         for second in range(0, 31, 3):
             self.push(second)

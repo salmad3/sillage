@@ -186,9 +186,11 @@ def prune(engine, cutoff):
     else:
         db.execute("DELETE FROM interface_gaps WHERE t<?", (earliest,))
         cutoff = max(cutoff, earliest)
-    if engine.val("SELECT count(*) FROM socket_delta") > MAX_DELTAS:
+    excess = engine.val("SELECT count(*) FROM socket_delta") - MAX_DELTAS
+    if excess > 0:
+        # Find the last discarded row from the oldest end of the time index.
         edge = engine.val(
-            "SELECT t FROM socket_delta ORDER BY t DESC LIMIT 1 OFFSET ?", (MAX_DELTAS,)
+            "SELECT t FROM socket_delta ORDER BY t LIMIT 1 OFFSET ?", (excess - 1,)
         )
         if edge is not None:
             cutoff = max(cutoff, edge + 1)

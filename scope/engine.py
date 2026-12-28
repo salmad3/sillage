@@ -304,6 +304,7 @@ class Engine:
         self.browser.save_request_gaps(self.db, cutoff)
         self._expire_memory(cutoff)
         classify.cache_clear()
+        cutoff_detail = cutoff
         with self.db:
             for table, col, limit in [
                 ("connections", "last", MAX_CONNECTIONS),
@@ -327,16 +328,14 @@ class Engine:
                         "UPDATE tasks SET first=last,cpu=0,rss=0 WHERE first<?",
                         (cutoff,),
                     )
-                if self.val("SELECT COUNT(*) FROM " + table) > limit:
+                excess = self.val("SELECT COUNT(*) FROM " + table) - limit
+                if excess > 0:
+                    # Walk only the oldest excess rows, breaking ties in index order.
+                    order = "t,app" if table == "activity" else col + ",rowid"
                     self.db.execute(
-                        "DELETE FROM "
-                        + table
-                        + " WHERE rowid IN (SELECT rowid FROM "
-                        + table
-                        + " ORDER BY "
-                        + col
-                        + " DESC LIMIT -1 OFFSET ?)",
-                        (limit,),
+                        f"DELETE FROM {table} WHERE rowid IN "
+                        f"(SELECT rowid FROM {table} ORDER BY {order} LIMIT ?)",
+                        (excess,),
                     )
                     if table == "connections":
                         # Never claim complete detail after associated endpoint
@@ -344,7 +343,6 @@ class Engine:
                         cutoff_detail = (
                             self.val("SELECT MIN(last) FROM connections") + 1
                         )
-                        insights.prune(self, cutoff_detail)
                     elif table == "notes":
                         # The delete trigger can remove a snapshot before its
                         # deadline. Invalidate any in-flight desktop reply.
@@ -352,7 +350,7 @@ class Engine:
                     elif table == "readings":
                         self.coverage_cache = ()
             self.snapshots.prune(t, self.retention)
-            insights.prune(self, cutoff)
+            insights.prune(self, cutoff_detail)
             self.browser.prune(self.db, cutoff)
             tabtraffic.prune(self.db, cutoff)
             transport.cleanup(self,cutoff)
