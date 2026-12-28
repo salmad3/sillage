@@ -21,8 +21,8 @@ concurrency:
 jobs:
   macos:
     name: Build and test on macOS
-    # Exercise both host architectures. Manual Packet Lab runs use Apple silicon.
-    runs-on: ${{ github.event_name == 'push' && 'macos-26-intel' || 'macos-26' }}
+    # Keep AppKit tests on 15 for Intel hosts (actions/runner-images#14773).
+    runs-on: ${{ github.event_name == 'push' && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 35
     env:
       MACSCOPE_CHROMIUM: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
@@ -48,7 +48,7 @@ jobs:
         run: SILLAGE_CLI="$PWD/release/Sillage.app/Contents/Resources/sillage" /usr/bin/python3 -IB tests/test_run_live.py
       - name: Verify five minutes of minimized sampling under disk load and Mac window behavior
         timeout-minutes: 13
-        run: SILLAGE_APP=release/Sillage.app /usr/bin/python3 -uIB tests/test_closing_live.py -v
+        run: SILLAGE_APP=release/Sillage.app /usr/bin/python3 -uIB tests/test_closing_live.py -v --failfast
       - name: Verify the extracted universal Mac download
         run: |
           make macos-release OUT="$RUNNER_TEMP/Sillage desktop"
