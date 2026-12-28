@@ -49,6 +49,7 @@ sealed class Workbench : Form
     RegisteredWaitHandle listener;
     string folder;
     readonly bool verify;
+    readonly bool sampling;
     readonly Map settings = new Map();
     Process engine;
     StreamWriter requests;
@@ -84,6 +85,9 @@ sealed class Workbench : Form
     Workbench(bool verify)
     {
         this.verify = verify;
+        // The QA driver sets this only for its disposable --verify child.
+        // A regular launch never consults this variable or uses test files.
+        sampling = verify && Environment.GetEnvironmentVariable("SILLAGE_VERIFY_SAMPLING") == "1";
         Text = typeof(Workbench).Assembly.GetCustomAttribute<AssemblyTitleAttribute>()?.Title ?? "Sillage";
         Icon = Mark(SystemInformation.IconSize);
         StartPosition = FormStartPosition.CenterScreen;
@@ -273,7 +277,7 @@ sealed class Workbench : Form
                 return;
             }
             folder = (string)json.Deserialize<Map>(ready)["folder"];
-            Listen();
+            if (!sampling) Listen();
             if (!verify) using (var key = Registry.CurrentUser.CreateSubKey(PrefKey)) {
                 settings["menuBar"] = Equals(key.GetValue("menuBar"), 1);
                 if (key.GetValue("onClose") is string choice && CloseModes.Contains(choice)) settings["onClose"] = choice;
@@ -335,6 +339,7 @@ sealed class Workbench : Form
             core.WebMessageReceived += Receive;
             core.NavigationCompleted += async (_, e) => {
                 if (!e.IsSuccess) Fail("The local dashboard did not load.");
+                else if (sampling) await VerifySampling(core);
                 else if (verify) await core.ExecuteScriptAsync(Verification);
             };
             result = verify ? 1 : 0;
@@ -378,23 +383,23 @@ sealed class Workbench : Form
                 throw new ArgumentException();
             switch (action) {
                 case "verified":
-                    if (verify) {
+                    if (verify && !sampling) {
                         if (Equals(q["passed"], true)) { result = 0; Quit(); }
                         else Fail("Dashboard check failed at step " + (int)q["step"]);
                     }
                     return;
-                case "covering" when verify:
+                case "covering" when verify && !sampling:
                     deadline.Stop();
                     deadline.Start();
                     view.Visible = false;
                     Reply(id, Visible && !tray.Visible);
                     return;
-                case "closing" when verify:
+                case "closing" when verify && !sampling:
                     settings["onClose"] = "keep";
                     Close();
                     Reply(id, !Visible && tray.Visible && !refresh.Enabled);
                     return;
-                case "reopening" when verify:
+                case "reopening" when verify && !sampling:
                     Reply(id, ShowRunning(Signal));
                     return;
                 case "siteTrafficTick":
@@ -562,6 +567,47 @@ sealed class Workbench : Form
             } catch (Exception) { /* Protected or exited process. The text label remains. */ }
         }
         return icons;
+    }
+
+    // Once the first measured interval appears, observe only native state.
+    // Polling the page here could wake WebView2 and mask a stalled sampler.
+    async Task VerifySampling(CoreWebView2 core)
+    {
+        try {
+            const string ready = "!!(S?.live && !S.menuBar && S.sample?.elapsed > 0)";
+            while (!exiting && await core.ExecuteScriptAsync(ready) != "true")
+                await Task.Delay(250);
+            if (exiting) return;
+            deadline.Stop();
+            WindowState = FormWindowState.Minimized;
+            bool Minimized() => Visible && WindowState == FormWindowState.Minimized && !tray.Visible;
+            bool interrupted = !Minimized();
+            Resize += (_, __) => interrupted |= !Minimized();
+            VisibleChanged += (_, __) => interrupted |= !Minimized();
+            var timer = Stopwatch.StartNew();
+            string finished = Path.Combine(folder, "finished");
+            if (!interrupted)
+                using (File.Open(Path.Combine(folder, "minimized"), FileMode.CreateNew)) { }
+            while (!exiting && !interrupted && Minimized()) {
+                if (timer.Elapsed >= TimeSpan.FromMinutes(7)) {
+                    Fail("Timed out waiting for the sampling check.");
+                    return;
+                }
+                if (File.Exists(finished)) {
+                    if (timer.Elapsed < TimeSpan.FromMinutes(5)) {
+                        Fail("The sampling check ended early.");
+                        return;
+                    }
+                    result = 0;
+                    Quit();
+                    return;
+                }
+                await Task.Delay(500);
+            }
+            Fail("The workbench must stay minimized with tray rates off.");
+        } catch (Exception error) {
+            Fail("Could not verify minimized sampling. " + error.GetType().Name);
+        }
     }
 
     // Invoked only by the disposable --verify session. Report a step number

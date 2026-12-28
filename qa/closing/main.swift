@@ -35,8 +35,17 @@ app.delegate = host
           host.window.title == title else { print("failed desktop title"); exit(1) }
     await until("dashboard ready") { await page("return !!S?.sample") as? Bool == true }
     if plan == "minimized" {
+        await until("recording past the initial baseline") {
+            await page("return S.live && S.sample?.elapsed > 0") as? Bool == true
+        }
         guard let activity = host.recordingActivity else { print("failed recording activity"); exit(1) }
         host.window.miniaturize(nil)
+        let restore = NotificationCenter.default.addObserver(
+            forName: NSWindow.didDeminiaturizeNotification, object: host.window, queue: .main
+        ) { _ in
+            print("failed window restored during measurement")
+            exit(1)
+        }
         await until("minimized with rates off") {
             guard host.window.isMiniaturized, host.menuBar == nil else { return false }
             // Observe actual axis changes. Polling from the test could wake WebKit.
@@ -62,14 +71,24 @@ app.delegate = host
                 return true;
                 """) as? Bool == true
         }
-        // Leave both the native window and WebKit alone for the whole interval.
+        // The driver owns the load and waits for the last reading to reach
+        // history. Check native state without waking WebKit or requesting data.
+        guard let home = ProcessInfo.processInfo.environment["HOME"] else { exit(1) }
+        let folder = home + "/Library/Application Support/MacScope/"
         print("minimized", Date().timeIntervalSince1970)
-        guard let home = ProcessInfo.processInfo.environment["HOME"],
-              FileManager.default.createFile(atPath: home + "/stall-history", contents: nil) else {
-            print("failed to request a slow history write")
+        guard FileManager.default.createFile(atPath: folder + "minimized", contents: nil) else {
+            print("failed to signal minimized window")
             exit(1)
         }
-        try? await Task.sleep(nanoseconds: 80_000_000_000)
+        let deadline = ProcessInfo.processInfo.systemUptime + 390
+        while !FileManager.default.fileExists(atPath: folder + "finished") {
+            guard host.window.isMiniaturized, host.menuBar == nil, host.recordingActivity === activity,
+                  ProcessInfo.processInfo.systemUptime < deadline else {
+                print("failed to finish recording while minimized with rates off")
+                exit(1)
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
         print("checked", Date().timeIntervalSince1970)
         guard host.window.isMiniaturized, host.menuBar == nil, host.recordingActivity === activity,
               let gap = await page("return window.endGraphCheck()") as? Double else {
@@ -77,6 +96,7 @@ app.delegate = host
             exit(1)
         }
         print("graphGap", gap)
+        NotificationCenter.default.removeObserver(restore)
         host.showWindow()
         await until("restored without restarting recording") {
             !host.window.isMiniaturized && host.recordingActivity === activity
