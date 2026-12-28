@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import uuid
+import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -35,9 +36,9 @@ import versions
 from addresses import classify
 
 PERIOD = 3
-# Hold at most 96 seconds of polls at normal cadence. If history falls
-# further behind, let the collector report the real gap on its next poll.
-MAX_PENDING_POLLS = 32
+# Five minutes at normal cadence. Only the first waiting poll stays unpacked.
+MAX_PENDING_POLLS = 100
+MAX_PENDING_BYTES = 16 * 1024 * 1024
 WEEK = 604800
 # Close events record connections that a poll never sees. On a busy computer
 # these outnumber the polled ones, so the limit leaves room for both.
@@ -91,6 +92,45 @@ def graph_point(sample):
                 rx=sum(i["drx"] for i in links) if rates else 0,
                 tx=sum(i["dtx"] for i in links) if rates else 0,
                 cpu=sample["system"].get("cpu"), peers=peers)
+
+
+class PollQueue:
+    """Single producer and writer, protected by the engine's poll condition."""
+
+    def __init__(self):
+        self._items = collections.deque()
+        self.clear()
+
+    def __len__(self):
+        return len(self._items)
+
+    def clear(self):
+        self._items.clear()
+        self._bytes = 0
+        self._lost = False
+
+    def append(self, epoch, reading, error, packed=None):
+        # One unusually large poll can still use the unpacked slot.
+        if packed is not None and len(packed) > MAX_PENDING_BYTES:
+            if self._items:
+                self.clear()
+                self._lost = True
+            packed = None
+        size = len(packed) if packed is not None else 0
+        while len(self) >= MAX_PENDING_POLLS or self._bytes + size > MAX_PENDING_BYTES:
+            self.popleft()
+            self._lost = True
+        self._items.append((epoch, packed if packed is not None else reading, error))
+        self._bytes += size
+
+    def popleft(self):
+        epoch, payload, error = self._items.popleft()
+        if isinstance(payload, bytes):
+            self._bytes -= len(payload)
+        lost = self._lost
+        if error is None:
+            self._lost = False
+        return epoch, payload, error, lost
 
 
 def getapp(name):
@@ -203,7 +243,7 @@ class Engine:
         self.check = check.Check(self.host.routes, self.survey, lambda: self.current)
         self.live = True
         self._polls = threading.Condition()
-        self._pending = collections.deque()
+        self._pending = PollQueue()
         # Include the poll already taken by the writer.
         self._graph = collections.deque(maxlen=MAX_PENDING_POLLS + 1)
         self._stops = 0
@@ -829,15 +869,20 @@ class Engine:
         while True:
             with self._polls:
                 self._polls.wait_for(
-                    lambda: self.done.is_set() or
-                    (self.live and not self._stops and len(self._pending) < MAX_PENDING_POLLS)
+                    lambda: self.done.is_set() or (self.live and not self._stops)
                 )
                 if self.done.is_set():
                     return
                 epoch, instance = self.epoch, self.collector
+                backlog = bool(self._pending)
             began = time.monotonic()
+            packed = None
             try:
                 reading, error = instance.sample(), None
+                # The writer can only shrink the queue during this poll.
+                # Compress delayed polls outside both locks, never to disk.
+                if backlog:
+                    packed = zlib.compress(json.dumps(reading, separators=(",", ":")).encode("ascii"), 1)
             except Exception as exc:
                 reading, error = None, type(exc).__name__
             finally:
@@ -846,7 +891,7 @@ class Engine:
                 if self.done.is_set():
                     return
                 if self._stops or self.epoch != epoch:
-                    reading = None
+                    reading = packed = None
                     continue
                 if reading is not None:
                     # Classifying peers populates the address cache. A late
@@ -861,16 +906,18 @@ class Engine:
                             self._graph.clear()
                         if not self._graph or point["t"] > self._graph[-1]["t"]:
                             self._graph.append(point)
-                self._pending.append((epoch, reading, error))
-                reading = None
+                self._pending.append(epoch, reading, error, packed)
+                reading = packed = None
                 self._polls.notify_all()
                 self._polls.wait_for(
                     lambda: self.done.is_set() or self.epoch != epoch,
-                    timeout=max(0.3, PERIOD - (time.monotonic() - began)),
+                    timeout=max(PERIOD / 10, PERIOD - (time.monotonic() - began)),
                 )
 
-    def _write_poll(self, epoch, reading, error):
+    def _write_poll(self, epoch, reading, error, lost):
         try:
+            if isinstance(reading, bytes):
+                reading = json.loads(zlib.decompress(reading))
             with self.lock:
                 with self._polls:
                     if self.done.is_set() or self._stops or not self.live or self.epoch != epoch:
@@ -878,6 +925,11 @@ class Engine:
                 if error is None:
                     if reading["ts"] < now() - self.retention:
                         return
+                    if lost:
+                        reading.setdefault("sources", {})["gap"] = True
+                        reading.setdefault("warnings", []).append(
+                            "History fell behind. Some readings could not be saved."
+                        )
                     self.ingest(reading)
                     self.error = ""
             if error is None:

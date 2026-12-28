@@ -843,47 +843,55 @@ class EngineTest(unittest.TestCase):
         sources["gap"] = True
         self.assertEqual(engine.graph_point(reading)["coverage"], 0)
 
-    def test_slow_history_write_does_not_stop_polling_or_reorder_samples(self):
-        writing = threading.Event()
-        release = threading.Event()
-        collected = threading.Event()
-        saved = threading.Event()
+    def test_blocked_writer_keeps_every_poll_and_delta_beyond_96_seconds(self):
+        writing, release = threading.Event(), threading.Event()
+        complete, drain, saved = threading.Event(), threading.Event(), threading.Event()
         ticks = []
         ingest = self.e.ingest
 
         def poll():
-            ticks.append(CLOCK + len(ticks) * 3)
-            if len(ticks) == 4:
-                collected.set()
-            return sample(ticks[-1])
+            if len(ticks) == 45:
+                complete.set()
+                drain.wait(10)
+            self.t = CLOCK + 3 * len(ticks)
+            ticks.append(self.t)
+            reading = sample(self.t, flows=[flow(delta=len(ticks))])
+            reading["sources"] = dict(networkRates=True, physicalRates=True)
+            return reading
 
-        def write(reading):
+        def delayed(reading):
             if not writing.is_set():
                 writing.set()
-                release.wait(5)
+                release.wait(10)
             ingest(reading)
-            if self.e.tick == 4:
+            if self.e.tick == 45:
                 saved.set()
 
         self.e.collector = Mock(sample=poll, spec=["sample"])
-        with patch.object(engine, "PERIOD", 0.01), patch.object(self.e, "ingest", write):
+        with patch.object(engine, "PERIOD", 0.01), patch.object(self.e, "ingest", delayed):
             worker = threading.Thread(target=self.e.loop, daemon=True)
             worker.start()
             try:
-                self.assertTrue(writing.wait(2))
-                self.assertTrue(collected.wait(2), "polling stopped behind SQLite")
+                self.assertTrue(writing.wait(3))
+                self.assertTrue(complete.wait(3), "collector blocked behind the history writer")
+                self.assertEqual([p["t"] for p in self.act("liveGraph")["points"]], ticks)
                 release.set()
-                self.assertTrue(saved.wait(2))
+                self.assertTrue(saved.wait(5))
                 with self.e.lock:
-                    rows = self.e.rows("SELECT t FROM readings ORDER BY t LIMIT 4")
-                    self.assertEqual([r["t"] for r in rows], ticks[:4])
+                    self.assertEqual(self.e.error, "")
+                    rows = self.e.rows("SELECT t,rx,tx FROM readings ORDER BY t")
+                    self.assertEqual([r["t"] for r in rows], ticks)
+                    self.assertEqual([(r["rx"], r["tx"]) for r in rows], [(0, 0)] + [(3300, 1650)] * 44)
+                    self.assertEqual(self.e.val("SELECT SUM(tx) FROM socket_delta"), sum(range(2, 46)))
+                    self.assertEqual(self.e.val("SELECT count(*) FROM detail_ticks"), 44)
             finally:
                 release.set()
                 self.e._stop_sampling()
-                worker.join(2)
+                drain.set()
+                worker.join(3)
             self.assertFalse(worker.is_alive())
 
-    def test_full_queue_waits_and_pause_discards_unsaved_polls(self):
+    def test_full_queue_keeps_sampling_and_pause_discards_unsaved_polls(self):
         writing = threading.Event()
         release = threading.Event()
         overflow = threading.Event()
@@ -908,10 +916,13 @@ class EngineTest(unittest.TestCase):
                 self.assertTrue(writing.wait(5))
                 with self.e._polls:
                     self.assertTrue(self.e._polls.wait_for(lambda: len(self.e._pending) == 2, 3))
-                self.assertFalse(overflow.wait(0.5))
-                self.t = ticks[-1]
-                graph = self.act("liveGraph")
-                self.assertEqual([p["t"] for p in graph["points"]], ticks)
+                self.assertTrue(overflow.wait(2), "the live graph stopped when the queue filled")
+                with self.e._polls:
+                    self.assertTrue(self.e._polls.wait_for(lambda: self.e._graph[-1]["t"] >= CLOCK + 9, 2))
+                    self.assertEqual(len(self.e._pending), 2)
+                    self.t = self.e._graph[-1]["t"]
+                    expected = list(range(CLOCK, self.t + 1, 3))[-self.e._graph.maxlen:]
+                    self.assertEqual([p["t"] for p in self.act("liveGraph")["points"]], expected)
                 self.t += self.e.retention + 1
                 self.assertEqual(self.act("liveGraph")["points"], [])
                 self.t = ticks[-1]
@@ -924,6 +935,52 @@ class EngineTest(unittest.TestCase):
                 self.e._stop_sampling()
                 worker.join(2)
             self.assertFalse(worker.is_alive())
+
+    def test_queue_loss_resets_rates_even_for_a_short_gap(self):
+        self.e.collector = Mock(spec=[])
+        self.put(0)
+        self.put(3)
+        with patch.object(engine, "MAX_PENDING_POLLS", 2):
+            for offset in (6, 9, 12):
+                self.e._pending.append(self.e.epoch, sample(CLOCK + offset), None)
+        self.assertEqual(len(self.e._pending), 2)
+        self.t += 9
+        self.e._write_poll(*self.e._pending.popleft())
+        self.assertEqual(self.e.current["elapsed"], 0)
+        self.assertTrue(self.e.current["sources"]["gap"])
+        self.assertTrue(self.e.current["warnings"])
+        self.e._write_poll(*self.e._pending.popleft())
+        self.assertEqual(self.e.error, "")
+        rows = self.e.rows("SELECT t,tx FROM readings ORDER BY t")
+        self.assertEqual([(r["t"] - CLOCK, r["tx"]) for r in rows], [(0, 0), (3, 1650), (9, 0), (12, 1650)])
+        self.assertEqual(self.e.val("SELECT SUM(tx) FROM socket_delta"), 600)
+
+    def test_compressed_queue_respects_byte_limit_and_clears_loss_on_pause(self):
+        pending = self.e._pending
+        with patch.object(engine, "MAX_PENDING_BYTES", 8):
+            pending.append(0, {}, None, b"12345")
+            pending.append(0, {}, None, b"6789")
+            self.assertEqual(len(pending), 1)
+            self.assertEqual(pending.popleft(), (0, b"6789", None, True))
+            pending.append(0, {}, None, b"12345678")
+            pending.append(0, {}, None, b"9")
+            self.act("pause")
+            self.assertFalse(pending)
+            pending.append(1, {}, None, b"1234")
+            pending.append(1, {}, None, b"5678")
+            self.assertEqual(len(pending), 2)
+            self.assertEqual(pending.popleft(), (1, b"1234", None, False))
+
+    def test_oversized_poll_only_marks_loss_if_the_writer_still_has_a_backlog(self):
+        pending = self.e._pending
+        reading = sample(CLOCK)
+        with patch.object(engine, "MAX_PENDING_BYTES", 1):
+            pending.append(0, reading, None, b"12")
+            self.assertEqual(pending.popleft(), (0, reading, None, False))
+            pending.append(0, sample(CLOCK - 3), None)
+            pending.append(0, reading, None, b"12")
+            self.assertEqual(len(pending), 1)
+            self.assertEqual(pending.popleft(), (0, reading, None, True))
 
     def test_late_sample_cannot_repopulate_after_clear(self):
         started = threading.Event()

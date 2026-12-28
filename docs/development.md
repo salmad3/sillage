@@ -189,9 +189,11 @@ Run `make test-portable` for the scripted decision loop, cancellation, redaction
 
 ## Reconstructing the alert minute
 
-On both platforms, one thread reads the counters and another writes history in order. Up to 32 polls can wait in memory while SQLite is busy. If the queue fills, polling waits for space and the next reading uses the actual elapsed time. Pause, Clear and Quit discard queued readings. A poll that finishes after a restart cannot enter the new session.
+On both platforms, one thread reads the counters every three seconds while another writes history in order. If SQLite stalls, the [engine](../scope/engine.py) keeps sampling. Up to 100 polls can wait in memory. The first can stay unpacked. The rest share a 16 MiB budget for compressed data.
 
-When a dashboard read runs late, Monitor requests `liveGraph` through the desktop pipe. A separate worker returns up to 33 sets of aggregate counters, including the poll the writer is processing. The graph uses only readings from the current recording after the last saved sample. As history catches up, saved readings replace them. App details, peak searches, exports and investigations use saved data throughout.
+If either limit would be exceeded, the engine drops the oldest waiting polls to make room. The first reading after the loss establishes a new baseline so missing intervals cannot count toward traffic totals or sustained alerts. Pause, Clear and Quit discard queued readings. A poll that finishes after a restart cannot enter the new session.
+
+When a dashboard read runs late, Monitor requests `liveGraph` through the desktop pipe. A separate worker returns up to 101 sets of aggregate counters, enough to cover a full queue and the poll being written. The graph uses only readings from the current recording after the last saved sample. As history catches up, saved readings replace them. App details, peak searches, exports and investigations use saved data throughout.
 
 On macOS, the [Swift shell](../scope/Sillage.swift) owns the native window, file picker and process pipe. The [collector](../scope/collector.py) compares successive Darwin counters. A small [helper process](../scope/SillageEvents.m) reports each TCP or connected UDP socket as it closes, using the private NetworkStatistics framework behind `nettop`. It needs no entitlement or administrator access. It exits when its input closes. If the framework changes or the helper stops, polling continues alone. The [ledger](../scope/closures.py) matches each close to the last poll and credits only the bytes that poll had not seen. The [engine](../scope/engine.py) stores those readings, evaluates rules and prunes history. The app reads the same history when the user returns to an alert.
 
