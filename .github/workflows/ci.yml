@@ -2,7 +2,7 @@ name: Sillage
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -21,7 +21,8 @@ concurrency:
 jobs:
   macos:
     name: Build and test on macOS
-    runs-on: macos-26
+    # Exercise both host architectures. Manual Packet Lab runs use Apple silicon.
+    runs-on: ${{ github.event_name == 'push' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 35
     env:
       MACSCOPE_CHROMIUM: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
