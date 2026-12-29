@@ -12671,6 +12671,8 @@ function go(next, sub = 'all', app = '', query = '') {
   brushing = false;
   if (!pages[next]) return;
   const former = view;
+  if (former === 'runs' && next !== 'runs') dropRunData();
+  if (former === 'map' || next === 'map') resetMap();
   clearTimeout(histTimer);
   view = next;
   resetReview(sub);
@@ -12706,7 +12708,7 @@ function go(next, sub = 'all', app = '', query = '') {
     changeDay = null;
     fetchChanges(true);
   }
-  if (view === 'map') openMap();
+  if (view === 'map') fetchMap(true);
 }
 // A transition can take effect before the engine fails to read history.
 function recordingState(action, live, error) {
@@ -12734,6 +12736,10 @@ async function refresh(action = 'snapshot', params = {}, received = null) {
     // A hidden tick may be the only wake-up during a history write.
     if (read && (document.hidden || liveGraph || S?.now - S?.sample?.ts > 2 * S?.interval)) refreshGraph();
     if (['pause', 'resume', 'clear'].includes(action)) liveGraph = null;
+    if (action === 'clear') {
+      resetMap();
+      resetRuns();
+    }
     if (read) reading = true;
     else mutating = true;
     seq = ++latest;
@@ -12741,6 +12747,10 @@ async function refresh(action = 'snapshot', params = {}, received = null) {
   try {
     const data = received ? received.data : await request(action, { span, ...params });
     if (seq !== latest) return;
+    if (action === 'clear') {
+      resetMap();
+      resetRuns();
+    }
     ivValidate(action, data);
     agentSnapshot(data);
     if (read && holdingView()) {
@@ -21133,6 +21143,17 @@ let runList = null,
   runTicket = 0;
 const plural = (n, one, many = one + 's') => N(n) + ' ' + (n === 1 ? one : many);
 
+function dropRunData() {
+  runTicket++;
+  runList = runReport = null;
+  runShown = runError = '';
+  runOpen.clear();
+}
+function resetRuns() {
+  dropRunData();
+  runID = runAgainst = '';
+}
+
 function runLength(seconds) {
   if (seconds < 60) return seconds.toFixed(seconds < 10 ? 1 : 0) + ' s';
   const minutes = Math.floor(seconds / 60);
@@ -21155,15 +21176,22 @@ async function fetchRuns(force = false) {
     if (!Array.isArray(data?.runs)) throw Error('Saved runs are unavailable.');
     const before = JSON.stringify(runList);
     runList = data;
-    if (!data.runs.some((run) => run.id === runAgainst)) runAgainst = '';
-    if (!data.runs.some((run) => run.id === runID)) {
+    const byID = new Map(data.runs.map((run) => [run.id, run]));
+    if (!byID.has(runAgainst)) runAgainst = '';
+    if (!byID.has(runID)) {
       runID = data.runs[0]?.id || '';
       runAgainst = '';
-      runOpen = new Set();
+      runOpen.clear();
     }
-    const now = data.runs.find((run) => run.id === runID);
+    const now = byID.get(runID);
+    // Forget deleted records before waiting for the replacement report.
+    if (runReport && (runReport.run.id !== runID || runReport.earlier.some((run) => !byID.has(run.id)))) {
+      runReport = null;
+      runShown = '';
+      drawRuns();
+    }
     // Compare with what is on the page. A later poll can replace a slow request.
-    const wanted = now && JSON.stringify([runID, runAgainst, now.updated, now.status]);
+    const wanted = now && JSON.stringify([now, runAgainst, runAgainst ? byID.get(runAgainst) : runBaseline(runPast(now))]);
     if (now && (force || wanted !== runShown)) {
       const report = await request('run', { run: runID, against: runAgainst });
       if (!current()) return;
@@ -21173,6 +21201,7 @@ async function fetchRuns(force = false) {
     runError = '';
   } catch (e) {
     if (!current()) return;
+    dropRunData();
     runError = e.message;
   }
   drawRuns();
@@ -21231,14 +21260,15 @@ function runVerdict(d) {
   if (d.new) return [plural(d.new, 'new destination'), 'hot'];
   if (programs) return [plural(programs, 'known destination') + ' reached by a new program', 'hot'];
   if (d.earlier.length) return ['No new destinations', ''];
-  return [runPast(d).length ? 'No complete run to compare with' : 'First recorded run', ''];
+  return [runPast(d.run).length ? 'No complete run to compare with' : 'First recorded run', ''];
 }
-const runPast = (d) => runList.runs.filter((run) => run.key === d.run.key && run.started < d.run.started);
+const runPast = (current) => runList.runs.filter((run) => run.key === current.key && run.started < current.started);
+const runBaseline = (past) =>
+  past.filter((run) => run.status === 'finished' && !run.coverage.lost && !run.coverage.truncated).slice(0, 10);
 function runChoices(d) {
-  const past = runPast(d);
+  const past = runPast(d.run);
   if (!past.length) return '';
-  const whole = past.filter((run) => run.status === 'finished' && !run.coverage.lost && !run.coverage.truncated);
-  const count = Math.min(whole.length, 10);
+  const count = runBaseline(past).length;
   const all = !count ? 'complete runs' : count === 1 ? 'the earlier run' : 'the last ' + N(count) + ' runs';
   return `<label class="rnAgainst"><span>Compared with</span><select id="runAgainst">
     <option value="">${all}</option>${past
@@ -21361,9 +21391,14 @@ async function runAction(a, v) {
   if (a === 'runRemove') {
     const index = runList.runs.findIndex((run) => run.id === v);
     if (!confirm('Delete this run? This cannot be undone.')) return;
+    const next = (runList.runs[index + 1] || runList.runs[index - 1])?.id || '';
     await request('removeRun', { run: v });
-    runID = (runList.runs[index + 1] || runList.runs[index - 1])?.id || '';
-    runAgainst = '';
+    if (runID === v) {
+      resetRuns();
+      runID = next;
+      drawRuns();
+    }
+    if (view !== 'runs') return;
   }
   return fetchRuns(true);
 }
@@ -21758,9 +21793,10 @@ async function fetchMap(force = false, trace = '') {
     if (data.job.running) mapTimer = setTimeout(() => view === 'map' && fetchMap(true), 500);
   } catch (e) {
     if (id !== mapTicket || view !== 'map') return;
+    dropMapData();
     mapError = e.message;
   }
-  drawMap(!force);
+  drawMap(!force && !mapError);
 }
 
 const mapReading = () => {
@@ -21798,11 +21834,11 @@ function mapMotion() {
 function pathMap() {
   if (checkData) return checkPage();
   if (pvPage) return providerPage();
-  if (mapError && !mapData)
-    return panel(unreadable('Map unavailable', mapError, 'triangle-alert') + btn('mapReload', 'Try again', 'refresh-cw'));
+  if (mapError)
+    return panel(`<div role="alert">${unreadable('Map unavailable', mapError, 'triangle-alert')}</div>` + btn('mapReload', 'Try again', 'refresh-cw'));
   if (!mapData) return panel('<div class="blank">Reading recent traffic…</div>');
   const d = mapData;
-  return `<section class="mp">${mapHead(d)}${mapError ? `<p class="mpNote" role="alert">${esc(mapError)}</p>` : ''}
+  return `<section class="mp">${mapHead(d)}
     ${d.links.length ? mapCanvas(d) + mapFoot(d) : `<div class="mpEmpty">${icon('route')}<p>Apps appear here as they use the internet.</p></div>`}
     ${mapPicked ? mapDetail(d) : ''}</section>`;
 }
@@ -21811,8 +21847,8 @@ const mapWhen = (d) => (d.span === 300 ? 'in the last 5 minutes' : 'in the last 
 const mapTraced = (d) => d.companies.filter((c) => c.route);
 function mapHead(d) {
   const traced = mapTraced(d);
-  const title = d.provider ? `You reach the internet through ${mapShort(d.provider.name)}`
-    : traced.length && traced.every((c) => c.route.tunnel) ? 'You reach the internet through a VPN or tunnel'
+  const title = d.provider ? `Routes traced through ${mapShort(d.provider.name)}`
+    : traced.length && traced.every((c) => c.route.tunnel) ? 'Routes traced through a VPN or tunnel'
       : !d.links.length ? 'No internet traffic' : `${plural(d.apps.length, 'app')} in touch with ${plural(d.companies.length, 'company', 'companies')}`;
   const about = !d.links.length ? `Nothing recorded ${mapWhen(d)}.` : d.provider || traced.length ? `${plural(d.apps.length, 'app')} and ${plural(d.companies.length, 'company', 'companies')} ${mapWhen(d)}.` : `Internet traffic ${mapWhen(d)}.`;
   return `<div class="mpHead"><div><h1>${esc(title)}</h1><p>${esc(about)}</p></div>
@@ -22005,12 +22041,23 @@ function mapAction(a, v) {
   }
   return drawMap();
 }
-function openMap() {
-  if (checkData) closeCheck();
-  if (pvPage) closeProvider();
+function dropMapData() {
+  mapTicket++;
+  clearTimeout(mapTimer);
+  mapData = null;
   mapPicked = null;
   mapOrder = { apps: [], companies: [] };
-  fetchMap(true);
+  mapRouters = false;
+  mapRead = 0;
+}
+function resetMap() {
+  dropMapData();
+  mapHtml = mapError = '';
+  if (checkData) closeCheck();
+  if (pvPage) closeProvider();
+  checkChoices = null;
+  checkFor = checkError = pvChosen = pvError = '';
+  if (view === 'map') el('content').replaceChildren();
 }
 
 // "Is something slow?" opens from the map. It asks before it sends anything,

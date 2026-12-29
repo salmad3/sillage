@@ -18,6 +18,11 @@ function bridge({ f, windows }) {
   function postMessage(m) {
     let data;
     if (m.action === 'snapshot') data = f.snapshot;
+    else if (m.action === 'rules') data = f.rules;
+    else if (m.action === 'clear') {
+      saved.listing.runs = [];
+      data = Object.assign(f.snapshot, { live: false, sample: null, apps: [], series: [] });
+    }
     else if (m.action === 'icons') data = {};
     else if (m.action === 'runs') data = saved.listing;
     else if (m.action === 'run') data = saved.details[m.run + m.against];
@@ -110,7 +115,7 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   await page.locator('.rnTrace button').click();
   assert.deepEqual(await page.evaluate(() => test.copied), ['4bf92f3577b34da6a3ce929d0e0e4736']);
   await page.locator('#runAgainst').selectOption({ index: 1 });
-  await page.waitForFunction(() => runReport.earlier.length === 1);
+  await page.waitForFunction(() => runReport?.earlier.length === 1);
   assert.match(await row('Lattice CDN').innerText(), /1 of 1/);
 
   // A poll that overtakes a slow report must still fetch it.
@@ -133,7 +138,7 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   assert.match(await row('Lattice CDN').innerText(), /3 of 3/);
 
   await page.locator('.rnItem').nth(1).click();
-  await page.waitForFunction(() => runReport.run.name === 'curl');
+  await page.waitForFunction(() => runReport?.run.name === 'curl');
   assert.equal(await page.locator('.rnVerdict h2').innerText(), 'First recorded run');
   assert.equal(await page.locator('#runAgainst').count(), 0);
   assert.match(await page.locator('#rnDetail .rvTitle').innerText(), /exit 22/i);
@@ -150,7 +155,7 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
     details[id].rows[0].name = '<b>Edge</b>';
   }, LATEST);
   await page.locator('.rnItem').first().click();
-  await page.waitForFunction(() => runReport.run.status === 'interrupted');
+  await page.waitForFunction(() => runReport?.run.status === 'interrupted');
   assert.equal(await page.locator('.rnGaps li').count(), 7);
   assert.equal(await page.locator('.rn img, .rnTable b:not(.rnNew)').count(), 0);
   await shot('runs-partial');
@@ -158,19 +163,65 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   await page.evaluate((id) => delete test.saved.details[id], LATEST);
   await reread();
   assert.match(await page.locator('#content').innerText(), /no longer saved[\s\S]*Try again/);
+  assert.ok(await page.evaluate(() => runReport === null), 'Failed read retained the old report');
   await page.evaluate(() => (test.saved.listing.runs = test.saved.listing.runs.slice(1)));
   await page.locator('[data-act="runReload"]').click();
   await page.locator('.rnTable').waitFor();
 
   for (let left = 4; left; left--) {
+    if (left === 1) await page.locator('.rnTable button').first().click();
     await page.locator('[data-act="runRemove"]').click();
-    await page.waitForFunction((n) => runList.runs.length === n, left - 1);
+    await page.waitForFunction((n) => runList?.runs.length === n, left - 1);
   }
+  const stale = () => page.evaluate(() => !!(runReport || runShown || runOpen.size || runAgainst));
+  assert.equal(await stale(), false, 'Deleted run retained after removing the last record');
   await page.locator('.rnCommand').waitFor();
   await page.locator('.rnCommand button').click();
   assert.equal(await page.evaluate(() => test.copied.at(-1)), f.runs.listing.command + ' run -- npm install');
   assert.equal(await page.locator('.rnNote').count(), Number(windows));
   await shot('runs-empty');
+
+  // A CLI deletion changes the baseline without touching the selected run.
+  await page.evaluate(async (fixture) => {
+    Object.assign(test.saved, fixture);
+    await fetchRuns();
+  }, f.runs);
+  assert.match(await row('Lattice CDN').innerText(), /3 of 3/);
+  await page.evaluate(async (id) => {
+    const { listing, details } = test.saved;
+    const first = listing.runs.at(-1).id;
+    listing.runs = listing.runs.filter((run) => run.id === id || run.id === first);
+    details[id] = details[id + first];
+    await fetchRuns();
+  }, LATEST);
+  assert.match(await row('Lattice CDN').innerText(), /1 of 1/);
+
+  // A report already in transit must not survive Settings → Clear history.
+  await toggle.click();
+  await page.evaluate(() => {
+    const send = request;
+    request = (action, options) => {
+      if (action !== 'run') return send(action, options);
+      request = send;
+      const response = send(action, options);
+      return new Promise((resolve) => (test.finish = () => resolve(response)));
+    };
+    test.slow = fetchRuns(true);
+  });
+  await page.waitForFunction(() => !!test.finish);
+  await page.evaluate(() => go('settings'));
+  assert.ok(await page.evaluate(() => !runReport && !runList && !runShown && !runOpen.size));
+  assert.equal(await page.evaluate(() => runID), LATEST, 'Leaving Runs lost the selection');
+  await page.locator('[data-act="clear"]').click();
+  await page.waitForFunction(() => !S.live && !S.sample);
+  await page.evaluate(async () => {
+    test.finish();
+    await test.slow;
+  });
+  assert.equal(await stale(), false, 'History clear retained the old comparison');
+  assert.equal(await page.evaluate(() => !!(runList || runID || runError)), false);
+  await page.evaluate(() => go('runs'));
+  await page.locator('.rnCommand').waitFor();
   assert.equal(await page.evaluate(() => test.invalid.length), 1);
   assert.deepEqual(errors, []);
   await page.close();

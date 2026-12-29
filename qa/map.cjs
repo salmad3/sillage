@@ -24,13 +24,18 @@ function bridge({ f, windows }) {
     if (m.action === 'snapshot') data = { ...f.snapshot, appearance: 'system' };
     else if (m.action === 'icons') data = {};
     else if (m.action === 'map') data = map(m);
-    else if (m.action === 'history') {
+    else if (m.action === 'clear') {
+      test.state = 'empty';
+      data = { ...f.snapshot, live: false, sample: null, apps: [], signals: [], series: [], new: 0 };
+    } else if (m.action === 'history') {
       window.test.history.push(m);
       data = { rows: [], total: 0, offset: 0 };
     }
     if (!data) window.test.invalid.push(m);
     const reply = data && !window.test.fail ? { ok: true, data: structuredClone(data) } : { ok: false, error: 'The record could not be read.' };
-    queueMicrotask(() => deliver({ id: m.id, ...reply }));
+    const send = () => deliver({ id: m.id, ...reply });
+    if (m.action === 'map' && test.hold) test.held.push(send);
+    else queueMicrotask(send);
   }
   if (windows) {
     window.chrome ||= {};
@@ -103,7 +108,7 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   await shot('running');
   await page.evaluate(() => (test.state = 'traced'));
   await page.locator('.mpNode.provider').waitFor();
-  assert.equal(await title(), 'You reach the internet through Maple Cable');
+  assert.equal(await title(), 'Routes traced through Maple Cable');
   assert.match(await page.locator('.mpNode.provider').innerText(), /Your ISP\s+Maple Cable/);
   assert.equal(await page.locator('.mpNode.fixed').innerText(), 'Your router');
   assert.deepEqual((await page.locator('.mpNode.network').allInnerTexts()).sort(), ['Long Haul Transit', 'Northern Exchange']);
@@ -184,7 +189,7 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   await show('some');
   assert.equal(await page.locator('.mpTools [data-act="mapTrace"]').innerText(), 'Trace 3 more');
   await show('tunnel');
-  assert.equal(await title(), 'You reach the internet through a VPN or tunnel');
+  assert.equal(await title(), 'Routes traced through a VPN or tunnel');
   assert.equal(await page.locator('.mpNode.provider').count(), 0);
   assert.match(await page.evaluate(() => mapStop({ kind: 'private', name: 'Private network', hops: 1, silent: 0, ms: 9 }, true)), /Inside the tunnel/);
   await shot('tunnel');
@@ -248,12 +253,16 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   assert.equal(await page.locator('#content img').count(), 0);
   await shot('long');
 
-  // A failed reading keeps the last map. A first failure offers another try.
-  await page.evaluate(() => ((test.state = 'traced'), fetchMap(true)));
-  await page.evaluate(() => ((test.fail = true), fetchMap(true)));
-  assert.match(await page.locator('.mpNote').innerText(), /could not be read/);
-  assert.equal(await page.locator('.mpNode.provider').count(), 1);
-  await page.evaluate(() => ((mapData = null), fetchMap(true)));
+  // A failed reading must not present old routes as the current network.
+  await show('traced');
+  await page.evaluate(() => {
+    getSelection().selectAllChildren(document.querySelector('.mpDetail'));
+    test.fail = true;
+    return fetchMap();
+  });
+  assert.match(await page.getByRole('alert').innerText(), /Map unavailable[\s\S]*could not be read/);
+  assert.equal(await page.locator('.mpNode.provider').count(), 0);
+  assert.equal(await page.evaluate(() => mapData), null);
   // A refresh that fails again leaves the button in place, so a click is never lost.
   assert.ok(await page.locator('[data-act="mapReload"]').evaluate(async (button) => (await fetchMap(true), button.isConnected)));
   const tries = await page.evaluate(() => test.asked.length);
@@ -262,6 +271,27 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   await page.evaluate(() => ((test.fail = false), fetchMap(true)));
   await page.locator('.mpMap').waitFor();
 
+  // Reopening must wait for a fresh reading, even when the previous one succeeded.
+  await row('Parcel Cloud').click();
+  await page.locator('.mpRoute').waitFor();
+  const pending = () => page.evaluate(() => [mapData, mapPicked, el('content').textContent]);
+  await page.evaluate(() => {
+    test.hold = true;
+    test.held = [];
+    go('overview');
+    go('map');
+  });
+  assert.deepEqual(await pending(), [null, null, 'Reading recent traffic…']);
+  // A reply started before Clear cannot restore a route or its selected company.
+  await page.evaluate(() => refresh('clear'));
+  await page.evaluate(() => test.held.shift()());
+  assert.deepEqual(await pending(), [null, null, 'Reading recent traffic…']);
+  await page.evaluate(() => {
+    test.hold = false;
+    for (const send of test.held.splice(0)) send();
+  });
+  assert.equal(await title(), 'No internet traffic');
+  await show('traced');
   await row('Rook Sync').click();
   await page.locator('[data-act="mapRecords"]').click();
   await page.waitForFunction(() => test.history.length);

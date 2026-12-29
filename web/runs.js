@@ -11,6 +11,17 @@ let runList = null,
   runTicket = 0;
 const plural = (n, one, many = one + 's') => N(n) + ' ' + (n === 1 ? one : many);
 
+function dropRunData() {
+  runTicket++;
+  runList = runReport = null;
+  runShown = runError = '';
+  runOpen.clear();
+}
+function resetRuns() {
+  dropRunData();
+  runID = runAgainst = '';
+}
+
 function runLength(seconds) {
   if (seconds < 60) return seconds.toFixed(seconds < 10 ? 1 : 0) + ' s';
   const minutes = Math.floor(seconds / 60);
@@ -33,15 +44,22 @@ async function fetchRuns(force = false) {
     if (!Array.isArray(data?.runs)) throw Error('Saved runs are unavailable.');
     const before = JSON.stringify(runList);
     runList = data;
-    if (!data.runs.some((run) => run.id === runAgainst)) runAgainst = '';
-    if (!data.runs.some((run) => run.id === runID)) {
+    const byID = new Map(data.runs.map((run) => [run.id, run]));
+    if (!byID.has(runAgainst)) runAgainst = '';
+    if (!byID.has(runID)) {
       runID = data.runs[0]?.id || '';
       runAgainst = '';
-      runOpen = new Set();
+      runOpen.clear();
     }
-    const now = data.runs.find((run) => run.id === runID);
+    const now = byID.get(runID);
+    // Forget deleted records before waiting for the replacement report.
+    if (runReport && (runReport.run.id !== runID || runReport.earlier.some((run) => !byID.has(run.id)))) {
+      runReport = null;
+      runShown = '';
+      drawRuns();
+    }
     // Compare with what is on the page. A later poll can replace a slow request.
-    const wanted = now && JSON.stringify([runID, runAgainst, now.updated, now.status]);
+    const wanted = now && JSON.stringify([now, runAgainst, runAgainst ? byID.get(runAgainst) : runBaseline(runPast(now))]);
     if (now && (force || wanted !== runShown)) {
       const report = await request('run', { run: runID, against: runAgainst });
       if (!current()) return;
@@ -51,6 +69,7 @@ async function fetchRuns(force = false) {
     runError = '';
   } catch (e) {
     if (!current()) return;
+    dropRunData();
     runError = e.message;
   }
   drawRuns();
@@ -109,14 +128,15 @@ function runVerdict(d) {
   if (d.new) return [plural(d.new, 'new destination'), 'hot'];
   if (programs) return [plural(programs, 'known destination') + ' reached by a new program', 'hot'];
   if (d.earlier.length) return ['No new destinations', ''];
-  return [runPast(d).length ? 'No complete run to compare with' : 'First recorded run', ''];
+  return [runPast(d.run).length ? 'No complete run to compare with' : 'First recorded run', ''];
 }
-const runPast = (d) => runList.runs.filter((run) => run.key === d.run.key && run.started < d.run.started);
+const runPast = (current) => runList.runs.filter((run) => run.key === current.key && run.started < current.started);
+const runBaseline = (past) =>
+  past.filter((run) => run.status === 'finished' && !run.coverage.lost && !run.coverage.truncated).slice(0, 10);
 function runChoices(d) {
-  const past = runPast(d);
+  const past = runPast(d.run);
   if (!past.length) return '';
-  const whole = past.filter((run) => run.status === 'finished' && !run.coverage.lost && !run.coverage.truncated);
-  const count = Math.min(whole.length, 10);
+  const count = runBaseline(past).length;
   const all = !count ? 'complete runs' : count === 1 ? 'the earlier run' : 'the last ' + N(count) + ' runs';
   return `<label class="rnAgainst"><span>Compared with</span><select id="runAgainst">
     <option value="">${all}</option>${past
@@ -239,9 +259,14 @@ async function runAction(a, v) {
   if (a === 'runRemove') {
     const index = runList.runs.findIndex((run) => run.id === v);
     if (!confirm('Delete this run? This cannot be undone.')) return;
+    const next = (runList.runs[index + 1] || runList.runs[index - 1])?.id || '';
     await request('removeRun', { run: v });
-    runID = (runList.runs[index + 1] || runList.runs[index - 1])?.id || '';
-    runAgainst = '';
+    if (runID === v) {
+      resetRuns();
+      runID = next;
+      drawRuns();
+    }
+    if (view !== 'runs') return;
   }
   return fetchRuns(true);
 }

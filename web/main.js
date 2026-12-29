@@ -1135,6 +1135,8 @@ function go(next, sub = 'all', app = '', query = '') {
   brushing = false;
   if (!pages[next]) return;
   const former = view;
+  if (former === 'runs' && next !== 'runs') dropRunData();
+  if (former === 'map' || next === 'map') resetMap();
   clearTimeout(histTimer);
   view = next;
   resetReview(sub);
@@ -1170,7 +1172,7 @@ function go(next, sub = 'all', app = '', query = '') {
     changeDay = null;
     fetchChanges(true);
   }
-  if (view === 'map') openMap();
+  if (view === 'map') fetchMap(true);
 }
 // A transition can take effect before the engine fails to read history.
 function recordingState(action, live, error) {
@@ -1198,6 +1200,10 @@ async function refresh(action = 'snapshot', params = {}, received = null) {
     // A hidden tick may be the only wake-up during a history write.
     if (read && (document.hidden || liveGraph || S?.now - S?.sample?.ts > 2 * S?.interval)) refreshGraph();
     if (['pause', 'resume', 'clear'].includes(action)) liveGraph = null;
+    if (action === 'clear') {
+      resetMap();
+      resetRuns();
+    }
     if (read) reading = true;
     else mutating = true;
     seq = ++latest;
@@ -1205,6 +1211,10 @@ async function refresh(action = 'snapshot', params = {}, received = null) {
   try {
     const data = received ? received.data : await request(action, { span, ...params });
     if (seq !== latest) return;
+    if (action === 'clear') {
+      resetMap();
+      resetRuns();
+    }
     ivValidate(action, data);
     agentSnapshot(data);
     if (read && holdingView()) {

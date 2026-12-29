@@ -33,9 +33,10 @@ async function fetchMap(force = false, trace = '') {
     if (data.job.running) mapTimer = setTimeout(() => view === 'map' && fetchMap(true), 500);
   } catch (e) {
     if (id !== mapTicket || view !== 'map') return;
+    dropMapData();
     mapError = e.message;
   }
-  drawMap(!force);
+  drawMap(!force && !mapError);
 }
 
 const mapReading = () => {
@@ -73,11 +74,11 @@ function mapMotion() {
 function pathMap() {
   if (checkData) return checkPage();
   if (pvPage) return providerPage();
-  if (mapError && !mapData)
-    return panel(unreadable('Map unavailable', mapError, 'triangle-alert') + btn('mapReload', 'Try again', 'refresh-cw'));
+  if (mapError)
+    return panel(`<div role="alert">${unreadable('Map unavailable', mapError, 'triangle-alert')}</div>` + btn('mapReload', 'Try again', 'refresh-cw'));
   if (!mapData) return panel('<div class="blank">Reading recent traffic…</div>');
   const d = mapData;
-  return `<section class="mp">${mapHead(d)}${mapError ? `<p class="mpNote" role="alert">${esc(mapError)}</p>` : ''}
+  return `<section class="mp">${mapHead(d)}
     ${d.links.length ? mapCanvas(d) + mapFoot(d) : `<div class="mpEmpty">${icon('route')}<p>Apps appear here as they use the internet.</p></div>`}
     ${mapPicked ? mapDetail(d) : ''}</section>`;
 }
@@ -86,8 +87,8 @@ const mapWhen = (d) => (d.span === 300 ? 'in the last 5 minutes' : 'in the last 
 const mapTraced = (d) => d.companies.filter((c) => c.route);
 function mapHead(d) {
   const traced = mapTraced(d);
-  const title = d.provider ? `You reach the internet through ${mapShort(d.provider.name)}`
-    : traced.length && traced.every((c) => c.route.tunnel) ? 'You reach the internet through a VPN or tunnel'
+  const title = d.provider ? `Routes traced through ${mapShort(d.provider.name)}`
+    : traced.length && traced.every((c) => c.route.tunnel) ? 'Routes traced through a VPN or tunnel'
       : !d.links.length ? 'No internet traffic' : `${plural(d.apps.length, 'app')} in touch with ${plural(d.companies.length, 'company', 'companies')}`;
   const about = !d.links.length ? `Nothing recorded ${mapWhen(d)}.` : d.provider || traced.length ? `${plural(d.apps.length, 'app')} and ${plural(d.companies.length, 'company', 'companies')} ${mapWhen(d)}.` : `Internet traffic ${mapWhen(d)}.`;
   return `<div class="mpHead"><div><h1>${esc(title)}</h1><p>${esc(about)}</p></div>
@@ -280,10 +281,21 @@ function mapAction(a, v) {
   }
   return drawMap();
 }
-function openMap() {
-  if (checkData) closeCheck();
-  if (pvPage) closeProvider();
+function dropMapData() {
+  mapTicket++;
+  clearTimeout(mapTimer);
+  mapData = null;
   mapPicked = null;
   mapOrder = { apps: [], companies: [] };
-  fetchMap(true);
+  mapRouters = false;
+  mapRead = 0;
+}
+function resetMap() {
+  dropMapData();
+  mapHtml = mapError = '';
+  if (checkData) closeCheck();
+  if (pvPage) closeProvider();
+  checkChoices = null;
+  checkFor = checkError = pvChosen = pvError = '';
+  if (view === 'map') el('content').replaceChildren();
 }
