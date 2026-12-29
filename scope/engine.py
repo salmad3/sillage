@@ -10,6 +10,7 @@ import time
 import uuid
 import zlib
 from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -29,6 +30,8 @@ import agent_access
 import check
 import pathmap
 import platforms
+import pending
+import poll_codec
 import provider
 import run_compare
 import runs
@@ -95,6 +98,19 @@ def graph_point(sample):
                 cpu=sample["system"].get("cpu"), peers=peers)
 
 
+@dataclass
+class Poll:
+    epoch: int
+    payload: object
+    error: object
+    ready: bool
+
+    def read(self):
+        if isinstance(self.payload, bytes):
+            return json.loads(zlib.decompress(self.payload))
+        return self.payload
+
+
 class PollQueue:
     """Single producer and writer, protected by the engine's poll condition."""
 
@@ -110,7 +126,13 @@ class PollQueue:
         self._bytes = 0
         self._lost = False
 
-    def append(self, epoch, reading, error, packed=None):
+    def ready(self):
+        return bool(self._items) and self._items[0].ready
+
+    def waiting(self):
+        return [item for item in self._items if not item.ready][:WRITE_BATCH]
+
+    def append(self, epoch, reading, error, packed=None, *, stage=False):
         # One unusually large poll can still use the unpacked slot.
         if packed is not None and len(packed) > MAX_PENDING_BYTES:
             if self._items:
@@ -121,16 +143,17 @@ class PollQueue:
         while len(self) >= MAX_PENDING_POLLS or self._bytes + size > MAX_PENDING_BYTES:
             self.popleft()
             self._lost = True
-        self._items.append((epoch, packed if packed is not None else reading, error))
+        self._items.append(Poll(epoch, packed if packed is not None else reading, error, not stage))
         self._bytes += size
 
     def following(self, epoch, limit):
-        while limit and self._items and self._items[0][0] == epoch and self._items[0][2] is None:
+        while limit and self.ready() and self._items[0].epoch == epoch and self._items[0].error is None:
             yield self.popleft()
             limit -= 1
 
     def popleft(self):
-        epoch, payload, error = self._items.popleft()
+        item = self._items.popleft()
+        epoch, payload, error = item.epoch, item.payload, item.error
         if isinstance(payload, bytes):
             self._bytes -= len(payload)
         lost = self._lost
@@ -255,6 +278,12 @@ class Engine:
         self.live = True
         self._polls = threading.Condition()
         self._pending = PollQueue()
+        self._journal = pending.Journal(self.history_path)
+        self._stager = None
+        self._acknowledged = set()
+        self._journal_error = ""
+        self._pending_floor = 0
+        self._recovering = False
         # Include the poll already taken by the writer.
         self._graph = collections.deque(maxlen=MAX_PENDING_POLLS + 1)
         self._stops = 0
@@ -273,6 +302,7 @@ class Engine:
         self.provider = provider.Recorder(self, lambda: now())
         try:
             self.clean(self.start)
+            self._recover()
             if habits.kept(self.retention):
                 with self.db:
                     habits.seed(self.db)
@@ -282,6 +312,7 @@ class Engine:
             self.provider.start()
         except BaseException:
             self._pause()
+            self._journal.close()
             self.db.close()
             raise
 
@@ -598,6 +629,16 @@ class Engine:
             raise
 
     def _ingest(self, s):
+        if self._batch is not None and not self.db.in_transaction:
+            # Acquire the write reservation before mutating counters or draining
+            # browser completions. A competing writer can outlast busy_timeout.
+            while True:
+                try:
+                    self.db.execute("BEGIN IMMEDIATE")
+                    break
+                except sqlite3.OperationalError as exc:
+                    if str(exc) != "database is locked" or self._stops or self.done.wait(.1):
+                        raise
         t = int(s["ts"])
         sources = s.setdefault("sources", {})
         if self.previous == t or self.val("SELECT 1 FROM readings WHERE t=?", (t,)):
@@ -644,20 +685,21 @@ class Engine:
             and sources.get("physicalRates", True)
             and (self.first or self.physical_ready)
         )
-        if self.first and self.collector is not None:
+        baseline = self.first and not self._recovering
+        if baseline and self.collector is not None:
             physical_rates = socket_rates = False
         sources.update(networkRates=socket_rates, physicalRates=physical_rates)
         self.physical_ready = has_physical
-        if self.first or not socket_rates:
+        if baseline or not socket_rates:
             if "retrans" in sources:
                 sources["retrans"] = False
             for row in s["flows"]:
                 row["drx"] = row["dtx"] = 0
                 if "dretrans" in row:
                     row["dretrans"] = None if "retrans" in sources else 0
-        if self.first or not physical_rates:
+        if baseline or not physical_rates:
             for row in s["interfaces"]:
-                if self.first or row["kind"] == "physical":
+                if baseline or row["kind"] == "physical":
                     row["drx"] = row["dtx"] = 0
         apps = aggregate(s)
         rx = sum(i["drx"] for i in physical)
@@ -743,7 +785,9 @@ class Engine:
                 f["seenRx"], f["seenTx"] = old[14:16]
                 sessions.append(old)
                 fresh[k] = old
-                if flush or old[1] == t:
+                # A durable tick is the recovery receipt. Persist active socket
+                # deltas in the same transaction even before the idle flush.
+                if flush or old[1] == t or f["drx"] or f["dtx"]:
                     write.append(old)
             write.extend(v for k, v in self.opened.items() if k not in fresh)
             self.write_flows(write)
@@ -751,7 +795,7 @@ class Engine:
             if network_ok and process_ok and habits.kept(self.retention):
                 habits.observe(self.db, t, s["elapsed"], s["flows"])
                 habits.observe_services(self.db, s["processes"], s["flows"])
-            if self.browser.enabled:
+            if self.browser.enabled and not self._recovering:
                 # A completed request can be measured even if the sampler missed
                 # its socket. Never feed these counts into socket estimates.
                 if self.browser.requests:
@@ -871,6 +915,13 @@ class Engine:
             self._pending.clear()
             self._graph.clear()
             self._polls.notify_all()
+        # The command may be behind a slow history transaction. Invalidate
+        # its recovery rows on receipt, without taking the history lock.
+        try:
+            self._journal.purge()
+        except (sqlite3.Error, OSError, ValueError):
+            self._journal_error = "Could not discard pending readings."
+            # The command handler will retry and report any persistent error.
 
     def _release_polls(self):
         with self._polls:
@@ -894,7 +945,7 @@ class Engine:
             try:
                 reading, error = instance.sample(), None
                 # The writer can only shrink the queue during this poll.
-                # Compress delayed polls outside both locks, never to disk.
+                # This copy stays in memory. The journal has a smaller field allowlist.
                 if backlog:
                     packed = zlib.compress(json.dumps(reading, separators=(",", ":")).encode("ascii"), 1)
             except Exception as exc:
@@ -920,7 +971,7 @@ class Engine:
                             self._graph.clear()
                         if not self._graph or point["t"] > self._graph[-1]["t"]:
                             self._graph.append(point)
-                self._pending.append(epoch, reading, error, packed)
+                self._pending.append(epoch, reading, error, packed, stage=reading is not None)
                 reading = packed = None
                 self._polls.notify_all()
                 self._polls.wait_for(
@@ -928,16 +979,93 @@ class Engine:
                     timeout=max(PERIOD / 10, PERIOD - (time.monotonic() - began)),
                 )
 
+    def _stage_polls(self):
+        # The collector never waits for either SQLite connection.
+        while True:
+            with self._polls:
+                self._polls.wait_for(lambda: self.done.is_set() or self._pending.waiting())
+                items = self._pending.waiting()
+                if not items:
+                    return
+                acknowledged = self._acknowledged
+                self._acknowledged = set()
+            self._journal_batch(items, acknowledged)
+            with self._polls:
+                for item in items:
+                    item.ready = True
+                self._polls.notify_all()
+            items.clear()
+
+    def _journal_batch(self, items, acknowledged):
+        records = []
+        warning = ""
+        for item in items:
+            try:
+                sample = item.read()
+                records.append((int(sample["ts"]), poll_codec.pack(sample), False))
+            except (ValueError, TypeError, KeyError, OverflowError, zlib.error):
+                warning = "A reading could not be protected against an unexpected exit."
+        try:
+            with self._journal.lock:
+                with self._polls:
+                    if self._stops or items[0].epoch != self.epoch:
+                        return
+                    cutoff = max(self._pending_floor, now() - self.retention)
+                self._journal.stage(records, acknowledged, cutoff,
+                                    MAX_PENDING_POLLS + WRITE_BATCH, MAX_PENDING_BYTES)
+        except (ValueError, OSError, sqlite3.Error):
+            # A full disk must not disable sampling. Keep the in-memory
+            # path and tell the user which guarantee was lost.
+            warning = "Recovery unavailable. Unsaved readings may be lost on exit."
+        if warning:
+            with self._polls:
+                if items[0].epoch == self.epoch:
+                    self._journal_error = warning
+
+    def _recover(self):
+        # Startup owns both databases. No native sources or previous grants
+        # are active. A committed timestamp is also the replay receipt.
+        self._recovering = True
+        try:
+            batch = []
+            gap = False
+            for sample, lost in self._journal.recover(self.start - self.retention, self.start):
+                if sample is None:
+                    gap = True
+                    self._journal_error = "A damaged recovery record was skipped."
+                    continue
+                t = int(sample["ts"])
+                if self.val("SELECT 1 FROM readings WHERE t=?", (t,)):
+                    continue
+                batch.append((sample, gap or lost))
+                gap = False
+                if len(batch) == WRITE_BATCH:
+                    self._save_polls(batch)
+                    batch.clear()
+            if batch:
+                self._save_polls(batch)
+            self._journal.purge()
+            if self.current:
+                self.reset()
+                self.start = now()
+                self.clean(self.start)
+        except pending.Unavailable:
+            self._journal_error = "Recovery journal unreadable. Some readings may be missing."
+            self.reset()
+        finally:
+            self._recovering = False
+
     def _save_polls(self, polls):
         # Nested sqlite connection contexts would commit the outer transaction.
         # Keep browser gap markers and all counter updates on one commit boundary.
         try:
+            saved = set()
             with self._sample_transaction() as completions:
                 self._batch = completions
                 for reading, lost in polls:
                     if isinstance(reading, bytes):
                         reading = json.loads(zlib.decompress(reading))
-                    if reading["ts"] < now() - self.retention:
+                    if reading["ts"] < max(self._pending_floor, now() - self.retention):
                         continue
                     if lost:
                         reading.setdefault("sources", {})["gap"] = True
@@ -945,6 +1073,10 @@ class Engine:
                             "History fell behind. Some readings could not be saved."
                         )
                     self.ingest(reading)
+                    saved.add(int(reading["ts"]))
+                if self._recovering or len(polls) > 1:
+                    self.flush()
+            return saved
         except Exception:
             # The commit itself can fail after ingest has advanced the caches.
             self.reset()
@@ -964,7 +1096,9 @@ class Engine:
                         polls.extend((r, gap) for _, r, _, gap in
                                      self._pending.following(epoch, 0 if lost else WRITE_BATCH - 1))
                 if error is None:
-                    self._save_polls(polls)
+                    saved = self._save_polls(polls)
+                    with self._polls:
+                        self._acknowledged.update(saved)
                     self.error = ""
                     # Catch up by wall time, not by rerunning maintenance for
                     # every minute the writer spent waiting on disk.
@@ -983,13 +1117,15 @@ class Engine:
                 self._background_cleanup()
 
     def loop(self):
+        self._stager = threading.Thread(target=self._stage_polls, daemon=True)
+        self._stager.start()
         threading.Thread(target=self._collect, daemon=True).start()
         while True:
             with self._polls:
-                self._polls.wait_for(lambda: self.done.is_set() or self._pending, timeout=15)
+                self._polls.wait_for(lambda: self.done.is_set() or self._pending.ready(), timeout=15)
                 if self.done.is_set():
                     return
-                item = self._pending.popleft() if self._pending else None
+                item = self._pending.popleft() if self._pending.ready() else None
                 self._polls.notify_all()
             if item is not None:
                 self._write_poll(*item)
@@ -1002,7 +1138,6 @@ class Engine:
     def _stop_sampling(self):
         with self._polls:
             self.done.set()
-            self._pending.clear()
             self._graph.clear()
             self._polls.notify_all()
 
@@ -1246,6 +1381,10 @@ class Engine:
                         or not self._graph or self._graph[-1]["t"] != after,
                         timeout=PERIOD,
                     )
+                # Give a newly arrived point its journal commit before the
+                # first reply. Never let a stalled drive freeze the live graph.
+                if self._pending.waiting():
+                    self._polls.wait_for(lambda: not self._pending.waiting() or self.done.is_set(), timeout=.25)
                 t = now()
                 return dict(epoch=self.epoch, points=[p for p in self._graph if t - self.retention <= p["t"] <= t])
         if action == "identity":
@@ -1273,7 +1412,12 @@ class Engine:
                 self.agents.disable()
                 return
             if action in ("pause", "clear"):
-                self._pause()
+                try:
+                    self._pause()
+                finally:
+                    self._journal.purge()
+                    self._acknowledged.clear()
+                    self._journal_error = ""
             if action != "clear" and (
                 t - self.last_prune >= 60
                 or (self.current is not None and self.current["ts"] < t - self.retention)
@@ -1408,6 +1552,13 @@ class Engine:
                 if r > self.retention:
                     # Lengthening a policy must not resurrect stale rows.
                     self.clean(now())
+                # Also fence readings that are still being encoded when a
+                # short policy is followed immediately by a longer one.
+                with self._polls:
+                    self._pending_floor = max(self._pending_floor, now() - min(self.retention, r))
+                    while self._graph and self._graph[0]["t"] < self._pending_floor:
+                        self._graph.popleft()
+                self._journal.purge(self._pending_floor)
                 self.retention = r
                 if not habits.kept(r):
                     # Stop external checks before any fallible disk operation.
@@ -1445,7 +1596,7 @@ class Engine:
                 providerEnabled=self.provider.enabled,
                 live=self.live,
                 epoch=self.epoch,
-                error=self.error,
+                error=self.error or self._journal_error,
                 tick=self.tick,
                 now=t,
                 start=self.start,
@@ -1475,6 +1626,8 @@ class Engine:
 
     def stop(self):
         self._stop_sampling()
+        if self._stager is not None:
+            self._stager.join()
         with self.lock:
             try:
                 self._pause()
@@ -1484,6 +1637,7 @@ class Engine:
                 finally:
                     self.reset()
                     self.db.close()
+                    self._journal.close(self._acknowledged)
 
 
 def main(host, folder, *, reader=None, writer=None):
