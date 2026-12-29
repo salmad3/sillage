@@ -628,17 +628,20 @@ class Engine:
             self.browser.mark_request_gaps(completions)
             raise
 
+    def _write_boundary(self, statement):
+        # A writer can block BEGIN and a reader can block COMMIT. Retry the
+        # boundary while the transaction is intact, never the byte increments.
+        while True:
+            try:
+                self.db.execute(statement)
+                return
+            except sqlite3.OperationalError as exc:
+                if str(exc) != "database is locked" or self._stops or self.done.wait(.1):
+                    raise
+
     def _ingest(self, s):
         if self._batch is not None and not self.db.in_transaction:
-            # Acquire the write reservation before mutating counters or draining
-            # browser completions. A competing writer can outlast busy_timeout.
-            while True:
-                try:
-                    self.db.execute("BEGIN IMMEDIATE")
-                    break
-                except sqlite3.OperationalError as exc:
-                    if str(exc) != "database is locked" or self._stops or self.done.wait(.1):
-                        raise
+            self._write_boundary("BEGIN IMMEDIATE")
         t = int(s["ts"])
         sources = s.setdefault("sources", {})
         if self.previous == t or self.val("SELECT 1 FROM readings WHERE t=?", (t,)):
@@ -785,9 +788,7 @@ class Engine:
                 f["seenRx"], f["seenTx"] = old[14:16]
                 sessions.append(old)
                 fresh[k] = old
-                # A durable tick is the recovery receipt. Persist active socket
-                # deltas in the same transaction even before the idle flush.
-                if flush or old[1] == t or f["drx"] or f["dtx"]:
+                if flush or old[1] == t:
                     write.append(old)
             write.extend(v for k, v in self.opened.items() if k not in fresh)
             self.write_flows(write)
@@ -1076,6 +1077,13 @@ class Engine:
                     saved.add(int(reading["ts"]))
                 if self._recovering or len(polls) > 1:
                     self.flush()
+                elif self.current and self.current["sources"]["networkRates"]:
+                    # A receipt covers the active socket totals as well as
+                    # its deltas. Leave idle sessions on the regular schedule.
+                    self.write_flows(self.opened[keyflow(f)] for f in self.current["flows"]
+                                     if f["drx"] or f["dtx"])
+                if self.db.in_transaction:
+                    self._write_boundary("COMMIT")
             return saved
         except Exception:
             # The commit itself can fail after ingest has advanced the caches.

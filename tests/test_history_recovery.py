@@ -144,18 +144,25 @@ class HistoryRecoveryTests(unittest.TestCase):
                 restarted.stop()
 
     def test_retry_after_sqlite_busy_preserves_first_waiting_delta(self):
+        self.check_locked_transaction("BEGIN IMMEDIATE", "BEGIN")
+
+    def test_slow_reader_blocks_commit_without_losing_the_batch(self):
+        self.check_locked_transaction("BEGIN", "COMMIT")
+
+    def check_locked_transaction(self, lock, boundary):
         with tempfile.TemporaryDirectory() as folder, patch.object(engine, "now", lambda: CLOCK + 3):
             e = engine.Engine(folder, host=replay)
             try:
                 e.ingest(sample(CLOCK))
                 e.db.execute("PRAGMA busy_timeout=10")
                 with closing(sqlite3.connect(e.history_path)) as blocker:
-                    blocker.execute("BEGIN IMMEDIATE")
+                    blocker.execute(lock)
+                    blocker.execute("SELECT COUNT(*) FROM readings").fetchone()
                     attempts = []
                     retried = threading.Event()
 
                     def trace(sql):
-                        if sql.startswith("BEGIN"):
+                        if sql.startswith(boundary):
                             attempts.append(sql)
                             if len(attempts) > 1:
                                 retried.set()
@@ -164,6 +171,10 @@ class HistoryRecoveryTests(unittest.TestCase):
                     worker = threading.Thread(target=e._write_poll, args=(0, sample(CLOCK + 3), None, False))
                     worker.start()
                     try:
+                        # Hold beyond the first SQLite timeout, even when a trace
+                        # callback reports a statement more than once.
+                        worker.join(.2)
+                        self.assertTrue(worker.is_alive(), "writer gave up before the lock cleared")
                         self.assertTrue(retried.wait(2))
                     finally:
                         blocker.rollback()
