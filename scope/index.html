@@ -15264,18 +15264,47 @@ async function refreshGraph() {
   }
 }
 function graphBuckets(tail, step) {
-  const first = Math.floor((tail.at(-1).t - S.span) / step) * step;
-  const points = S.series.filter((p) => p.t >= first);
+  const start = tail.at(-1).t - S.span;
+  const points = S.series.filter((p) => p.t + step > start);
+  function rates(p) {
+    p.down = p.coverage ? Math.round(p.rx / p.coverage) : null;
+    p.up = p.coverage ? Math.round(p.tx / p.coverage) : null;
+    p.cpu = p.cpuTotal == null ? null : Math.round(10 * p.cpuTotal / p.polls) / 10;
+    p.peers = p.peerTotal == null ? null : Math.round(p.peerTotal / p.polls);
+    return p;
+  }
+  // The first bucket can straddle the cutoff. Do not change the saved
+  // series or show a stale peak if a long stall exhausted the edge polls.
+  const left = points[0];
+  if (left && (left.at ?? left.t) < start) {
+    points.shift();
+    if (left.edge?.at(-1)?.t >= start) {
+      const p = { ...left };
+      for (const old of left.edge) {
+        if (old.t >= start) break;
+        p.polls--;
+        // Subtracting fractional seconds can leave a residue even when
+        // every measured poll has expired. A gap must still read as a gap.
+        if (old.coverage) p.coverage = --p.measured ? p.coverage - old.coverage : 0;
+        if (old.detailedCoverage) p.detailedCoverage = --p.detailed ? p.detailedCoverage - old.detailedCoverage : 0;
+        p.rx -= old.rx;
+        p.tx -= old.tx;
+        p.cpuTotal -= old.cpu;
+        p.peerTotal -= old.peers;
+      }
+      points.unshift(rates(p));
+    }
+  }
   for (const p of tail) {
+    if (p.t < start) continue;
     const t = Math.floor(p.t / step) * step;
     const prev = points.at(-1)?.t === t ? points.pop() : null;
-    const coverage = (prev?.coverage || 0) + p.coverage;
-    const rx = (prev?.rx || 0) + p.rx, tx = (prev?.tx || 0) + p.tx;
-    const polls = (prev?.polls || 0) + 1;
-    const mean = (k) => p[k] == null || (prev && prev[k] == null)
-      ? null : ((prev?.[k] || 0) * (polls - 1) + p[k]) / polls;
-    points.push({ t, coverage, rx, tx, polls, cpu: mean('cpu'), peers: mean('peers'),
-      down: coverage ? Math.round(rx / coverage) : null, up: coverage ? Math.round(tx / coverage) : null });
+    const total = (key, field) => p[key] == null || (prev && prev[key] == null)
+      ? null : (prev?.[field] ?? 0) + p[key];
+    points.push(rates({ t, polls: (prev?.polls || 0) + 1,
+      coverage: (prev?.coverage || 0) + p.coverage,
+      rx: (prev?.rx || 0) + p.rx, tx: (prev?.tx || 0) + p.tx,
+      cpuTotal: total('cpu', 'cpuTotal'), peerTotal: total('peers', 'peerTotal') }));
   }
   return points;
 }

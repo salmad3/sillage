@@ -42,6 +42,7 @@ function fixture(script, root = path.resolve(__dirname, '..')) {
 
 module.exports = {
   dashboardInput: (root) => fixture('dashboard-fixture.py', root),
+  graphInput: () => fixture('graph-fixture.py'),
   siteInput: () => fixture('site-fixture.py'),
   fixtureEnv,
   runPython,

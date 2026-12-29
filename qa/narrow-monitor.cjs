@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
-const { dashboardInput } = require('./dashboard-input.cjs');
+const { dashboardInput, graphInput } = require('./dashboard-input.cjs');
 
 function bridge({ snapshot, rules, windows }) {
   let deliver;
@@ -56,6 +56,24 @@ function bridge({ snapshot, rules, windows }) {
   } else {
     window.webkit = { messageHandlers: { bridge: { postMessage } } };
     deliver = (packet) => window.receive(packet);
+  }
+}
+
+async function rollingWindow(page) {
+  for (const { expected, ...input } of graphInput()) {
+    const actual = await page.evaluate(({ series, points, span, step, keys }) => {
+      const saved = S;
+      try {
+        S = { series, span };
+        const before = JSON.stringify(series);
+        const rows = graphBuckets(points, step);
+        if (JSON.stringify(series) !== before) throw Error('Live merge changed the saved history');
+        return rows.map((row) => keys.map((key) => row[key]));
+      } finally {
+        S = saved;
+      }
+    }, input);
+    assert.deepEqual(actual, expected, `Live graph differs from history at ${input.span}s after ${input.points.length} polls`);
   }
 }
 
@@ -258,6 +276,7 @@ async function exercise(browser, { snapshot, rules }, windows) {
   await page.locator('#sash').waitFor();
   assert.ok((await box('#content')).width > 400);
   assert.equal(await selected.innerText(), 'Loam Browser');
+  await rollingWindow(page);
   await slowHistory(page, initial);
   // The engine can change state even if the snapshot that follows fails.
   // The next native menu action must use the new state on both platforms.

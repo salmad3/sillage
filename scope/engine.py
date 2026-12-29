@@ -968,26 +968,43 @@ class Engine:
 
     def trend(self, span, t):
         step = max(3, span // 120)
-        return self.rows(
-            """
-            WITH buckets AS (
-              SELECT CAST(r.t/? AS INTEGER)*? AS t,
-                SUM(CASE WHEN i.t IS NULL THEN MIN(r.elapsed,15) ELSE 0 END) AS coverage,
-                SUM(CASE WHEN d.t IS NOT NULL THEN MIN(r.elapsed,15) ELSE 0 END) AS detailedCoverage,
-                SUM(CASE WHEN i.t IS NULL THEN r.rx ELSE 0 END) AS rx,
-                SUM(CASE WHEN i.t IS NULL THEN r.tx ELSE 0 END) AS tx,
-                COUNT(*) AS polls, ROUND(AVG(r.cpu),1) AS cpu, ROUND(AVG(r.peers)) AS peers
-              FROM readings r
-              LEFT JOIN interface_gaps i ON i.t=r.t
-              LEFT JOIN detail_ticks d ON d.t=r.t
-              WHERE r.t BETWEEN ? AND ? GROUP BY 1
+        readings = """
+            SELECT r.t, r.cpu, r.peers,
+                   CASE WHEN i.t IS NULL THEN MIN(r.elapsed,15) ELSE 0 END AS coverage,
+                   CASE WHEN d.t IS NOT NULL THEN MIN(r.elapsed,15) ELSE 0 END AS detailedCoverage,
+                   CASE WHEN i.t IS NULL THEN r.rx ELSE 0 END AS rx,
+                   CASE WHEN i.t IS NULL THEN r.tx ELSE 0 END AS tx
+            FROM readings r
+            LEFT JOIN interface_gaps i ON i.t=r.t
+            LEFT JOIN detail_ticks d ON d.t=r.t
+            WHERE r.t BETWEEN ? AND ?
+        """
+        bounds = (t - span, t)
+        series = self.rows(f"""
+            WITH samples AS ({readings}), buckets AS (
+              SELECT CAST(t/? AS INTEGER)*? AS t,
+                     SUM(coverage) AS coverage, SUM(detailedCoverage) AS detailedCoverage,
+                     SUM(coverage>0) AS measured, SUM(detailedCoverage>0) AS detailed,
+                     SUM(rx) AS rx, SUM(tx) AS tx, COUNT(*) AS polls,
+                     SUM(cpu) AS cpuTotal, SUM(peers) AS peerTotal
+              FROM samples GROUP BY 1
             )
-            SELECT *,ROUND(rx/NULLIF(coverage,0)) AS down,
+            SELECT *,ROUND(cpuTotal/polls,1) AS cpu, ROUND(1.0*peerTotal/polls) AS peers,
+                     ROUND(rx/NULLIF(coverage,0)) AS down,
                      ROUND(tx/NULLIF(coverage,0)) AS up
             FROM buckets ORDER BY t
-            """,
-            (step, step, t - span, t),
-        )
+        """, (*bounds, step, step))
+        # A live graph can advance while the writer is blocked. Keep enough
+        # individual polls to trim a partial bucket, plus one to detect a cut
+        # beyond that prefix. Single-poll buckets need only their timestamp.
+        buckets = {row["t"]: row for row in series}
+        for poll in self.rows(readings + " ORDER BY r.t LIMIT ?", (*bounds, MAX_PENDING_POLLS + 2)):
+            row = buckets[poll["t"] // step * step]
+            if row["polls"] == 1:
+                row["at"] = poll["t"]
+            else:
+                row.setdefault("edge", []).append(poll)
+        return series
 
     def query(self, q):
         # Make the latest user-requested history match the live view, while
