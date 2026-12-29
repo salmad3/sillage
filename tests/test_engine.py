@@ -901,6 +901,40 @@ class EngineTest(unittest.TestCase):
         with patch.object(engine, "PERIOD", 0):
             self.assertEqual(self.act("liveGraph", epoch=0, after=CLOCK)["points"][-1]["t"], CLOCK)
 
+    def test_catch_up_batches_commits_and_runs_retention_once(self):
+        self.put(0)
+        self.t += 183
+        statements = []
+        self.e.db.set_trace_callback(lambda sql: statements.append(sql.split()[0]))
+        for i in range(1, 62):
+            self.e._pending.append(0, sample(CLOCK + i * 3, flows=[flow(delta=i)]), None)
+        with patch.object(self.e, "clean", wraps=self.e.clean) as clean, \
+                patch.object(self.e, "note_versions") as versions:
+            while self.e._pending:
+                self.e._write_poll(*self.e._pending.popleft())
+        self.e.db.set_trace_callback(None)
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM readings"), 62)
+        self.assertEqual(self.e.val("SELECT SUM(tx) FROM activity"), sum(range(1, 62)))
+        self.assertEqual(self.e.val("SELECT SUM(tx) FROM socket_delta"), sum(range(1, 62)))
+        self.assertLessEqual(statements.count("COMMIT"), 10)
+        clean.assert_called_once_with(self.t)
+        versions.assert_called_once_with(0)
+
+    def test_failed_catch_up_rolls_back_the_whole_batch(self):
+        self.put(0)
+        self.t += 9
+        self.e.db.execute(f"""CREATE TRIGGER refuse_poll BEFORE INSERT ON readings
+            WHEN NEW.t={self.t} BEGIN SELECT RAISE(ABORT, 'disk failure'); END""")
+        for offset in (3, 6, 9):
+            self.e._pending.append(0, sample(CLOCK + offset), None)
+        self.e._write_poll(*self.e._pending.popleft())
+        self.assertIn("interrupted", self.e.error)
+        self.e.flush()
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM readings"), 1)
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM activity"), 0)
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM socket_delta"), 0)
+        self.assertEqual(self.e.val("SELECT SUM(tx) FROM connections"), 0)
+
     def test_blocked_writer_keeps_every_poll_and_delta_beyond_96_seconds(self):
         writing, release = threading.Event(), threading.Event()
         complete, drain, saved = threading.Event(), threading.Event(), threading.Event()

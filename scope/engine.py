@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 import zlib
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -36,6 +36,7 @@ import versions
 from addresses import classify
 
 PERIOD = 3
+WRITE_BATCH = 8
 # Five minutes at normal cadence. Only the first waiting poll stays unpacked.
 MAX_PENDING_POLLS = 100
 MAX_PENDING_BYTES = 16 * 1024 * 1024
@@ -122,6 +123,11 @@ class PollQueue:
             self._lost = True
         self._items.append((epoch, packed if packed is not None else reading, error))
         self._bytes += size
+
+    def following(self, epoch, limit):
+        while limit and self._items and self._items[0][0] == epoch and self._items[0][2] is None:
+            yield self.popleft()
+            limit -= 1
 
     def popleft(self):
         epoch, payload, error = self._items.popleft()
@@ -219,13 +225,18 @@ class Engine:
         self.lock = threading.RLock()
         self.history_path, self.db = self.host.open_history(self.base)
         self.db.row_factory = sqlite3.Row
+        self._batch = None
         self.db.executescript(
-            "PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE; PRAGMA temp_store=MEMORY; PRAGMA synchronous=NORMAL;"
+            "PRAGMA secure_delete=ON; PRAGMA journal_mode=DELETE; PRAGMA temp_store=MEMORY;"
+            # Keep ordinary maintenance writes in cache until commit. A spill
+            # takes the exclusive SQLite lock while the transaction is still busy.
+            "PRAGMA cache_size=-32768; PRAGMA synchronous=NORMAL; BEGIN;"
             + SCHEMA
             + alert_snapshots.SCHEMA
             + insights.SCHEMA
             + habits.SCHEMA
             + provider.SCHEMA
+            + "COMMIT;"
         )
         browserlink.initialize_schema(self.db)
         retention = self.val("SELECT val FROM prefs WHERE key='retention'")
@@ -571,6 +582,13 @@ class Engine:
     def _sample_transaction(self):
         # The receiver cannot replay drained requests. A later write in this
         # poll (or the commit itself) can still roll back their saved rows.
+        if self._batch is not None:
+            yield self._batch
+            return
+        try:
+            self.browser.save_request_gaps(self.db, now() - self.retention)
+        except sqlite3.Error:
+            self.browser.error = "Could not save tab measurement gaps."
         completions = set()
         try:
             with self.db:
@@ -653,11 +671,6 @@ class Engine:
         s["online"] = sum(bool(a["connections"]) for a in apps.values())
         self.health.update(s, apps, physical)
         sysinfo = s["system"]
-        try:
-            self.browser.save_request_gaps(self.db, t - self.retention)
-        except sqlite3.Error:
-            # Pending markers remain in memory. Retry on the next poll.
-            self.browser.error = "Could not save tab measurement gaps."
         with self._sample_transaction() as completions:
             last_note = self.val("SELECT MAX(id) FROM notes") or 0
             previous_listeners = self.listeners
@@ -801,7 +814,7 @@ class Engine:
         self.saved_evidence.prune(wall)
         self.agents.tick(wall)
         self.first = False
-        if t - self.last_prune >= 60:
+        if self._batch is None and t - self.last_prune >= 60:
             self.clean(t)
 
     def write_flows(self, data):
@@ -817,11 +830,12 @@ class Engine:
         )
 
     def flush(self):
-        self.browser.save_request_gaps(self.db, now() - self.retention)
+        if self._batch is None:
+            self.browser.save_request_gaps(self.db, now() - self.retention)
         if self.flushed_tick == self.tick:
             return
         self._expire_memory(now() - self.retention)
-        with self.db:
+        with self.db if self._batch is None else nullcontext():
             self.write_flows(self.opened.values())
             self.write_tasks(self.tasks.values())
         self.flushed_tick = self.tick
@@ -914,26 +928,52 @@ class Engine:
                     timeout=max(PERIOD / 10, PERIOD - (time.monotonic() - began)),
                 )
 
-    def _write_poll(self, epoch, reading, error, lost):
+    def _save_polls(self, polls):
+        # Nested sqlite connection contexts would commit the outer transaction.
+        # Keep browser gap markers and all counter updates on one commit boundary.
         try:
-            if isinstance(reading, bytes):
-                reading = json.loads(zlib.decompress(reading))
-            with self.lock:
-                with self._polls:
-                    if self.done.is_set() or self._stops or not self.live or self.epoch != epoch:
-                        return
-                if error is None:
+            with self._sample_transaction() as completions:
+                self._batch = completions
+                for reading, lost in polls:
+                    if isinstance(reading, bytes):
+                        reading = json.loads(zlib.decompress(reading))
                     if reading["ts"] < now() - self.retention:
-                        return
+                        continue
                     if lost:
                         reading.setdefault("sources", {})["gap"] = True
                         reading.setdefault("warnings", []).append(
                             "History fell behind. Some readings could not be saved."
                         )
                     self.ingest(reading)
+        except Exception:
+            # The commit itself can fail after ingest has advanced the caches.
+            self.reset()
+            self.start = now()
+            raise
+        finally:
+            self._batch = None
+
+    def _write_poll(self, epoch, reading, error, lost):
+        try:
+            with self.lock:
+                with self._polls:
+                    if self.done.is_set() or self._stops or not self.live or self.epoch != epoch:
+                        return
+                    if error is None:
+                        polls = [(reading, lost)]
+                        polls.extend((r, gap) for _, r, _, gap in
+                                     self._pending.following(epoch, 0 if lost else WRITE_BATCH - 1))
+                if error is None:
+                    self._save_polls(polls)
                     self.error = ""
+                    # Catch up by wall time, not by rerunning maintenance for
+                    # every minute the writer spent waiting on disk.
+                    self._background_cleanup()
             if error is None:
-                self.note_versions(epoch)
+                with self._polls:
+                    caught_up = not self._pending
+                if caught_up or self.tick == 1:
+                    self.note_versions(epoch)
                 return
         except Exception as exc:
             error = type(exc).__name__
