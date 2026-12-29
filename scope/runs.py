@@ -6,16 +6,19 @@ Command arguments and folders are never written. A keyed digest of them lets
 Sillage recognize an earlier run of the same command.
 """
 
+from collections import OrderedDict
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import threading
 import time
 
 VERSION = 1
 MAX_RUNS = 500
+MAX_COMPARISONS = 32
 MAX_CONNECTIONS = 20000
 MAX_BYTES = 32 * 1024 * 1024
 MAX_PARENTS = 64
@@ -149,6 +152,8 @@ def _encode(value):
 class Store:
     def __init__(self, base):
         self.folder = Path(base) / "runs"
+        self._lock = threading.RLock()
+        self._comparisons = OrderedDict()
 
     def _path(self, run):
         # The ID can come from the dashboard, a terminal or an agent.
@@ -204,11 +209,22 @@ class Store:
         total = add(totals(connections), beyond or totals([]))
         coverage = dict(summary["coverage"], truncated=len(rows) < total["connections"])
         record = dict(summary, version=VERSION, coverage=coverage, totals=total)
-        self._write(self._path(summary["id"]), f"{_encode(record)}\n[{','.join(rows)}]\n".encode())
+        run = summary["id"]
+        data = f"{_encode(record)}\n[{','.join(rows)}]\n".encode()
+        with self._lock:
+            self._write(self._path(run), data)
+            self._comparisons.pop(run, None)
         return record
 
     def summaries(self):
         """Return readable runs, newest first."""
+        # The CLI and the workbench can change each other's records.
+        with self._lock:
+            for run in tuple(self._comparisons):
+                try:
+                    self.stamp(run)
+                except (OSError, ValueError):
+                    continue  # stamp has evicted the unreadable record.
         found, now = [], time.time()
         for path in self.folder.glob("*.jsonl"):
             if not _ID.fullmatch(path.stem):
@@ -232,9 +248,38 @@ class Store:
         return self._read(run, 1)[0]
 
     def stamp(self, run):
-        """Return a value that changes whenever the record is replaced."""
-        info = self._path(run).stat()
-        return info.st_ino, info.st_mtime_ns, info.st_size
+        """Invalidate a comparison if another process changed the file."""
+        path = self._path(run)
+        with self._lock:
+            try:
+                info = path.lstat()
+            except OSError as error:
+                self._comparisons.pop(run, None)
+                if isinstance(error, FileNotFoundError):
+                    raise ValueError("That run is no longer saved.") from None
+                raise
+            stamp = info.st_ino, info.st_mtime_ns, info.st_size
+            if run in self._comparisons and self._comparisons[run][0] != stamp:
+                del self._comparisons[run]
+            return stamp
+
+    def compared(self, run):
+        """Return the file version and any compact destinations for it."""
+        with self._lock:
+            stamp = self.stamp(run)
+            saved = self._comparisons.get(run)
+            return stamp, saved[1] if saved else None
+
+    def remember(self, run, stamp, earlier):
+        """Publish a comparison only if all its inputs survived the work."""
+        with self._lock:
+            if self.stamp(run) != stamp or any(self.stamp(key) != prior for key, (prior, _) in earlier.items()):
+                raise ValueError("A run changed during comparison.")
+            for key, entry in earlier.items():
+                self._comparisons[key] = entry
+                self._comparisons.move_to_end(key)
+                if len(self._comparisons) > MAX_COMPARISONS:
+                    self._comparisons.popitem(last=False)
 
     def _read(self, run, count):
         path = self._path(run)
@@ -266,7 +311,9 @@ class Store:
                 and watched(run)][:limit]
 
     def remove(self, run):
-        self._path(run).unlink(missing_ok=True)
+        with self._lock:
+            self._path(run).unlink(missing_ok=True)
+            self._comparisons.pop(run, None)
 
     def prune(self, keep=None):
         """Drop the oldest runs, but never one in progress or the one to keep."""
@@ -286,6 +333,8 @@ class Store:
 
     def clear(self):
         """Delete every record. A command still running writes a new one."""
-        for path in self.folder.glob("*.jsonl"):
-            path.unlink(missing_ok=True)
+        with self._lock:
+            self._comparisons.clear()
+            for path in self.folder.glob("*.jsonl"):
+                path.unlink(missing_ok=True)
         self._sweep(time.time() - 2)  # A write in progress takes less.

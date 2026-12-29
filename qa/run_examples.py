@@ -55,7 +55,7 @@ def reports(now):
     """Return the list and every report the page can request."""
     with tempfile.TemporaryDirectory() as folder, patch.object(runs.time, "time", return_value=now), \
          patch.object(run_compare.routing, "lookup", _operator), \
-         patch.object(run_compare, "classify", return_value="Internet"):
+         patch.object(run_compare, "address_scope", return_value="Internet"):
         store = runs.Store(folder)
         for index, before in enumerate((7200, 5400, 3600), 1):
             _save(store, index, "npm", now - before, (*INSTALL, *MIRROR), 9.4)

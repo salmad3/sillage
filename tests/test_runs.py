@@ -8,9 +8,11 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+import weakref
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scope"), str(ROOT / "tests")]
+import addresses
 import run_compare
 import runs
 from run_samples import START, connection, summary
@@ -252,6 +254,109 @@ class CompareTests(StoreCase):
         self.assertEqual(self.report([connection()])["new"], 1)
         self.store.save(summary(1, updated=START + 700), [connection()])
         self.assertEqual(self.report([connection()])["new"], 0)
+
+    def cached_name(self):
+        # Observe the actual lifetime of a destination name, even if the
+        # deleted run can no longer be queried through the public API.
+        class Name(str):
+            pass
+
+        names = []
+
+        def lookup(address):
+            name = Name("Example")
+            names.append(weakref.ref(name))
+            return dict(asn=1, name=name)
+
+        self.store.save(summary(1), [connection()])
+        last = self.store.save(summary(2), [])
+        with patch.object(run_compare.routing, "lookup", lookup):
+            for _ in range(2):
+                run_compare.load(self.store, last["id"])
+        self.assertEqual(len(names), 1)
+        self.assertIsNotNone(names[0]())
+        return names[0]
+
+    def test_removal_pruning_and_clear_release_cached_destinations(self):
+        for action in ("remove", "prune", "clear"):
+            with self.subTest(action=action), patch.object(runs, "MAX_RUNS", 1):
+                cached = self.cached_name()
+                if action == "remove":
+                    self.store.remove(summary(1)["id"])
+                else:
+                    getattr(self.store, action)()
+                self.assertIsNone(cached())
+
+    def test_listing_drops_comparisons_removed_or_replaced_by_the_cli(self):
+        other = runs.Store(self.store.folder.parent)
+        cached = self.cached_name()
+        other.save(summary(1), [connection("9.9.9.9")])
+        self.store.listing()
+        self.assertIsNone(cached())
+        cached = self.cached_name()
+        other.remove(summary(1)["id"])
+        self.store.listing()
+        self.assertIsNone(cached())
+
+    def test_cached_comparisons_are_bounded_and_removal_is_selective(self):
+        first, second, third, last = [self.store.save(summary(i), [connection()])["id"] for i in range(1, 5)]
+        with patch.object(runs, "MAX_COMPARISONS", 2):
+            for earlier in (first, second, first, third):
+                run_compare.load(self.store, last, earlier)
+            self.assertEqual(list(self.store._comparisons), [first, third])
+            self.store.remove(first)
+            self.assertEqual(list(self.store._comparisons), [third])
+
+    def test_a_late_comparison_cannot_return_or_cache_a_removed_run(self):
+        old, last = summary(1)["id"], summary(2)["id"]
+        report = run_compare.report
+
+        def finish(*args):
+            result = report(*args)
+            self.store.remove(old)
+            return result
+
+        for warm in (False, True):
+            with self.subTest(warm=warm):
+                self.store.save(summary(1), [connection()])
+                self.store.save(summary(2), [])
+                if warm:
+                    run_compare.load(self.store, last, old)
+                with patch.object(run_compare, "report", finish), self.assertRaisesRegex(ValueError, "no longer saved"):
+                    run_compare.load(self.store, last, old)
+                self.assertNotIn(old, self.store._comparisons)
+
+    def test_clearing_the_current_run_during_a_report_discards_its_result(self):
+        last = self.store.save(summary(1), [connection()])
+        report = run_compare.report
+
+        def finish(*args):
+            result = report(*args)
+            self.store.clear()
+            return result
+
+        with patch.object(run_compare, "report", finish), self.assertRaisesRegex(ValueError, "no longer saved"):
+            run_compare.load(self.store, last["id"])
+
+    def test_a_concurrent_checkpoint_invalidates_a_warm_comparison(self):
+        old, last = summary(1)["id"], summary(2)["id"]
+        cached = self.cached_name()
+        report = run_compare.report
+
+        def finish(*args):
+            result = report(*args)
+            runs.Store(self.store.folder.parent).save(summary(1), [connection("9.9.9.9")])
+            return result
+
+        with patch.object(run_compare, "report", finish), self.assertRaisesRegex(ValueError, "changed"):
+            run_compare.load(self.store, last, old)
+        self.assertIsNone(cached())
+        self.assertEqual(run_compare.load(self.store, last, old)["absent"][0]["name"], "Two")
+
+    def test_comparison_addresses_do_not_enter_the_shared_classifier_cache(self):
+        before = addresses.classify.cache_info()
+        self.report([connection("192.168.1.5")], [connection("192.168.1.7")])
+        self.assertEqual(addresses.classify.cache_info(), before)
 
     def test_unanswered_and_unmeasured_connections(self):
         report = self.report([connection(rx=0, tx=0), connection(rx=0, tx=0, measured=False, closed=None)])

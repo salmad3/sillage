@@ -9,7 +9,7 @@ from functools import lru_cache
 from statistics import median
 
 import routing
-from addresses import classify
+from addresses import address_scope
 import runs
 
 DYNAMIC = 49152  # Ports from here up are usually assigned at random.
@@ -18,7 +18,7 @@ MAX_SPANS = 240
 
 def _place(address, proto, port):
     """Return a stable key, a display name and the address scope."""
-    scope = classify(address)
+    scope = address_scope(address)
     service = port if port < DYNAMIC else 0
     if scope == "Loopback":
         return (scope, "", proto, 0), "This computer", scope, None
@@ -33,8 +33,9 @@ def _place(address, proto, port):
 def destinations(connections):
     """Return one group per network, protocol and port."""
     groups = {}
+    place = lru_cache(maxsize=runs.MAX_CONNECTIONS)(_place)
     for row in connections:
-        key, name, scope, asn = _place(row["remote"], row["proto"], row["rport"])
+        key, name, scope, asn = place(row["remote"], row["proto"], row["rport"])
         groups.setdefault(key, (name, scope, asn, []))[3].append(row)
     return {key: _group(key, *value) for key, value in groups.items()}
 
@@ -91,26 +92,32 @@ def report(summary, connections, earlier):
     )
 
 
-@lru_cache(maxsize=32)
-def _saved(store, run, _stamp):
-    """Return the destinations of a saved run without its connections.
-
-    The dashboard asks again every few seconds, and a finished run stays the same.
-    """
+def _saved(connections):
+    """Keep just the destination fields needed by later comparisons."""
     kept = ("name", "scope", "asn", "proto", "port", "programs", "rx", "tx")
     return {key: {name: group[name] for name in kept}
-            for key, group in destinations(store.load(run)[1]).items()}
+            for key, group in destinations(connections).items()}
 
 
 def load(store, run, against=None):
     """Read a run and report it against one chosen run or its earlier runs."""
+    current = store.stamp(run)
     summary, connections = store.load(run)
     chosen = [against] if against else [past["id"] for past in store.earlier(summary)]
-    earlier = []
+    earlier, compared = [], {}
     for identity in chosen:
         try:
-            earlier.append((store.summary(identity), _saved(store, identity, store.stamp(identity))))
+            stamp, groups = store.compared(identity)
+            if groups is None:
+                past, rows = store.load(identity)
+                groups = _saved(rows)
+            else:
+                past = store.summary(identity)
+            earlier.append((past, groups))
+            compared[identity] = (stamp, groups)
         except (ValueError, FileNotFoundError):
             if against:
                 raise
-    return report(summary, connections, earlier)
+    result = report(summary, connections, earlier)
+    store.remember(run, current, compared)
+    return result
