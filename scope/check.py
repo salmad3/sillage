@@ -125,16 +125,20 @@ class Check:
                 return
             self._forget()
             self._phase, self._ends, self._chosen, self._at = "routes", tuple(targets), chosen, at
-            self._from = platform.origin()
+            self._from = platform.network()
             stop = self._stop = threading.Event()
         threading.Thread(target=self._run, args=(platform, stop, best, at), daemon=True).start()
 
     def _run(self, platform, stop, best, at):
         try:
-            routes = self._routes(stop, at)
+            routes = self._routes(platform, stop, at)
             near, tunnel = self._near(routes)
             with self._lock:
                 if stop.is_set():
+                    return
+                here = platform.network()
+                if here and here != self._from:
+                    self._move(here)
                     return
                 self._phase, self._stops, self._tunnel = "answers", tuple(stop_ for stop_, _ in near), tunnel
                 self._ends = self._beyond(self._ends)
@@ -149,22 +153,29 @@ class Check:
                     self._phase = "done"
                     self._result = self._judge(best) if lost else dict(error=str(error) or "The check could not run.")
 
-    def _routes(self, stop, at):
+    def _routes(self, platform, stop, at):
         """Trace the companies that the map does not know yet."""
-        for _ in range(2):  # The user may have started another trace just before.
-            known = self._survey.routes()
-            missing = [(end.key, end.address) for end in self._ends if end.key not in known]
-            if not missing:
-                break
-            with self._lock:
+        targets = [(end.key, end.address) for end in self._ends]
+        for attempt in range(3):  # Allow two tries if the map was tracing when the check began.
+            known = pathmap.matching(self._survey.routes(), targets)
+            # A split tunnel can change without adding a new adapter. Check
+            # the selected paths on this worker, outside the dashboard lock.
+            for key, item in list(known.items()):
                 if stop.is_set():
-                    break
+                    return {}
+                if item.tunnel != platform.tunnelled(item.address):
+                    del known[key]
+            missing = [(key, address) for key, address in targets if key not in known]
+            if not missing or attempt == 2:
+                return known
+            with self._lock:
+                if stop.is_set() or platform.network() != self._from:
+                    return {}
                 self._trace = self._survey.start(missing, at)
             while self._survey.job()["running"] and not stop.wait(0.1):
                 pass
             if stop.is_set():
-                break
-        return self._survey.routes()
+                return {}
 
     def _near(self, routes):
         """Return the router and the provider as (track, probe) pairs, and whether a tunnel hides them."""
@@ -267,7 +278,7 @@ class Check:
 
     def report(self):
         with self._lock:
-            here = self._from and self._platform().origin()
+            here = self._from and self._platform().network()
             if here and here != self._from:
                 self._move(here)
             result = self._result or {}

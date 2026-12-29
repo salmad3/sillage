@@ -63,6 +63,9 @@ class Network_:
     def origin(self):
         return self.here
 
+    def network(self):
+        return self.here
+
 
 class CheckTests(unittest.TestCase):
     def setUp(self):
@@ -149,6 +152,27 @@ class CheckTests(unittest.TestCase):
         self.net.asked.clear()
         self.done(found)
         self.assertEqual({ttl for _, ttl in self.net.asked}, {1, 2, check.FAR})
+
+    def test_a_check_never_probes_an_old_address_for_the_same_company(self):
+        found = self.make()
+        old = "11.3.0.9"
+        self.survey.start([(TARGETS[0].key, old)], 1)
+        deadline = time.monotonic() + 5
+        while self.survey.job()["running"] and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertIn(TARGETS[0].key, self.survey.routes())
+        self.net.asked.clear()
+        self.done(found)
+        self.assertNotIn(old, {address for address, _ in self.net.asked})
+        self.assertIn((TARGETS[0].address, 3), self.net.asked)
+
+    def test_entering_a_tunnel_invalidates_the_cached_diagnostics(self):
+        found = self.make()
+        self.done(found)
+        self.net.hidden = True
+        result = self.done(found)
+        self.assertTrue(result["tunnel"])
+        self.assertEqual({row["kind"] for row in result["tracks"]}, {"company"})
 
     def test_stopping_ends_the_messages(self):
         found = self.make()

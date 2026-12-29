@@ -9,7 +9,7 @@ import struct
 import subprocess
 import time
 
-from tracer import PROTOCOL_BYTES, Reply, origin  # noqa: F401
+from tracer import PROTOCOL_BYTES, Reply, network, origin  # noqa: F401
 
 _ROUTE = "/sbin/route"
 _ECHO = {4: 8, 6: 128}

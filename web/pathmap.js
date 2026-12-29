@@ -28,10 +28,7 @@ async function fetchMap(force = false, trace = '') {
     const data = await request('map', { span: mapSpan, ...about, ...(trace ? { trace } : {}) });
     if (id !== mapTicket || view !== 'map') return;
     if (!Array.isArray(data?.links)) throw Error('The map is unavailable.');
-    // Finished routes appear together, so the rows move once.
-    const before = new Map((mapData?.companies || []).map((c) => [c.key, c.route]));
-    const drawn = data.job.running ? { ...data, companies: data.companies.map((c) => ({ ...c, route: before.get(c.key) || null })) } : data;
-    mapData = drawn;
+    mapData = data;
     mapError = '';
     if (data.job.running) mapTimer = setTimeout(() => view === 'map' && fetchMap(true), 500);
   } catch (e) {

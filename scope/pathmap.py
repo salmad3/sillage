@@ -172,6 +172,12 @@ def waiting(found, routes):
     return [(row["key"], row["address"]) for row in listed if row["key"] not in routes]
 
 
+def matching(routes, targets):
+    """A route belongs to the exact address traced, even within one company."""
+    return {key: routes[key] for key, address in targets
+            if key in routes and routes[key].address == address}
+
+
 class Survey:
     """Trace a list of addresses in the background and keep the routes in memory."""
 
@@ -183,8 +189,15 @@ class Survey:
 
     def _forget(self):
         self._turn += 1
-        self._routes, self._queue, self._from = {}, (), None
+        self._routes, self._batch, self._queue, self._from = {}, {}, (), None
         self._done = self._total = self._failed = 0
+
+    def _network(self, platform):
+        """Invalidate workers as well as completed routes before changing the origin."""
+        here = platform.network()
+        if self._from != here:
+            self._forget()
+        return here
 
     def clear(self):
         with self._lock:
@@ -197,25 +210,44 @@ class Survey:
                 return
             self._turn += 1
             self._queue, self._total = (), self._done
+            self._publish()
+
+    def _publish(self):
+        # The rows move once when tracing ends. The dashboard never needs
+        # to copy routes from a previous network while workers are running.
+        self._routes.update(self._batch)
+        self._batch.clear()
+
+    def _job(self):
+        return dict(running=self._done < self._total, done=self._done, total=self._total, failed=self._failed)
 
     def job(self):
         with self._lock:
-            return dict(running=self._done < self._total, done=self._done, total=self._total, failed=self._failed)
+            return self._job()
+
+    def snapshot(self):
+        """Read routes and progress from the same network and trace request."""
+        with self._lock:
+            if self._from is not None or self._total:
+                self._network(self._platform())
+            return dict(self._routes), self._job()
 
     def routes(self):
-        """Return the known routes. They belong to the network they were traced from."""
-        with self._lock:
-            if self._from is not None and self._platform().origin() != self._from:
-                self._forget()
-            return dict(self._routes)
+        return self.snapshot()[0]
 
     def start(self, targets, at):
         """Trace (key, address) pairs and return this turn at once. A second request is ignored."""
         platform = self._platform()
         with self._lock:
+            here = self._network(platform)
             if self._done < self._total or not targets:
                 return None
-            self._from = platform.origin()
+            if here is None:
+                self._done = self._failed = self._total = len(targets)
+                return None
+            self._from = here
+            for key, _ in targets:
+                self._routes.pop(key, None)
             self._queue, self._total = tuple(targets), len(targets)
             self._done = self._failed = 0
             turn = self._turn = self._turn + 1
@@ -243,10 +275,15 @@ class Survey:
             with self._lock:
                 if turn != self._turn:
                     return
+                if platform.network() != self._from:
+                    self._forget()
+                    return
                 if found:
-                    self._routes = {**self._routes, key: found}
+                    self._batch[key] = found
                 self._done += 1
                 self._failed += not found
+                if self._done == self._total:
+                    self._publish()
 
 
 def _registered(address):
@@ -301,13 +338,15 @@ def report(engine, t, q):
     if span not in SPANS:
         raise ValueError("Unknown time range")
     found, near = recent(engine, t, span)
+    targets = [(row["key"], row["address"]) for row in found["companies"]]
     if q.get("trace"):
-        known = {} if q["trace"] == "again" else engine.survey.routes()
+        known = {} if q["trace"] == "again" else matching(engine.survey.routes(), targets)
         engine.survey.start(waiting(found["companies"], known), t)
-    routes = engine.survey.routes()
+    routes, job = engine.survey.snapshot()
+    routes = matching(routes, targets)
     isp = provider(routes.values())
     return dict(
-        found, connections=_connections(engine, t, span, q, near), span=span, now=t, job=engine.survey.job(),
+        found, connections=_connections(engine, t, span, q, near), span=span, now=t, job=job,
         provider=isp._asdict() if isp else None,
         waiting=len(waiting(found["companies"], routes)),
         companies=[dict(row, route=_drawn(routes[row["key"]], row, isp) if row["key"] in routes else None)

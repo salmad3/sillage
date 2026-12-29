@@ -64,7 +64,7 @@ def reports(now):
     def page(routes=None, job=None, **q):
         state = dict(dict(running=False, done=0, total=0, failed=0), **(job or {}))
         engine = types.SimpleNamespace(
-            live=True, current=dict(ts=now, flows=flows), survey=types.SimpleNamespace(routes=lambda: routes or {}, job=lambda: state),
+            live=True, current=dict(ts=now, flows=flows), survey=types.SimpleNamespace(snapshot=lambda: (routes or {}, state)),
             rows=lambda sql, args=(): [dict(row) for row in db.execute(sql, args)])
         return pathmap.report(engine, now, q)
 

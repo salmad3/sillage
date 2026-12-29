@@ -91,6 +91,22 @@ class TracerTests(unittest.TestCase):
 
 
 class NeighbourTests(unittest.TestCase):
+    def test_network_identity_notices_both_families_and_new_adapters(self):
+        own = {tracer.socket.AF_INET: "192.168.1.5"}
+        links = [(1, "en0"), (2, "lo0")]
+        with unittest.mock.patch.object(tracer, "_own", own.get), \
+                unittest.mock.patch.object(tracer.socket, "if_nameindex", return_value=links):
+            initial = tracer.network()
+            links.reverse()
+            self.assertEqual(initial, tracer.network())
+            links.append((3, "utun1"))
+            self.assertNotEqual(initial, tracer.network())
+            second = tracer.network()
+            own[tracer.socket.AF_INET6] = "2001:db8::1"
+            self.assertNotEqual(second, tracer.network())
+            own.clear()
+            self.assertIsNone(tracer.network())
+
     def test_public_addresses_beside_this_computer_count_as_local(self):
         own = {tracer.socket.AF_INET: "192.168.1.5", tracer.socket.AF_INET6: "2606:4700:1:2::5"}
         with unittest.mock.patch.object(tracer, "_own", own.get):

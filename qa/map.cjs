@@ -188,6 +188,10 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   assert.equal(await page.locator('.mpNode.provider').count(), 0);
   assert.match(await page.evaluate(() => mapStop({ kind: 'private', name: 'Private network', hops: 1, silent: 0, ms: 9 }, true)), /Inside the tunnel/);
   await shot('tunnel');
+  // A progress reply can invalidate every old route, even for the same companies.
+  await show('running');
+  assert.equal(await title(), '7 apps in touch with 8 companies');
+  assert.equal(await page.evaluate(() => mapTraced(mapData).length), 0);
   await show('silent');
   assert.equal(await page.locator('.mpNode').innerText(), windows ? 'This PC' : 'This Mac');
   assert.match(await page.locator('.mpFoot').innerText(), /No router answered/);

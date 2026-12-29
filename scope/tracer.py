@@ -60,6 +60,18 @@ def origin():
     return _own(socket.AF_INET) or _own(socket.AF_INET6)
 
 
+def network():
+    """Notice a new adapter or a change to either IP family without tracing."""
+    addresses = _own(socket.AF_INET), _own(socket.AF_INET6)
+    if not any(addresses):
+        return None
+    try:
+        links = tuple(sorted(socket.if_nameindex()))
+    except OSError:
+        links = ()
+    return addresses, links
+
+
 def _merge(known, found):
     def best(ttl):
         a, b = known.get(ttl), found.get(ttl)

@@ -90,7 +90,7 @@ Select an app, a company or a network to follow its lines. The details below the
 
 Your own traffic doesn’t show which networks carry it, so Sillage has to ask. **Trace the routes** sends test messages to one address of each company on the map, up to 24 of them. They are the kind that `ping` sends, at most 48 for each address, and hold no information about you. Each router on the way can reply that a message stopped there. Its address shows who runs it.
 
-Sillage traces only when you choose the button, and only to addresses that an app has already contacted. The routes stay in memory. Sillage forgets them when you quit, clear the history or change networks, and also after a pause or sleep. Pausing stops a trace that is still running.
+Sillage traces only when you choose the button, and only to addresses that an app has already contacted. The routes stay in memory. Sillage forgets them when you quit, clear the history, pause, sleep or switch to a network with different local addresses or adapters. If your route changes without either signal, choose **Trace again**. A failed trace leaves that address without a route. Pausing stops a trace that is still running.
 
 ### What a route can tell you
 

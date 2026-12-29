@@ -121,6 +121,7 @@ class Lines:
 
     def __init__(self):
         self.origin_now, self.asked, self.gate, self.fails = "10.0.0.5", [], threading.Event(), False
+        self.links = ("ethernet",)
         self.gate.set()
 
     def Line(self, target):
@@ -147,6 +148,9 @@ class Lines:
 
     def origin(self):
         return self.origin_now
+
+    def network(self):
+        return (self.origin_now, self.links) if self.origin_now else None
 
 
 def settle(survey):
@@ -205,6 +209,82 @@ class SurveyTests(unittest.TestCase):
         settle(self.survey)
         self.lines.origin_now = "192.168.7.20"
         self.assertEqual(self.survey.routes(), {})
+
+    def page(self, shop="11.3.0.1", **request):
+        found = pathmap.traffic(rows(("Shop", shop, 90, 1), ("News", "11.4.0.1", 20, 2)), [])
+        with patch.object(pathmap, "recent", return_value=(found, ())):
+            return pathmap.report(types.SimpleNamespace(survey=self.survey), 100, request)
+
+    def test_trace_again_before_the_next_read_forgets_the_old_network_even_on_failure(self):
+        self.page(trace="new")
+        settle(self.survey)
+        self.assertEqual(self.page()["provider"]["name"], ISP.name)
+        self.lines.origin_now = "192.168.7.20"
+        self.lines.fails = True
+        self.page(trace="again")
+        settle(self.survey)
+        page = self.page()
+        self.assertEqual((page["job"]["failed"], page["waiting"], page["provider"]), (2, 2, None))
+        self.assertTrue(all(row["route"] is None for row in page["companies"]))
+
+    def test_new_address_of_the_same_company_needs_its_own_trace(self):
+        self.page(trace="new")
+        settle(self.survey)
+        other = "11.3.0.2"
+        page = self.page(other)
+        self.assertEqual((page["waiting"], page["provider"], page["companies"][0]["route"]), (1, None, None))
+        self.assertIsNotNone(page["companies"][1]["route"])
+        self.assertEqual(len(self.lines.asked), 2)
+        self.page(other, trace="new")
+        settle(self.survey)
+        self.assertEqual(self.lines.asked[2:], [other])
+        self.assertEqual(self.page(other)["companies"][0]["route"]["address"], other)
+
+    def test_a_failed_retrace_cannot_restore_the_route_it_was_replacing(self):
+        self.page(trace="new")
+        settle(self.survey)
+        self.lines.fails = True
+        self.lines.gate.clear()
+        self.addCleanup(self.lines.gate.set)
+        pending = self.page(trace="again")
+        self.assertTrue(pending["job"]["running"])
+        self.assertIsNone(pending["provider"])
+        self.lines.gate.set()
+        settle(self.survey)
+        self.assertEqual(self.page()["waiting"], 2)
+
+    def test_network_switch_during_a_probe_invalidates_its_result_before_the_next_read(self):
+        def move(line, target, going):
+            self.lines.origin_now = changed
+            return route("10.0.0.1", target)
+        for changed in ("192.168.7.20", None):
+            with self.subTest(changed=changed), patch.object(pathmap.tracer, "trace", side_effect=move):
+                self.survey.start([("shop", "11.3.0.1")], 1)
+                settle(self.survey)
+                self.lines.origin_now = "10.0.0.5"
+                self.assertEqual(self.survey.routes(), {})
+                self.assertEqual(self.survey.job()["done"], 0)
+
+    def test_new_tunnel_adapter_invalidates_routes_even_if_the_local_address_stays_the_same(self):
+        self.page(trace="new")
+        settle(self.survey)
+        self.lines.links += ("vpn",)
+        self.assertEqual(self.page()["waiting"], 2)
+
+    def test_offline_trace_cannot_seed_the_next_network(self):
+        self.lines.origin_now = None
+        self.page(trace="again")
+        settle(self.survey)
+        self.lines.origin_now = "192.168.0.5"
+        self.assertEqual((self.lines.asked, self.page()["waiting"]), ([], 2))
+
+    def test_a_switch_drops_the_previous_failure_count_with_the_old_routes(self):
+        self.lines.fails = True
+        self.page(trace="new")
+        settle(self.survey)
+        self.assertEqual(self.page()["job"]["failed"], 2)
+        self.lines.origin_now = "192.168.7.20"
+        self.assertEqual(self.page()["job"]["failed"], 0)
 
     def test_a_failure_is_counted_and_the_rest_continue(self):
         self.lines.fails = True

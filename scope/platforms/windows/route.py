@@ -11,7 +11,7 @@ import ipaddress
 import socket
 import sys
 
-from tracer import PROTOCOL_BYTES, Reply, origin  # noqa: F401
+from tracer import PROTOCOL_BYTES, Reply, network, origin  # noqa: F401
 
 from .system import _LOAD_LIBRARY_SEARCH_SYSTEM32, is_tunnel
 
