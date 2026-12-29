@@ -32,7 +32,11 @@ The first time you close the window, Sillage asks whether to keep recording. **S
 
 **Graph only** means the physical traffic graph is ahead of saved history. Hover over the status to compare the two times. App details, peak searches and investigations use saved readings.
 
-While the disk is busy, Sillage can hold up to 100 readings in memory, about five minutes at the usual pace. If the buffer reaches its size or count limit, Sillage drops the oldest waiting readings, leaving a gap in history. Wait for history to catch up before pausing or quitting. Both actions discard any readings still waiting to be saved.
+If you use the **Beta 2 download**, wait for history to catch up before pausing or quitting. Both actions discard readings still waiting in memory.
+
+**Current source builds** keep a private recovery journal beside your history. After a quit or unexpected exit, Sillage restores journaled readings automatically the next time you open it. The journal follows your history window. **Pause** discards pending readings, and **Clear history** removes both pending and saved readings.
+
+The queue holds up to 100 readings, about five minutes at the usual pace. A busy computer can reach the size limit sooner. If the queue fills, older readings can be lost. If the disk itself stalls, the live graph can briefly show a reading before the journal has saved it.
 
 1. In **Monitor**, move across either time track. Both readouts follow the same instant. The copper edge represents measured values. The gray lines show increasingly smoothed versions of the same data. Each track has its own vertical scale. Compare rates using the numbers on the right.
 2. Drag horizontally across a spike to open **Investigate**. Selecting a track label opens its peak. Clicking an alert marker opens the event investigation. With keyboard focus on the timeline, use **←** and **→** to scrub, hold **Shift** to extend and press **Return** to inspect.

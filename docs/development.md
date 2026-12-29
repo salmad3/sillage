@@ -195,9 +195,11 @@ Run `make test-portable` for the scripted decision loop, cancellation, redaction
 
 ## Reconstructing the alert minute
 
-On both platforms, one thread reads the counters every three seconds while another writes history in order. If SQLite stalls, the [engine](../scope/engine.py) keeps sampling. Up to 100 polls can wait in memory. The first can stay unpacked. The rest share a 16 MiB budget for compressed data.
+The [engine](../scope/engine.py) reads counters every three seconds. A separate worker saves each poll to [a recovery journal](../scope/pending.py) beside the history database. A lock on `history.sqlite` leaves `history.pending.sqlite` available. Its [field list](../scope/poll_codec.py) covers physical counters, processes and sockets. Browser events, command lines, executable paths and diagnostic messages stay out of the journal.
 
-If either limit would be exceeded, the engine drops the oldest waiting polls to make room. The first reading after the loss establishes a new baseline so missing intervals cannot count toward traffic totals or sustained alerts. Pause, Clear and Quit discard queued readings. A poll that finishes after a restart cannot enter the new session.
+The history writer commits up to eight waiting polls together. The next journal write retires committed timestamps. If Sillage exits between those commits, startup skips the timestamps already in history and restores the remaining measurements in order. Recovery observes the current retention window and finishes before live collection starts. The first live poll establishes a fresh baseline. The [crash test](../tests/test_history_recovery.py) exits a child process with the history database locked and checks the totals across two restarts.
+
+Up to 100 polls can wait in memory. The first can stay unpacked and the rest share 16 MiB of compressed data. The journal allows space for one additional batch, with its own 16 MiB payload limit. At capacity the oldest records give way to new ones. After a gap, sampling starts a new baseline. Pause and Clear discard waiting polls. Quit leaves journaled measurements available for recovery.
 
 When a dashboard read runs late, Monitor requests `liveGraph` through the desktop pipe. A separate worker returns up to 101 sets of aggregate counters, enough to cover a full queue and the poll being written. The graph uses only readings from the current recording after the last saved sample. As history catches up, saved readings replace them. App details, peak searches, exports and investigations use saved data throughout.
 
