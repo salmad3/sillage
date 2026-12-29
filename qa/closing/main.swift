@@ -51,12 +51,16 @@ app.delegate = host
             // Observe actual axis changes. Polling from the test could wake WebKit.
             return await page("""
                 const axis = () => Array.from(document.querySelectorAll('#sharedPlot svg text')).at(-1)?.textContent;
+                const ages = [];
                 let label = axis(), last = performance.now(), longest = 0;
                 if (!label || !document.hidden || !S.live || S.menuBar) return false;
                 const observer = new MutationObserver(() => {
                   const next = axis();
                   if (!next || next === label) return;
                   const now = performance.now();
+                  // The axis labels a time bucket. Use the sample drawn in it.
+                  const sample = graphTail().at(-1)?.t ?? Math.floor(S.sample.ts);
+                  ages.push(Date.now() / 1000 - sample);
                   longest = Math.max(longest, now - last);
                   last = now;
                   label = next;
@@ -66,7 +70,7 @@ app.delegate = host
                   observer.disconnect();
                   const fresh = Date.now() / 1000 - S.sample.ts <= 12;
                   if (!document.hidden || !S.live || S.menuBar || !fresh) return null;
-                  return Math.max(longest, performance.now() - last) / 1000;
+                  return {gap: Math.max(longest, performance.now() - last) / 1000, ages};
                 };
                 return true;
                 """) as? Bool == true
@@ -91,11 +95,13 @@ app.delegate = host
         }
         print("checked", Date().timeIntervalSince1970)
         guard host.window.isMiniaturized, host.menuBar == nil, host.recordingActivity === activity,
-              let gap = await page("return window.endGraphCheck()") as? Double else {
+              let report = await page("return window.endGraphCheck()") as? [String: Any],
+              let gap = report["gap"] as? Double, let ages = report["ages"] as? [Double] else {
             print("failed minimized graph")
             exit(1)
         }
         print("graphGap", gap)
+        for age in ages { print("graphAge", age) }
         NotificationCenter.default.removeObserver(restore)
         host.showWindow()
         await until("restored without restarting recording") {

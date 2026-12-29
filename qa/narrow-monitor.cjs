@@ -85,9 +85,10 @@ async function slowHistory(page, { now, series }) {
     const saved = window.recording;
     Object.assign(saved, { series, span: 300, epoch: 0, menuBar: false });
     await refresh();
-    const points = [3, 6, 9, 12, 15, 18].map((s) => ({ t: now + s, coverage: 3, rx: 12288, tx: 6144, cpu: 8, peers: 4 }));
+    const points = [3, 6, 9, 12, 15, 18, 21, 24].map((s) => ({ t: now + s, coverage: 3, rx: 12288, tx: 6144, cpu: 8, peers: 4 }));
     Object.assign(points[1], { coverage: 0, rx: 0, tx: 0 });
     Object.assign(points[4], { rx: 21504, tx: 9216 });
+    Object.assign(points[7], { rx: 30720, tx: 15360 });
     window.graph = { epoch: 1, points: points.slice(0, 3) };
     window.saveThrough = (count) => {
       saved.tick++;
@@ -172,8 +173,10 @@ async function slowHistory(page, { now, series }) {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     window.blockSnapshots = true;
     window.graphReads = [];
+    window.deferGraph = true;
     window.graph.points = [window.saveThrough(5)];
     window.stalled = window.__backgroundRefresh();
+    window.finishGraph();
   });
   assert.equal(await axis(), label(15), 'The first hidden tick waited for history');
   assert.deepEqual(await page.locator('#values strong').allTextContents(), ['7.00KiB/s', '3.00KiB/s']);
@@ -186,12 +189,13 @@ async function slowHistory(page, { now, series }) {
   assert.equal(await axis(), label(15));
   assert.equal(await page.evaluate(() => S.sample.ts), now + 15);
   assert.equal(await page.locator('#status').textContent(), 'Live');
+  assert.deepEqual(await page.evaluate(() => window.graphReads), [[0, now + 12], [0, now + 15]],
+    'A late hidden tick left the next sample waiting for another timer');
 
   // The timer can fire just before the collector publishes a point. If a
   // second tick arrives first, resume from the last point actually drawn.
   await page.clock.setFixedTime(new Date((now + 18) * 1000));
   await page.evaluate(() => {
-    window.deferGraph = true;
     window.stalled = window.__backgroundRefresh();
     window.__backgroundRefresh();
   });
@@ -202,10 +206,38 @@ async function slowHistory(page, { now, series }) {
     window.finishGraph();
   });
   assert.equal(await axis(), label(18));
-  assert.deepEqual(await page.evaluate(() => window.graphReads.at(-1)), [0, now + 18]);
+  assert.deepEqual(await page.evaluate(() => window.graphReads), [[0, now + 12], [0, now + 15], [0, now + 18]],
+    'Overlapping ticks or an unchanged reply created extra graph requests');
   await page.evaluate(async () => {
     window.finishSnapshot();
     await window.stalled;
+  });
+
+  // The timer fires 2.3 s after collection. Even if the full snapshot wins
+  // the race, the next point must render 0.7 s later without a second tick.
+  await page.clock.setFixedTime(new Date((now + 21) * 1000 + 2300));
+  await page.evaluate(async () => {
+    window.deferGraph = true;
+    window.graphReads = [];
+    window.graph.points = [window.saveThrough(7)];
+    const tick = window.__backgroundRefresh();
+    window.finishSnapshot();
+    await tick;
+    window.finishGraph();
+  });
+  assert.equal(await axis(), label(21));
+  assert.deepEqual(await page.evaluate(() => window.graphReads), [[0, now + 18], [0, now + 21]]);
+  await page.clock.setFixedTime(new Date((now + 24) * 1000));
+  await page.evaluate(() => {
+    window.graph.points.push(window.saveThrough(8));
+    window.finishGraph();
+  });
+  assert.equal(await axis(), label(24));
+  assert.deepEqual(await page.locator('#values strong').allTextContents(), ['10.0KiB/s', '5.00KiB/s']);
+  assert.equal(await page.evaluate(() => S.sample.ts), now + 21);
+  assert.equal(await page.evaluate(() => window.graphReads.length), 2, 'No timer should mean no more waits');
+  await page.evaluate(() => {
+    window.deferGraph = false;
     window.blockSnapshots = false;
     delete window.finishSnapshot;
     delete document.hidden;

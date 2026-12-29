@@ -15236,7 +15236,7 @@ function graphReady() {
   return S?.live && S.sample && Number.isInteger(S.epoch) && inDesk() && !solo && !mutating &&
     !lateTransition && !holdingView() && (document.hidden || !el('values')?.classList.contains('scrub'));
 }
-async function refreshGraph() {
+async function refreshGraph(allowFollowUp = true) {
   if (!graphReady()) return;
   if (graphReading) {
     // Keep one wake-up if the next timer fires while a point is on its way.
@@ -15251,15 +15251,21 @@ async function refreshGraph() {
     drawTracks();
   }
   graphReading = true;
-  const epoch = S.epoch;
+  const epoch = S.epoch, hidden = document.hidden;
+  let followUp = false;
   try {
     const after = graphTail().at(-1)?.t ?? Math.floor(S.sample.ts);
-    const graph = await request('liveGraph', document.hidden ? { epoch, after } : {});
-    if (!graphReady() || graph.epoch !== S.epoch) return;
+    const graph = await request('liveGraph', hidden ? { epoch, after } : {});
+    if (!graphReady() || graph.epoch !== epoch || S.epoch !== epoch) return;
     const last = graph.points.at(-1)?.t;
-    if (last <= Date.now() / 1000 + 1 && last > (graphTail().at(-1)?.t ?? Math.floor(S.sample.ts))) {
-      liveGraph = graph;
-      drawTracks();
+    if (last <= Date.now() / 1000 + 1 && last > after) {
+      // The native timer can consistently trail collection by almost a poll.
+      // Wait for the next point even if the full snapshot drew this one first.
+      followUp = hidden && allowFollowUp;
+      if (last > (graphTail().at(-1)?.t ?? Math.floor(S.sample.ts))) {
+        liveGraph = graph;
+        drawTracks();
+      }
     }
     graphStatus();
   } catch {
@@ -15267,10 +15273,10 @@ async function refreshGraph() {
     graphStatus();
   } finally {
     graphReading = false;
-    if (graphQueued) {
-      graphQueued = false;
-      if (document.hidden && S?.epoch === epoch) refreshGraph();
-    }
+    // Only another native tick can renew the wait after the window closes.
+    const queued = graphQueued;
+    graphQueued = false;
+    if ((queued || followUp) && document.hidden && S?.epoch === epoch) refreshGraph(queued);
   }
 }
 function graphBuckets(tail, step) {

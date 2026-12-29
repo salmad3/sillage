@@ -8,6 +8,7 @@ from pathlib import Path
 import plistlib
 import shutil
 import sqlite3
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -87,6 +88,16 @@ class ClosingTests(unittest.TestCase):
         self.assertGreaterEqual(end - start, sampling.DURATION)
         self.assertLessEqual(marks["graphGap"], 12)
         print(f"Longest interval between graph updates: {marks['graphGap']:.2f}s")
+        # A graph can advance every three seconds while lagging nearly a poll.
+        # Sample timestamps lose up to one second when rounded down.
+        ages = [float(line.split()[1]) for line in output.splitlines() if line.startswith("graphAge ")]
+        self.assertGreaterEqual(len(ages), sampling.DURATION // 4)
+        self.assertGreaterEqual(min(ages), 0)
+        median = statistics.median(ages)
+        p95 = statistics.quantiles(ages, n=20, method="inclusive")[-1]
+        print(f"Sample age at {len(ages)} graph updates: median {median:.3f}s, p95 {p95:.3f}s")
+        self.assertLessEqual(median, 1.5)
+        self.assertLessEqual(p95, 2)
 
     def test_recording_continues_while_the_window_is_closed(self):
         output = self.run_plan("keep", "reopens again")
