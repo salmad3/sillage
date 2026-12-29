@@ -64,8 +64,9 @@ async function slowHistory(page, { now, series }) {
     const saved = window.recording;
     Object.assign(saved, { series, span: 300, epoch: 0, menuBar: false });
     await refresh();
-    const points = [3, 6, 9, 12].map((s) => ({ t: now + s, coverage: 3, rx: 12288, tx: 6144, cpu: 8, peers: 4 }));
+    const points = [3, 6, 9, 12, 15].map((s) => ({ t: now + s, coverage: 3, rx: 12288, tx: 6144, cpu: 8, peers: 4 }));
     Object.assign(points[1], { coverage: 0, rx: 0, tx: 0 });
+    Object.assign(points[4], { rx: 21504, tx: 9216 });
     window.graph = { epoch: 1, points: points.slice(0, 3) };
     window.saveThrough = (count) => {
       saved.tick++;
@@ -75,6 +76,7 @@ async function slowHistory(page, { now, series }) {
       const { t, down, up } = saved.series.at(-1);
       Object.assign(saved.sample, { ts: t, down, up });
       saved.now = t;
+      return points[count - 1];
     };
     window.blockSnapshots = true;
     window.stalled = refresh();
@@ -142,6 +144,29 @@ async function slowHistory(page, { now, series }) {
   assert.equal(await page.evaluate(() => S.series.at(-1).t), now + 12);
   assert.equal(await page.locator('#status').textContent(), 'Live');
 
+  // A short history stall starts and ends within a single hidden tick.
+  // No second poll is available to rescue the graph.
+  await page.clock.setFixedTime(new Date((now + 15) * 1000));
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    window.blockSnapshots = true;
+    window.graph.points = [window.saveThrough(5)];
+    window.stalled = window.__backgroundRefresh();
+  });
+  assert.equal(await axis(), label(15), 'The first hidden tick waited for history');
+  assert.deepEqual(await page.locator('#values strong').allTextContents(), ['7.00KiB/s', '3.00KiB/s']);
+  assert.equal(await page.evaluate(() => S.sample.ts), now + 12);
+  assert.equal(await page.locator('#status').textContent(), 'Graph only');
+  await page.evaluate(async () => {
+    window.finishSnapshot();
+    await window.stalled;
+    window.blockSnapshots = false;
+    delete window.finishSnapshot;
+    delete document.hidden;
+  });
+  assert.equal(await axis(), label(15));
+  assert.equal(await page.evaluate(() => S.sample.ts), now + 15);
+  assert.equal(await page.locator('#status').textContent(), 'Live');
 }
 
 async function exercise(browser, { snapshot, rules }, windows) {

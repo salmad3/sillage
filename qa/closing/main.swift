@@ -113,9 +113,29 @@ app.delegate = host
         return
     }
     if plan == "background" {
-        // Hide the open workbench without closing it to the menu bar. Read
-        // only the rendered chart so the test cannot trigger a snapshot.
+        // Hide the open workbench without closing it to the menu bar.
         host.window.orderOut(nil)
+        // A slow reply can land just before the next native tick. Deliver
+        // that tick immediately, without relying on a particular disk speed.
+        await until("hidden with a fresh reply") {
+            guard !host.window.occlusionState.contains(.visible) else { return false }
+            return await page("""
+                if (!document.hidden || reading || !(await refresh())) return false;
+                const poll = window.__backgroundRefresh;
+                window.__backgroundRefresh = () => {
+                  window.__backgroundRefresh = poll;
+                  window.sawTick = true;
+                  return poll();
+                };
+                return true;
+                """) as? Bool == true
+        }
+        host.refreshTimer?.fire()
+        await until("hidden tick immediately after a reply", 1) {
+            await page("return !!window.sawTick") as? Bool == true
+        }
+        // From here on, read only the rendered chart so the test cannot
+        // trigger a snapshot.
         let axis = """
             if (!document.hidden || !S.live || S.menuBar || reading) return null;
             return Array.from(document.querySelectorAll('#sharedPlot svg text')).at(-1)?.textContent;

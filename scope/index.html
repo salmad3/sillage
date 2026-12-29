@@ -12731,7 +12731,8 @@ async function refresh(action = 'snapshot', params = {}, received = null) {
   if (!received) {
     if (mutating) return;
     if (read && reading) return refreshGraph();
-    if (read && (liveGraph || S?.now - S?.sample?.ts > 2 * S?.interval)) refreshGraph();
+    // A hidden tick may be the only wake-up during a history write.
+    if (read && (document.hidden || liveGraph || S?.now - S?.sample?.ts > 2 * S?.interval)) refreshGraph();
     if (['pause', 'resume', 'clear'].includes(action)) liveGraph = null;
     if (read) reading = true;
     else mutating = true;

@@ -99,14 +99,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var onClose = OnClose(rawValue: UserDefaults.standard.string(forKey: OnClose.preference) ?? "")
     private var windowClosed = false
     private(set) var recordingActivity: NSObjectProtocol?
-    private var refreshTimer: Timer?
+    private(set) var refreshTimer: Timer?
     private var trafficTimer: Timer?
     private var deferredTrafficTick: NSNumber?
     private var pauseMenu: NSMenuItem?
     private var live: Bool { recordingActivity != nil }
     private var statusTitle = "Sillage"
     private var statusDetail = "Sillage is starting"
-    private var lastReading = Date.distantPast
     private var rateTimestamp: Date?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -307,7 +306,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             markDelayed()
             renderRates()
         }
-        guard Date().timeIntervalSince(lastReading) >= 2.4 else { return }
+        // A slow snapshot can finish just before this tick. The dashboard
+        // coalesces overlapping reads and can still advance the live graph.
         if NSApp.isHidden || window.isMiniaturized || !window.occlusionState.contains(.visible) {
             invoke("refresh")
         }
@@ -365,7 +365,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private func observeSnapshot(_ data: Packet) {
         guard let running = data["live"] as? Bool else { return }
         setRecording(running)
-        lastReading = Date()
         rateTimestamp = nil
         if !running {
             statusTitle = "Ⅱ Paused"
