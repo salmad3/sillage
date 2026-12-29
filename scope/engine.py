@@ -1180,6 +1180,15 @@ class Engine:
         action = q["action"]
         if action == "liveGraph":
             with self._polls:
+                # The hidden timer can fire just before collection. Only the
+                # graph worker waits, and only while the screen is up to date.
+                after, epoch = q.get("after"), q.get("epoch")
+                if type(after) is int and type(epoch) is int:
+                    self._polls.wait_for(
+                        lambda: self.done.is_set() or self._stops or not self.live or self.epoch != epoch
+                        or not self._graph or self._graph[-1]["t"] != after,
+                        timeout=PERIOD,
+                    )
                 t = now()
                 return dict(epoch=self.epoch, points=[p for p in self._graph if t - self.retention <= p["t"] <= t])
         if action == "identity":

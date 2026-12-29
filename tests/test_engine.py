@@ -843,6 +843,54 @@ class EngineTest(unittest.TestCase):
         sources["gap"] = True
         self.assertEqual(engine.graph_point(reading)["coverage"], 0)
 
+    def test_hidden_graph_waits_for_the_collector_without_blocking_history_or_pause(self):
+        # This point expires during the wait and must stay out of the reply.
+        self.e._graph.append(engine.graph_point(sample(CLOCK - self.e.retention)))
+        self.e._graph.append(engine.graph_point(sample(CLOCK)))
+        wait = self.e._polls.wait
+        waiting = threading.Event()
+
+        def observed_wait(timeout):
+            waiting.set()
+            return wait(timeout)
+
+        def request(after, publish):
+            results = []
+            waiting.clear()
+            worker = threading.Thread(target=lambda: results.append(self.act("liveGraph", epoch=0, after=after)))
+            with self.e.lock, patch.object(self.e._polls, "wait", observed_wait):
+                worker.start()
+                try:
+                    self.assertTrue(waiting.wait(1), "graph returned the same poll before the next reading")
+                    publish()
+                    worker.join(1)
+                    self.assertFalse(worker.is_alive(), "graph did not wake")
+                finally:
+                    if worker.is_alive():
+                        self.e._stop_sampling()
+                        worker.join(1)
+            return [point["t"] for point in results[0]["points"]]
+
+        def next_poll():
+            with self.e._polls:
+                self.t += 3
+                self.e._graph.append(engine.graph_point(sample(self.t)))
+                self.e._polls.notify_all()
+
+        self.assertEqual(request(CLOCK, next_poll), [CLOCK, CLOCK + 3])
+        self.assertEqual(request(CLOCK + 3, self.e._hold_polls), [])
+        self.e._release_polls()
+
+    def test_graph_only_waits_on_the_current_recording_and_point(self):
+        self.e._graph.append(engine.graph_point(sample(CLOCK)))
+        with patch.object(self.e._polls, "wait", side_effect=AssertionError("unexpected wait")):
+            for params in ({}, dict(epoch=1, after=CLOCK), dict(epoch=0, after=CLOCK - 3),
+                           dict(epoch=0, after=CLOCK + 3), dict(epoch=0, after=str(CLOCK))):
+                self.assertEqual(self.act("liveGraph", **params)["points"][-1]["t"], CLOCK)
+        # A stopped collector cannot hold the graph worker indefinitely.
+        with patch.object(engine, "PERIOD", 0):
+            self.assertEqual(self.act("liveGraph", epoch=0, after=CLOCK)["points"][-1]["t"], CLOCK)
+
     def test_blocked_writer_keeps_every_poll_and_delta_beyond_96_seconds(self):
         writing, release = threading.Event(), threading.Event()
         complete, drain, saved = threading.Event(), threading.Event(), threading.Event()

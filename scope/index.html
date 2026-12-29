@@ -15204,7 +15204,7 @@ function installBench() {
 
 // Keep the unsaved tail out of snapshots, exports and investigations. A late
 // snapshot may cover only part of it, even within the same time bucket.
-let liveGraph = null, graphReading = false;
+let liveGraph = null, graphReading = false, graphQueued = false;
 function graphTail() {
   if (!liveGraph || !S?.live || !S.sample || liveGraph.epoch !== S.epoch) return [];
   if (liveGraph.points.at(-1)?.t > Date.now() / 1000 + 1) return [];
@@ -15227,7 +15227,12 @@ function graphReady() {
     !lateTransition && !holdingView() && (document.hidden || !el('values')?.classList.contains('scrub'));
 }
 async function refreshGraph() {
-  if (graphReading || !graphReady()) return;
+  if (!graphReady()) return;
+  if (graphReading) {
+    // Keep one wake-up if the next timer fires while a point is on its way.
+    if (document.hidden) graphQueued = true;
+    return;
+  }
   if (liveGraph && !graphTail().length) {
     // A clock correction can land between the saved and live readings.
     liveGraph = null;
@@ -15236,8 +15241,10 @@ async function refreshGraph() {
     drawTracks();
   }
   graphReading = true;
+  const epoch = S.epoch;
   try {
-    const graph = await request('liveGraph');
+    const after = graphTail().at(-1)?.t ?? Math.floor(S.sample.ts);
+    const graph = await request('liveGraph', document.hidden ? { epoch, after } : {});
     if (!graphReady() || graph.epoch !== S.epoch) return;
     const last = graph.points.at(-1)?.t;
     if (last <= Date.now() / 1000 + 1 && last > (graphTail().at(-1)?.t ?? Math.floor(S.sample.ts))) {
@@ -15250,6 +15257,10 @@ async function refreshGraph() {
     graphStatus();
   } finally {
     graphReading = false;
+    if (graphQueued) {
+      graphQueued = false;
+      if (document.hidden && S?.epoch === epoch) refreshGraph();
+    }
   }
 }
 function graphBuckets(tail, step) {

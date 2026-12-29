@@ -12,9 +12,12 @@ function bridge({ snapshot, rules, windows }) {
   let deliver;
   window.transitions = [];
   window.recording = snapshot;
-  function postMessage({ action, id, live }) {
+  function postMessage({ action, id, live, epoch, after }) {
     if (action === 'liveGraph') {
-      queueMicrotask(() => deliver({ id, ok: true, data: structuredClone(window.graph) }));
+      window.graphReads?.push([epoch, after]);
+      const reply = () => deliver({ id, ok: true, data: structuredClone(window.graph) });
+      if (window.deferGraph) window.finishGraph = reply;
+      else queueMicrotask(reply);
       return;
     }
     if (action === 'snapshot' && window.blockSnapshots) {
@@ -64,7 +67,7 @@ async function slowHistory(page, { now, series }) {
     const saved = window.recording;
     Object.assign(saved, { series, span: 300, epoch: 0, menuBar: false });
     await refresh();
-    const points = [3, 6, 9, 12, 15].map((s) => ({ t: now + s, coverage: 3, rx: 12288, tx: 6144, cpu: 8, peers: 4 }));
+    const points = [3, 6, 9, 12, 15, 18].map((s) => ({ t: now + s, coverage: 3, rx: 12288, tx: 6144, cpu: 8, peers: 4 }));
     Object.assign(points[1], { coverage: 0, rx: 0, tx: 0 });
     Object.assign(points[4], { rx: 21504, tx: 9216 });
     window.graph = { epoch: 1, points: points.slice(0, 3) };
@@ -150,6 +153,7 @@ async function slowHistory(page, { now, series }) {
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     window.blockSnapshots = true;
+    window.graphReads = [];
     window.graph.points = [window.saveThrough(5)];
     window.stalled = window.__backgroundRefresh();
   });
@@ -160,13 +164,34 @@ async function slowHistory(page, { now, series }) {
   await page.evaluate(async () => {
     window.finishSnapshot();
     await window.stalled;
-    window.blockSnapshots = false;
-    delete window.finishSnapshot;
-    delete document.hidden;
   });
   assert.equal(await axis(), label(15));
   assert.equal(await page.evaluate(() => S.sample.ts), now + 15);
   assert.equal(await page.locator('#status').textContent(), 'Live');
+
+  // The timer can fire just before the collector publishes a point. If a
+  // second tick arrives first, resume from the last point actually drawn.
+  await page.clock.setFixedTime(new Date((now + 18) * 1000));
+  await page.evaluate(() => {
+    window.deferGraph = true;
+    window.stalled = window.__backgroundRefresh();
+    window.__backgroundRefresh();
+  });
+  assert.deepEqual(await page.evaluate(() => window.graphReads), [[0, now + 12], [0, now + 15]]);
+  await page.evaluate(() => {
+    window.graph.points = [window.saveThrough(6)];
+    window.deferGraph = false;
+    window.finishGraph();
+  });
+  assert.equal(await axis(), label(18));
+  assert.deepEqual(await page.evaluate(() => window.graphReads.at(-1)), [0, now + 18]);
+  await page.evaluate(async () => {
+    window.finishSnapshot();
+    await window.stalled;
+    window.blockSnapshots = false;
+    delete window.finishSnapshot;
+    delete document.hidden;
+  });
 }
 
 async function exercise(browser, { snapshot, rules }, windows) {
