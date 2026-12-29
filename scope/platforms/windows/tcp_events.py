@@ -83,11 +83,17 @@ class Connections:
         elif event in (tcp_etw.ACCEPTED, tcp_etw.CONNECTED):
             status, pid, block, endpoints = _connection(data)
             owner = None if status else self._owner(pid, stamp)
+            opening = "accepted" if event == tcp_etw.ACCEPTED else "connected"
             with self._lock:
-                # Windows can reuse a block. Drop the old owner either way.
+                # A reused block supersedes its old owner, even on failure.
+                previous = self._open.get(block)
+                if previous and previous["opened"] > stamp:
+                    return
                 self._open.pop(block, None)
                 if owner:
-                    self._open[block] = dict(owner, opened=stamp, **endpoints)
+                    if previous and previous["opened"] == stamp and previous["opening"] != opening:
+                        opening = None
+                    self._open[block] = dict(owner, opened=stamp, opening=opening, **endpoints)
                     if len(self._open) > _MAX_OPEN:
                         del self._open[next(iter(self._open))]
         else:
@@ -117,9 +123,10 @@ class Connections:
 
     def _close(self, block, counts):
         with self._lock:
-            opened = self._open.pop(block, None)
-            if opened is None:
+            opened = self._open.get(block)
+            if opened is None or opened["opened"] > counts["closed"]:
                 return
+            del self._open[block]
             self._confirmed = True
             if len(self._closed) >= _MAX_CLOSED:
                 self._overflow = True
@@ -138,9 +145,7 @@ class Connections:
         with self._lock:
             rows, self._closed = self._closed, []
             overflow, self._overflow = self._overflow, False
-            if losses is None:
-                return [], False
-            previous, self._losses = self._losses, losses
+            previous, self._losses = self._losses, losses or self._losses
             if losses != previous or overflow:
                 # A lost event can hide a reused PID or connection block.
                 self._open, self._processes = {}, {}

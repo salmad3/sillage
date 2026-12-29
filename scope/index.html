@@ -14150,7 +14150,7 @@ const descriptions = {
     'Public IP uploads at least 1 MiB/s, compared with the app’s recent average. Needs 3 minutes of baseline data.',
     '×',
   ],
-  spread: ['Many public destinations', 'Number of distinct public IP addresses in one minute.', 'IPs'],
+  spread: ['Many public addresses', 'Distinct public IPs seen in one minute, including incoming connections.', 'IPs'],
   first: ['New app online', 'First public IP seen for an app in retained history, after the initial sample.'],
   listen: [
     'New listening port',
@@ -15939,17 +15939,17 @@ function explanation(g) {
   const has = (k) => g.kinds.includes(k);
   if (g.level === 'urgent') {
     const other = [
-      has('spread') ? 'contacted many public addresses' : '',
-      has('listen') ? 'opened a port for incoming connections' : '',
-      has('first') ? 'made its first public connection on record' : '',
+      has('spread') ? 'many public addresses' : '',
+      has('listen') ? 'a new listening port' : '',
+      has('first') ? 'the first public connection on record' : '',
     ]
       .filter(Boolean)
       .join(' and ');
     return [
-      has('spread') ? 'Upload spike and many destinations' : 'Upload spike and a new listening port',
-      'Uploads to public addresses rose well above this app’s usual pace. Within ten minutes, the app also ' +
+      has('spread') ? 'Upload spike and many public addresses' : 'Upload spike and a new listening port',
+      'Uploads to public addresses rose well above this app’s usual pace. Within ten minutes, Sillage also observed ' +
         other +
-        '.',
+        ' for this app.',
       'Was a backup, sync or large transfer running? If the timing surprises you, check the destinations and the process behind the app.' +
         (has('listen') ? ' Check whether sharing was enabled.' : ''),
     ];
@@ -15975,8 +15975,8 @@ function explanation(g) {
   if (has('spread'))
     return [
       'Many public addresses in one minute',
-      'The public IP count crossed the alert threshold. Browsers and cloud services often use many servers.',
-      'Compare the timing with your browsing or sync activity. Open the timeline to see which addresses received the most data.',
+      'The public IP count crossed the alert threshold. The count alone doesn’t show who opened each connection.',
+      'Compare the timing with your browsing or sync activity. Open the timeline to check how much data moved in each direction.',
     ];
   if (has('upload'))
     return [
@@ -16064,7 +16064,7 @@ function updateCoverage() {
 }
 function logicPanel() {
   return `<div class="rvLogic" id="rvLogic" ${reviewHelp ? '' : 'hidden'}>
- <div>${attention('urgent')}<p>An upload spike to public addresses coincided with another change. The app contacted many addresses or opened a TCP listening port. A first connection and a spike alone stay under Investigate.</p></div>
+ <div>${attention('urgent')}<p>Within ten minutes of an upload spike, Sillage also observed many public addresses or a new TCP listening port for the same app. A first connection and a spike alone stay under Investigate.</p></div>
  <div>${attention('review')}<p>A browser connection check matched, or a network rule fired for upload volume, a spike, many addresses or a listening port. Heavy CPU and memory use together also qualify.</p></div>
  <div>${attention('info')}<p>A first public connection or a resource spike alone often has a routine explanation.</p></div>
  <p>Events with the same app name are grouped within ten minutes. Different processes can share a name. Priority tells you what to look at first and cannot establish intent. Samples can miss short connections. <span id="rvLearning">${coverageMore(S.triage)}</span> ${link('rulesPage', 'Adjust rules')}</p></div>`;

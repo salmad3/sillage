@@ -483,8 +483,8 @@ class Engine:
                     t,
                     "spread",
                     name,
-                    "Many public destinations",
-                    f"{n} distinct public IPs in the last minute. Browsers and sync apps can do this normally.",
+                    "Many public addresses",
+                    f"{n} distinct public IPs observed in the last minute. Browsers and sync apps can do this normally.",
                     cool=1800,
                 )
         # Compare public-IP uploads with the same app's recent baseline.

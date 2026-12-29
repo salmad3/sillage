@@ -72,18 +72,35 @@ class LiveSummaryTests(unittest.TestCase):
                 clients[child.pid] = size
                 time.sleep(0.05)
             totals, covered, names = {pid: [0, 0] for pid in clients}, [], set()
+            replies = [0, 0]
+            openings = {"accepted": set(), "connected": set()}
             for _ in range(8):
                 time.sleep(2)
                 sample = sampler.sample()
                 covered.append(sample["sources"]["events"])
                 for flow in sample["flows"]:
                     if flow["rport"] == port and flow["pid"] in totals:
-                        totals[flow["pid"]][0] += flow["dtx"]
-                        totals[flow["pid"]][1] += flow["drx"]
+                        counts, role, peer = totals[flow["pid"]], "connected", flow["lport"]
                         names.add(flow["name"])
-        self.assertTrue(covered[-1], f"No connection summary arrived. {events._losses}")
+                    elif flow["pid"] == os.getpid() and flow["lport"] == port and flow["remote"] == host:
+                        counts, role, peer = replies, "accepted", flow["rport"]
+                    else:
+                        continue
+                    counts[0] += flow["dtx"]
+                    counts[1] += flow["drx"]
+                    # Polls alone have no opening evidence. A close with no
+                    # remaining bytes to credit emits no additional flow.
+                    if flow.get("closed"):
+                        self.assertEqual(flow.get("opening"), role, f"{host} ETW losses: {events._losses}")
+                        openings[role].add(peer)
+        diagnostics = (f"{host}: {len(openings['accepted'])} accepts, {len(openings['connected'])} connects. "
+                       f"ETW events lost, buffers lost, unsupported or invalid records: {events._losses}")
+        self.assertTrue(covered[-1], f"No connection summary arrived. {diagnostics}")
+        self.assertTrue(openings["accepted"] & openings["connected"],
+                        f"No paired opening events. {diagnostics}")
         self.assertEqual({pid: tuple(total) for pid, total in totals.items()},
                          {pid: size[:2] for pid, size in clients.items()})
+        self.assertEqual(replies, [sum(size[1] for size in sizes), sum(size[0] for size in sizes)])
         self.assertEqual(names, {image})
 
 

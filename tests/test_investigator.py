@@ -215,6 +215,8 @@ class InvestigatorTests(unittest.TestCase):
                 self.assertIn("50 B", model.prompts[1])
                 self.assertIn("0 B", model.prompts[1])
                 self.assertIn(trigger, model.instructions[-1])
+                if rule == "spread":
+                    self.assertIn("who opened", model.instructions[-1])
                 self.assertNotIn("fell outside", model.instructions[-1])
 
     def test_snapshot_expiry_cancels_inference_and_discards_pending_replies(self):

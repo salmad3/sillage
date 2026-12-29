@@ -38,7 +38,8 @@ seen address only shows prior contact. Describe it as "previously seen".
 All earlier active periods in the transfer
 check have uploads by this app to the same IP. Compare only equal periods with
 enough history. One process name can cover multiple launches. An address can
-serve many services. Concentration alone cannot raise or lower risk.
+serve many services. Byte direction and address counts cannot establish
+who opened a connection. Concentration alone cannot raise or lower risk.
 For unusual uploads the volume is what warrants confirmation. Avoid saying
 "known", "increases concern" or "reduces concern". Sampling coverage cannot establish
 duration. For a listener discuss reachability. For CPU or memory explain the
@@ -67,7 +68,7 @@ SAVED_CONTACT = {
     "first": "Explain that this was the app's first public connection in retained history. "
              "Earlier activity may predate monitoring. Never imply the app is new.",
     "spread": "Explain that a high public address count triggered the alert. "
-              "Distinguish addresses contacted from addresses that received uploads.",
+              "Distinguish observed addresses from upload recipients. Do not infer who opened a connection.",
 }
 SAVED_UPLOAD = """Explain the saved upload alert. Say whether all, most or a smaller
 share of measured uploads went to one address."""

@@ -266,6 +266,10 @@ async function exercise(browser, f, windows) {
   assert.equal((await page.locator(explain).innerText()).trim(), 'Open evidence');
   assert.equal(await page.locator(explain).getAttribute('aria-haspopup'), 'dialog');
   await selected(page.locator('.rvItem[aria-pressed=true]'));
+  // Observing many peers doesn't establish which end initiated the connections.
+  assert.match(await page.locator('#groupWindow h2').textContent(), /many public addresses/i);
+  const explanation = await page.locator('#groupWindow > p, #rvLogic').allTextContents();
+  assert.doesNotMatch(explanation.join(' '), /contacted many|many destinations/i);
   const primary = page.locator('#rvDetail [data-intent=primary]');
   assert.deepEqual(await primary.evaluateAll((buttons) => buttons.map((b) => b.dataset.act)), ['caseExplain']);
   const originalSize = page.viewportSize();

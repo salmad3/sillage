@@ -83,6 +83,8 @@ def _closed_flow(credit):
               "TCP", True, {}), name=row["name"])
     return dict(
         base, state="CLOSED", closed=True, measured=True, observed=True, status="measured", rtt=None,
+        # The opening event identifies a role. Counters always refer to this computer.
+        opening=row.get("opening") if base["lifetime"] == str(row["created"]) else None,
         drx=credit.drx, dtx=credit.dtx, rx=before.get("rx", 0) + credit.drx,
         tx=before.get("tx", 0) + credit.dtx, retrans=row["retrans"],
         dretrans=max(0, row["retrans"] - (before.get("retrans") or 0)),

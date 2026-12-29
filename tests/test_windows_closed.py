@@ -69,7 +69,7 @@ class DecodeTests(unittest.TestCase):
                 self.assertEqual(row, dict(
                     pid=41, created=NOW, name="curl.exe", ppid=20,
                     image_id=process.image_id(r"C:\Windows\System32\curl.exe"),
-                    opened=NOW + 5, closed=NOW + 9, family=4, local="192.0.2.2", lport=5000,
+                    opened=NOW + 5, opening="connected", closed=NOW + 9, family=4, local="192.0.2.2", lport=5000,
                     remote="198.51.100.1", rport=443, rx=900, tx=70, retrans=3,
                 ))
         self.lookup.assert_not_called()
@@ -79,8 +79,32 @@ class DecodeTests(unittest.TestCase):
         self.feed((1017, 0, NOW, connected(20, 7, "2001:db8::1", 80, "2001:db8::2", 5000, version=0)),
                   (1352, 0, NOW + 1, summary(7, 10, 20)), (1477, 1, NOW + 1, summary(7, 10, 20)))
         rows, _ = self.source.drain()
-        self.assertEqual([(r["name"], r["family"], r["local"], r["lport"], r["rx"], r["tx"]) for r in rows],
-                         [("pwsh.exe", 6, "2001:db8::1", 80, 10, 20)])
+        self.assertEqual([(r["name"], r["family"], r["local"], r["lport"], r["opening"], r["rx"], r["tx"])
+                          for r in rows], [("pwsh.exe", 6, "2001:db8::1", 80, "accepted", 10, 20)])
+
+    def test_only_the_opening_event_distinguishes_the_two_roles(self):
+        self.lookup.return_value = SHELL
+        for event, role in ((1017, "accepted"), (1033, "connected")):
+            with self.subTest(event=event):
+                # Identical addresses, ports and reply-heavy byte counts.
+                self.feed((event, 1, NOW, connected(20, 7)), (1477, 1, NOW + 1, summary(7, 10, 900)))
+                (row,), _ = self.source.drain()
+                self.assertEqual((row["opening"], row["rx"], row["tx"]), (role, 10, 900))
+
+    def test_reused_block_does_not_give_a_late_close_the_new_opening(self):
+        self.lookup.return_value = SHELL
+        self.feed((1017, 1, NOW, connected(20, 7)), (1033, 1, NOW + 2, connected(20, 7, lport=5001)),
+                  (1017, 1, NOW, connected(20, 7)),
+                  (1477, 1, NOW + 1, summary(7, 10, 900)), (1477, 1, NOW + 3, summary(7, 11, 800)))
+        (row,), _ = self.source.drain()
+        self.assertEqual((row["opening"], row["lport"], row["rx"], row["tx"]), ("connected", 5001, 11, 800))
+
+    def test_conflicting_openings_leave_the_role_unknown(self):
+        self.lookup.return_value = SHELL
+        self.feed((1017, 1, NOW, connected(20, 7)), (1033, 1, NOW, connected(20, 7)),
+                  (1477, 1, NOW + 1, summary(7, 10, 900)))
+        (row,), _ = self.source.drain()
+        self.assertEqual((row.get("opening"), row["rx"], row["tx"]), (None, 10, 900))
 
     def test_unknown_opening_failed_attempt_and_unverified_owner_are_left_out(self):
         self.feed((1477, 1, NOW, summary(1, 10, 20)),
@@ -105,8 +129,12 @@ class DecodeTests(unittest.TestCase):
         self.assertEqual(self.source.drain(), ([], False))
         self.feed((1477, 1, NOW, summary(8, 1, 1)))
         self.assertEqual(self.source.drain(), ([], True))
+        self.feed((1017, 1, NOW, connected(20, 9)))
         self.session.losses.side_effect = OSError("stopped")
         self.assertEqual(self.source.drain(), ([], False))
+        self.session.losses.side_effect = None
+        self.feed((1477, 1, NOW + 1, summary(9, 1, 1)))
+        self.assertEqual(self.source.drain()[0], [])
 
     def test_denied_session_and_malformed_events(self):
         denied = tcp_events.Connections(session=Mock(side_effect=OSError(5, "denied")), drives=dict)
@@ -266,11 +294,32 @@ class CollectorTests(unittest.TestCase):
         self.assertTrue(result["sources"]["events"])
         self.assertTrue(result["sources"]["tcpRates"])
         (flow,) = result["flows"]
+        self.assertIsNone(flow.get("opening"))
         self.assertEqual({key: flow[key] for key in ("app", "name", "pid", "ppid", "state", "closed", "measured",
                                                      "drx", "dtx", "rx", "tx", "dretrans", "rtt")},
                          dict(app="curl.exe", name="curl.exe", pid=41, ppid=20, state="CLOSED", closed=True,
                               measured=True, drx=900, dtx=70, rx=900, tx=70, dretrans=3, rtt=None))
         self.assertEqual(self.poll()["flows"], [])
+
+    def test_opening_is_independent_of_polling_and_transfer_direction(self):
+        self.poll()
+        row = event(opened=NOW + 4 * TICKS, closed=NOW + 7 * TICKS, rx=50, tx=900)
+        endpoint = dict(row, created=row["opened"], state="ESTABLISHED", status="measured", rtt=None, rx=20, tx=800)
+        self.monitor.sample.return_value["processes"] = [dict(SHELL._asdict(), connections=[endpoint])]
+        (live,) = self.poll()["flows"]
+        self.assertIsNone(live.get("opening"))
+        self.monitor.sample.return_value["processes"] = []
+        (closed_row, short) = self.poll(dict(row, opening="accepted"), dict(row, lport=5001, opening="connected"))["flows"]
+        self.assertEqual((closed_row["opening"], closed_row["drx"], closed_row["dtx"]), ("accepted", 30, 100))
+        self.assertEqual((short["opening"], short["drx"], short["dtx"]), ("connected", 50, 900))
+        self.assertEqual(self.poll()["flows"], [])
+
+    def test_opening_does_not_cross_process_lifetimes(self):
+        row = event(opening="accepted")
+        before = polled(100, 30, lifetime=str(SHELL.created - TICKS))
+        observed = closures.Closed((), row["opened"], row["rx"], row["tx"], row)
+        credit = closures.Credit(observed, 800, 40, before)
+        self.assertIsNone(collector._closed_flow(credit)["opening"])
 
     def test_close_stops_events_and_absence_reports_no_coverage(self):
         self.sample.close()

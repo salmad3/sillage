@@ -430,6 +430,16 @@ class EngineTest(unittest.TestCase):
         self.put(72, flows=[dict(f, drx=5) for f in idle])
         self.assertEqual(self.history("signals")["rows"][0]["kind"], "spread")
 
+    def test_spread_counts_peers_without_claiming_the_app_initiated_connections(self):
+        self.act("rules", rules={"spread": {"threshold": 2}})
+        for t in range(0, 60, 3):
+            self.put(t, flows=[])
+        self.put(60, flows=[dict(flow(ip=ip), state="CLOSED", closed=True, opening=kind)
+                            for ip, kind in (("8.8.8.8", "accepted"), ("9.9.9.9", "connected"))])
+        note, = [r for r in self.history("signals")["rows"] if r["kind"] == "spread"]
+        self.assertEqual(note["title"], "Many public addresses")
+        self.assertIn("2 distinct public IPs observed", note["body"])
+
     def test_pending_handshake_alone_is_not_a_first_connection(self):
         self.put(0, flows=[])
         pending = dict(flow(), state="SYN_SENT", drx=0, dtx=0)

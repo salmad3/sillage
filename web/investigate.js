@@ -311,7 +311,7 @@ const descriptions = {
     'Public IP uploads at least 1 MiB/s, compared with the app’s recent average. Needs 3 minutes of baseline data.',
     '×',
   ],
-  spread: ['Many public destinations', 'Number of distinct public IP addresses in one minute.', 'IPs'],
+  spread: ['Many public addresses', 'Distinct public IPs seen in one minute, including incoming connections.', 'IPs'],
   first: ['New app online', 'First public IP seen for an app in retained history, after the initial sample.'],
   listen: [
     'New listening port',
