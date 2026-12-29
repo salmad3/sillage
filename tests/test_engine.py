@@ -986,13 +986,16 @@ class EngineTest(unittest.TestCase):
     def test_full_queue_keeps_sampling_and_pause_discards_unsaved_polls(self):
         writing = threading.Event()
         release = threading.Event()
-        overflow = threading.Event()
         ticks = []
 
         def poll():
+            # Commit the baseline alone. After one overflow, keep the graph
+            # fixed while the test advances the clock past retention.
+            if len(ticks) == 1:
+                writing.wait(10)
+            elif len(ticks) == 4:
+                release.wait(10)
             ticks.append(CLOCK + len(ticks) * 3)
-            if len(ticks) > 3:
-                overflow.set()
             return sample(ticks[-1])
 
         def versions(epoch):
@@ -1008,9 +1011,8 @@ class EngineTest(unittest.TestCase):
                 self.assertTrue(writing.wait(5))
                 with self.e._polls:
                     self.assertTrue(self.e._polls.wait_for(lambda: len(self.e._pending) == 2, 3))
-                self.assertTrue(overflow.wait(2), "the live graph stopped when the queue filled")
-                with self.e._polls:
-                    self.assertTrue(self.e._polls.wait_for(lambda: self.e._graph[-1]["t"] >= CLOCK + 9, 2))
+                    self.assertTrue(self.e._polls.wait_for(lambda: self.e._graph[-1]["t"] == CLOCK + 9, 2),
+                                    "the live graph stopped when the queue filled")
                     self.assertEqual(len(self.e._pending), 2)
                     self.t = self.e._graph[-1]["t"]
                     expected = list(range(CLOCK, self.t + 1, 3))[-self.e._graph.maxlen:]
