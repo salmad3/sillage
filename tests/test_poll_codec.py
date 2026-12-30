@@ -14,6 +14,16 @@ import poll_codec
 
 
 class PollCodecTests(unittest.TestCase):
+    def test_replay_uses_the_original_socket_interval_for_app_rates(self):
+        event = sample(CLOCK, flows=[flow(delta=300)])
+        event.update(elapsed=4.2, socketElapsed=3, sources=dict(physicalRates=True))
+        restored = poll_codec.unpack(poll_codec.pack(event))
+        self.assertEqual(engine.aggregate(restored)["Example"]["up"], 100)
+        self.assertEqual(engine.graph_point(restored)["coverage"], 4.2)
+        event["socketElapsed"] = -1
+        with self.assertRaises(ValueError):
+            poll_codec.pack(event)
+
     def test_replay_preserves_history_without_keeping_live_fields(self):
         private = "not-for-history"
         task = dict(process(), lifetime="133000000000000001", path=private, command=private)

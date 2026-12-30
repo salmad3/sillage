@@ -23,7 +23,7 @@ def _valid(key, value):
         return type(value) is bool
     if key == "proto":
         return value in ("TCP", "UDP")
-    if key in ("ts", "elapsed", "cpu", "rtt"):
+    if key in ("ts", "elapsed", "socketElapsed", "cpu", "rtt"):
         return type(value) in (float, int) and 0 <= value < 2**53
     if type(value) is not int:
         return False
@@ -46,7 +46,7 @@ def _fields(row, required, optional=()):
 
 def _project(sample):
     try:
-        result = _fields(sample, ("ts", "elapsed"))
+        result = _fields(sample, ("ts", "elapsed"), ("socketElapsed",))
         result["processes"] = [_fields(p, _TASK, ("lifetime", "system")) for p in sample["processes"]]
         result["flows"] = [_fields(f, _FLOW, ("family", "id", "lifetime", "closed", "rtt"))
                            for f in sample["flows"]]

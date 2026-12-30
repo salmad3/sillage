@@ -182,6 +182,7 @@ def getapp(name):
 
 def aggregate(sample):
     elapsed = max(0.1, float(sample["elapsed"]))
+    socket_elapsed = max(0.1, float(sample.get("socketElapsed", elapsed)))
     apps = {}
     for p in sample["processes"]:
         a = apps.setdefault(p["app"], getapp(p["app"]))
@@ -198,8 +199,8 @@ def aggregate(sample):
         f["scope"] = classify(f["remote"])
         f["listen"] = f["state"] == "LISTEN"
         f["peer"] = f["scope"] != "Any" and not f["listen"]
-        f["up"] = round(f["dtx"] / elapsed)
-        f["down"] = round(f["drx"] / elapsed)
+        f["up"] = round(f["dtx"] / socket_elapsed)
+        f["down"] = round(f["drx"] / socket_elapsed)
         if "measured" in f:
             a["measured"] = a.get("measured", False) or f["measured"]
             if f["peer"] and not f["measured"]:
