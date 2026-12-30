@@ -55,12 +55,18 @@ class WatcherTests(unittest.TestCase):
         return json.dumps(dict(row, **changes))
 
     def test_closed_open_and_unidentified(self):
+        # The socket is already two seconds old when we prepare the report.
+        # Starting the helper can take longer than the timestamp tolerance.
+        opened = time.time() - 2
         watcher = self.watch([READY], [self.report(), self.report(pid=71, open=True), done(1, unknown=1, surviving=2)],
                              [done(2, surviving=2)], [done(3, surviving=2)])
+        requested = time.time()
         (closed,), (live,), gaps = watcher.poll()
+        received = time.time()
         self.assertEqual((closed["parents"], closed["rx"], closed["tx"], closed["measured"]), (["sh"], 900, 70, True))
-        self.assertAlmostEqual(closed["closed"] - closed["opened"], 2, delta=0.5)
-        self.assertAlmostEqual(closed["closed"], time.time(), delta=2)
+        self.assertAlmostEqual(closed["opened"], opened, delta=0.5)
+        self.assertLessEqual(requested, closed["closed"])
+        self.assertLessEqual(closed["closed"], received)
         self.assertEqual((live["pid"], live["closed"], gaps), (71, None, dict(NONE, unknown=1)))
         self.assertEqual(watcher.poll(), ([], [], NONE))
         # Only the end of the command turns a running program into a gap.
