@@ -81,6 +81,20 @@ def keyproc(p):
     return (p["pid"], p.get("lifetime", p.get("started", 0)), p["name"])
 
 
+def _physical_rates(rx, tx, elapsed):
+    """Round a single poll to whole bytes per second before choosing display units."""
+    seconds = max(0.1, elapsed)
+    return round(rx / seconds), round(tx / seconds)
+
+
+def _poll_rates(point):
+    if point["coverage"]:
+        point["down"], point["up"] = _physical_rates(point["rx"], point["tx"], point["coverage"])
+    else:
+        point["down"] = point["up"] = None
+    return point
+
+
 def graph_point(sample):
     """Copy just the Monitor tracks before ingestion mutates the poll."""
     sources = sample.get("sources", {})
@@ -92,10 +106,10 @@ def graph_point(sample):
     if measured and sources.get("networkRates") and sources.get("network", True) and sources.get("processes", True):
         peers = sum(not f.get("closed") and f["state"] != "LISTEN" and classify(f["remote"]) != "Any"
                     for f in sample["flows"])
-    return dict(t=int(sample["ts"]), coverage=elapsed if rates else 0,
-                rx=sum(i["drx"] for i in links) if rates else 0,
-                tx=sum(i["dtx"] for i in links) if rates else 0,
-                cpu=sample["system"].get("cpu"), peers=peers)
+    return _poll_rates(dict(t=int(sample["ts"]), coverage=elapsed if rates else 0,
+                            rx=sum(i["drx"] for i in links) if rates else 0,
+                            tx=sum(i["dtx"] for i in links) if rates else 0,
+                            cpu=sample["system"].get("cpu"), peers=peers))
 
 
 @dataclass
@@ -710,8 +724,7 @@ class Engine:
         tx = sum(i["dtx"] for i in physical)
         if not physical:
             s["warnings"].append("No physical network interface counters available.")
-        s["up"] = round(tx / max(0.1, s["elapsed"]))
-        s["down"] = round(rx / max(0.1, s["elapsed"]))
+        s["down"], s["up"] = _physical_rates(rx, tx, s["elapsed"])
         s["peers"] = sum(f["peer"] and not f.get("closed") for f in s["flows"])
         s["listeners"] = sum(f["listen"] for f in s["flows"])
         s["online"] = sum(bool(a["connections"]) for a in apps.values())
@@ -1181,13 +1194,23 @@ class Engine:
         # A live graph can advance while the writer is blocked. Keep enough
         # individual polls to trim a partial bucket, plus one to detect a cut
         # beyond that prefix. Single-poll buckets need only their timestamp.
-        buckets = {row["t"]: row for row in series}
+        buckets = {}
+        for row in series:
+            # SQLite rounds half bytes away from zero. A single reading
+            # must show the same rate on inspection as on the live label.
+            if row["polls"] == 1:
+                _poll_rates(row)
+            buckets[row["t"]] = row
         for poll in self.rows(readings + " ORDER BY r.t LIMIT ?", (*bounds, MAX_PENDING_POLLS + 2)):
             row = buckets[poll["t"] // step * step]
             if row["polls"] == 1:
                 row["at"] = poll["t"]
             else:
-                row.setdefault("edge", []).append(poll)
+                edge = row.setdefault("edge", [])
+                edge.append(poll)
+                # Only the final poll can remain alone after trimming.
+                if len(edge) == row["polls"]:
+                    _poll_rates(poll)
         return series
 
     def query(self, q):

@@ -839,17 +839,38 @@ class EngineTest(unittest.TestCase):
         self.act("resume")
         self.assertIsInstance(self.e.collector, FakeCollector)
 
+    def test_graph_and_saved_sample_round_after_summing_physical_interfaces(self):
+        self.put(0)
+        for offset, elapsed, rx, tx, expected in [
+            (3, 3, 119654, 43775, (39885, 14592)),
+            (6, 3, 28585, 3071, (9528, 1024)),
+            (8, 2, 5, 7, (2, 4)),
+            (9, 0.05, 1, 2, (10, 20)),
+        ]:
+            with self.subTest(elapsed=elapsed, rx=rx, tx=tx):
+                self.t = CLOCK + offset
+                reading = sample(self.t)
+                reading.update(elapsed=elapsed, sources=dict(physicalRates=True))
+                reading["interfaces"][0].update(drx=rx - 1, dtx=tx - 1)
+                reading["interfaces"][1].update(drx=1, dtx=1)
+                live = engine.graph_point(reading)
+                self.e.ingest(reading)
+                saved = self.act("snapshot")["sample"]
+                self.assertEqual((live["rx"], live["tx"], live["coverage"]), (rx, tx, elapsed))
+                self.assertEqual((saved["down"], saved["up"]), expected)
+                self.assertEqual((live["down"], live["up"]), expected)
+
     def test_graph_distinguishes_counter_loss_from_measured_zero(self):
         reading = sample(CLOCK, flows=[flow(), flow(listen=True), dict(flow(), closed=True)])
         sources = reading["sources"] = dict(physicalRates=False, networkRates=False)
         self.assertEqual(engine.graph_point(reading), dict(
-            t=CLOCK, coverage=0, rx=0, tx=0, cpu=18, peers=None))
+            t=CLOCK, coverage=0, rx=0, tx=0, down=None, up=None, cpu=18, peers=None))
         for interface in reading["interfaces"]:
             if interface["kind"] == "physical":
                 interface.update(drx=0, dtx=0)
         sources.update(physicalRates=True, networkRates=True)
         self.assertEqual(engine.graph_point(reading), dict(
-            t=CLOCK, coverage=3, rx=0, tx=0, cpu=18, peers=1))
+            t=CLOCK, coverage=3, rx=0, tx=0, down=0, up=0, cpu=18, peers=1))
         sources["gap"] = True
         self.assertEqual(engine.graph_point(reading)["coverage"], 0)
 
@@ -1166,7 +1187,7 @@ class EngineProtocolTest(unittest.TestCase):
                 self.assertTrue(stopped.wait(3), "graph did not stop at pause")
                 self.assertNotIn(1, replies)
                 self.assertEqual(replies[2]["data"], dict(epoch=0, points=[
-                    dict(t=CLOCK, coverage=3, rx=3300, tx=1650, cpu=18, peers=1)
+                    dict(t=CLOCK, coverage=3, rx=3300, tx=1650, down=1100, up=550, cpu=18, peers=1)
                 ]))
                 self.assertEqual(replies[4]["data"]["points"], [])
             finally:

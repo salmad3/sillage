@@ -10,6 +10,31 @@ from engine import Engine, graph_point
 from platforms import replay
 
 
+def monitor_polls(engine):
+    # Drive the live reply and the subsequent saved sample from the same
+    # counters. Rounding the mock in JavaScript would hide engine differences.
+    polls = []
+    ordinary = (3, 12288, 6144)
+    counters = [
+        ordinary, (0, 0, 0), ordinary, ordinary, (3, 21504, 9216),
+        ordinary, ordinary, (3, 30720, 15360),
+        (3, 119654, 43775), (3, 28585, 3071), (2, 5, 7), (0, 0, 0), (3, 0, 0),
+    ]
+    for i, (coverage, rx, tx) in enumerate([(0, 0, 0)] + counters):
+        t = engine.start // 3 * 3 + i * 3
+        sample = dict(ts=t, elapsed=coverage or 3, processes=[], flows=[],
+                      system=dict(cpu=8, cores=8, ram=4096, usedRam=1024),
+                      sources=dict(physicalRates=bool(coverage), networkRates=True),
+                      interfaces=[dict(name="en0", kind="physical", drx=rx, dtx=tx, rx=rx, tx=tx)])
+        point = graph_point(sample)
+        engine.ingest(sample)
+        if i:
+            polls.append(dict(point=point, bucket=engine.trend(300, t)[-1],
+                              physicalRates=sample["sources"]["physicalRates"],
+                              down=sample["down"], up=sample["up"]))
+    return polls
+
+
 def windows(engine, span, phase, lag):
     db = engine.db
     step = max(3, span // 120)
@@ -35,6 +60,10 @@ def windows(engine, span, phase, lag):
         db.execute("UPDATE readings SET elapsed=2.997 WHERE t=?", (start + 3,))
         db.execute("DELETE FROM interface_gaps WHERE t=?", (start + 3,))
         db.execute("INSERT INTO interface_gaps VALUES(?)", (start + 6,))
+    # Trimming a two-poll bucket leaves the single half-byte tie.
+    if phase == 24:
+        db.execute("UPDATE readings SET elapsed=2, rx=5, tx=7 WHERE t=?", (start + 3,))
+        db.execute("DELETE FROM interface_gaps WHERE t=?", (start + 3,))
     series = engine.trend(span, now)
     points = []
     for i in range(1, lag + 1):
@@ -56,9 +85,11 @@ def windows(engine, span, phase, lag):
 with tempfile.TemporaryDirectory() as home:
     engine = Engine(home, host=replay)
     try:
-        print(json.dumps([windows(engine, *case) for case in (
-            (3600, 0, 1), (3600, 0, 9), (3600, 21, 2), (3600, 27, 2), (3600, 3, 43),
+        polls = monitor_polls(engine)
+        cases = [windows(engine, *case) for case in (
+            (3600, 0, 1), (3600, 0, 9), (3600, 21, 2), (3600, 24, 1), (3600, 27, 2), (3600, 3, 43),
             (900, 0, 1), (900, 5, 2), (300, 0, 101), (86400, 11, 43), (604800, 17, 101),
-        )], allow_nan=False))
+        )]
+        print(json.dumps(dict(polls=polls, cases=cases), allow_nan=False))
     finally:
         engine.stop()

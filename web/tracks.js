@@ -68,9 +68,16 @@ async function refreshGraph(allowFollowUp = true) {
 function graphBuckets(tail, step) {
   const start = tail.at(-1).t - S.span;
   const points = S.series.filter((p) => p.t + step > start);
-  function rates(p) {
-    p.down = p.coverage ? Math.round(p.rx / p.coverage) : null;
-    p.up = p.coverage ? Math.round(p.tx / p.coverage) : null;
+  function rates(p, last) {
+    // Keep the engine's single reading when adding or trimming a bucket.
+    // Combine raw counters before rounding a multi-poll average.
+    if (p.polls === 1) {
+      p.down = last.down;
+      p.up = last.up;
+    } else {
+      p.down = p.coverage ? Math.round(p.rx / p.coverage) : null;
+      p.up = p.coverage ? Math.round(p.tx / p.coverage) : null;
+    }
     p.cpu = p.cpuTotal == null ? null : Math.round(10 * p.cpuTotal / p.polls) / 10;
     p.peers = p.peerTotal == null ? null : Math.round(p.peerTotal / p.polls);
     return p;
@@ -94,7 +101,7 @@ function graphBuckets(tail, step) {
         p.cpuTotal -= old.cpu;
         p.peerTotal -= old.peers;
       }
-      points.unshift(rates(p));
+      points.unshift(rates(p, left.edge.at(-1)));
     }
   }
   for (const p of tail) {
@@ -106,7 +113,7 @@ function graphBuckets(tail, step) {
     points.push(rates({ t, polls: (prev?.polls || 0) + 1,
       coverage: (prev?.coverage || 0) + p.coverage,
       rx: (prev?.rx || 0) + p.rx, tx: (prev?.tx || 0) + p.tx,
-      cpuTotal: total('cpu', 'cpuTotal'), peerTotal: total('peers', 'peerTotal') }));
+      cpuTotal: total('cpu', 'cpuTotal'), peerTotal: total('peers', 'peerTotal') }, p));
   }
   return points;
 }
@@ -155,8 +162,7 @@ function drawTracks() {
     pts = tail.length ? graphBuckets(tail, step) : activePoints(),
     keys = solo ? ['down', 'up'] : layout.tracks;
   if (tail.length) {
-    const p = tail.at(-1);
-    const values = { ...p, down: p.coverage ? p.rx / p.coverage : null, up: p.coverage ? p.tx / p.coverage : null };
+    const values = tail.at(-1);
     el('values').innerHTML = keys.map((k) => `<strong>${trackVal(k, values[k])}</strong>`).join('');
     el('values').classList.remove('scrub');
     // The newest rate can exceed every peak the user can investigate.

@@ -21,7 +21,10 @@ function bridge({ snapshot, rules, windows }) {
       return;
     }
     if (action === 'snapshot' && window.blockSnapshots) {
-      window.finishSnapshot = () => deliver({ id, ok: true, data: structuredClone(snapshot) });
+      window.finishSnapshot = () => {
+        delete window.finishSnapshot;
+        deliver({ id, ok: true, data: structuredClone(snapshot) });
+      };
       return;
     }
     if (windows && action === 'trayText') {
@@ -59,8 +62,8 @@ function bridge({ snapshot, rules, windows }) {
   }
 }
 
-async function rollingWindow(page) {
-  for (const { expected, ...input } of graphInput()) {
+async function rollingWindow(page, cases) {
+  for (const { expected, ...input } of cases) {
     const actual = await page.evaluate(({ series, points, span, step, keys }) => {
       const saved = S;
       try {
@@ -77,32 +80,31 @@ async function rollingWindow(page) {
   }
 }
 
-async function slowHistory(page, { now, series }) {
+async function slowHistory(page, { now, series }, polls) {
   const axis = () => page.locator('#sharedPlot svg text').last().textContent();
   const label = (seconds) => new Date((now + seconds) * 1000).toISOString().slice(11, 19);
   await page.mouse.move(1, 1);
-  await page.evaluate(async ({ now, series }) => {
+  await page.evaluate(async ({ now, series, polls }) => {
     const saved = window.recording;
     Object.assign(saved, { series, span: 300, epoch: 0, menuBar: false });
     await refresh();
-    const points = [3, 6, 9, 12, 15, 18, 21, 24].map((s) => ({ t: now + s, coverage: 3, rx: 12288, tx: 6144, cpu: 8, peers: 4 }));
-    Object.assign(points[1], { coverage: 0, rx: 0, tx: 0 });
-    Object.assign(points[4], { rx: 21504, tx: 9216 });
-    Object.assign(points[7], { rx: 30720, tx: 15360 });
+    const points = polls.map(({ point }, i) => ({ ...point, t: now + (i + 1) * 3 }));
     window.graph = { epoch: 1, points: points.slice(0, 3) };
     window.saveThrough = (count) => {
       saved.tick++;
-      saved.series = series.concat(points.slice(0, count).map((p) => ({
-        ...p, down: p.coverage ? p.rx / p.coverage : null, up: p.coverage ? p.tx / p.coverage : null,
+      saved.series = series.concat(polls.slice(0, count).map(({ bucket }, i) => ({
+        ...bucket, t: points[i].t, at: points[i].t,
       })));
-      const { t, down, up } = saved.series.at(-1);
+      const { t } = points[count - 1];
+      const { down, up, physicalRates } = polls[count - 1];
       Object.assign(saved.sample, { ts: t, down, up });
+      saved.sample.sources.physicalRates = physicalRates;
       saved.now = t;
       return points[count - 1];
     };
     window.blockSnapshots = true;
     window.stalled = refresh();
-  }, { now, series });
+  }, { now, series, polls });
   await page.clock.setFixedTime(new Date((now + 9) * 1000));
   await page.evaluate(() => window.__backgroundRefresh());
   assert.equal(await axis(), label(0), 'A different recording changed the graph');
@@ -154,7 +156,6 @@ async function slowHistory(page, { now, series }) {
   await page.evaluate(() => {
     window.__freeze();
     window.blockSnapshots = false;
-    delete window.finishSnapshot;
     window.saveThrough(4);
     return refresh();
   });
@@ -239,9 +240,49 @@ async function slowHistory(page, { now, series }) {
   await page.evaluate(() => {
     window.deferGraph = false;
     window.blockSnapshots = false;
-    delete window.finishSnapshot;
     delete document.hidden;
   });
+
+  // Compare both labels before and after SQLite catches up, including
+  // decimal boundaries, a change of unit and exact half-byte rates.
+  const labels = () => page.locator('#values strong').allTextContents();
+  async function inspectLast() {
+    await page.locator('#chart').press('End');
+    const rates = await labels();
+    await page.keyboard.press('Escape');
+    return rates;
+  }
+  for (const [count, expected, status = 'Live'] of [
+    [9, ['39.0KiB/s', '14.3KiB/s']],
+    [10, ['9.30KiB/s', '1.00KiB/s']],
+    [11, ['2B/s', '4B/s']],
+    [12, ['—', '—'], 'Partial'],
+    [13, ['0B/s', '0B/s']],
+  ]) {
+    await page.clock.setFixedTime(new Date((now + count * 3) * 1000));
+    await page.evaluate(async (n) => {
+      window.graph.points = [window.saveThrough(n)];
+      window.blockSnapshots = true;
+      window.stalled = refresh();
+      await refreshGraph();
+    }, count);
+    assert.equal(await axis(), label(count * 3));
+    assert.equal(await page.locator('#status').textContent(), 'Graph only');
+    const live = await labels();
+    const livePoint = await inspectLast();
+    await page.evaluate(async () => {
+      window.blockSnapshots = false;
+      window.finishSnapshot();
+      await window.stalled;
+    });
+    assert.equal(await page.locator('#status').textContent(), status);
+    assert.equal(await page.evaluate(() => S.sample.ts), now + count * 3);
+    const saved = await labels();
+    assert.deepEqual(saved, expected);
+    assert.deepEqual(live, saved, 'Saving the same reading changed the displayed rates');
+    assert.deepEqual(livePoint, live, 'Inspecting the live reading changed its rates');
+    assert.deepEqual(await inspectLast(), saved, 'Inspecting the saved reading changed its rates');
+  }
 }
 
 async function exercise(browser, { snapshot, rules }, windows) {
@@ -308,8 +349,9 @@ async function exercise(browser, { snapshot, rules }, windows) {
   await page.locator('#sash').waitFor();
   assert.ok((await box('#content')).width > 400);
   assert.equal(await selected.innerText(), 'Loam Browser');
-  await rollingWindow(page);
-  await slowHistory(page, initial);
+  const { cases, polls } = graphInput();
+  await rollingWindow(page, cases);
+  await slowHistory(page, initial, polls);
   // The engine can change state even if the snapshot that follows fails.
   // The next native menu action must use the new state on both platforms.
   await page.evaluate(() => window.__freeze());
