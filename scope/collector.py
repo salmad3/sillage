@@ -14,6 +14,7 @@ import math
 import os
 import re
 import subprocess
+import threading
 import time
 from functools import lru_cache
 
@@ -36,6 +37,11 @@ _NETTOP = (
     "interface,state,bytes_in,bytes_out,re-tx,rtt_avg",
 )
 _NETSTAT = ("/usr/sbin/netstat", "-ibn")
+_COMMANDS = (_NETSTAT, _NETTOP, _PS)
+_TOOLS = frozenset(cmd[0] for cmd in _COMMANDS)
+# Leave room for processing and scheduling within the 4.5 s interval limit.
+_READ_BUDGET = 1.2
+_READ_ERRORS = (OSError, subprocess.SubprocessError, ValueError, csv.Error)
 _OWNER = re.compile(r"^(.+)\.(-?\d+)$")
 _SOCKET = re.compile(r"^(tcp|udp|quic)([46])\s+(.+?)<->(.+)$", re.I)
 _STATES = {
@@ -90,7 +96,7 @@ def _processes(raw, former=None, find=procnames.executable):
         except (ValueError, KeyError, OverflowError):
             continue
         executable = fields[9].strip()
-        if ppid == os.getpid() and executable == "/bin/ps":
+        if ppid == os.getpid() and executable in _TOOLS:
             continue
         last = former.get(pid)
         result[pid] = dict(
@@ -381,22 +387,103 @@ class _Mach:
         return min(self.ram, max(0, pages * self.page))
 
 
+class _Sources:
+    """One in-flight read per tool. A late result belongs only to its poll."""
+
+    def __init__(self):
+        self._changed = threading.Condition()
+        self._busy = set()
+        self._closed = False
+
+    def close(self):
+        with self._changed:
+            self._closed = True
+            self._changed.notify_all()
+
+    def _read(self, cmd, previous, deadline, results):
+        def check():
+            if self._closed or time.perf_counter() >= deadline:
+                raise TimeoutError
+
+        def executable(pid):
+            check()
+            return procnames.executable(pid)
+
+        value = None
+        try:
+            check()
+            raw = _run(cmd)
+            check()
+            if cmd == _PS:
+                # Resolving executable identities can also stall on disk.
+                value = _processes(raw, previous, executable)
+            else:
+                # Each counter has its own observation time. Owner lookup
+                # and parsing must not extend either rate interval.
+                stamp = time.time(), time.monotonic()
+                value = (_interfaces(raw) if cmd == _NETSTAT else raw), stamp
+        except _READ_ERRORS:
+            pass  # The collector reports a gap for this source only.
+        except Exception as exc:
+            value = exc
+        finally:
+            with self._changed:
+                self._busy.remove(cmd)
+                if not self._closed and time.perf_counter() <= deadline:
+                    results[cmd] = value
+                self._changed.notify_all()
+
+    def read(self, previous):
+        # A subprocess timeout does not bound launch or cleanup. Never join
+        # stalled workers here or queue another command behind a late one.
+        deadline = time.perf_counter() + _READ_BUDGET
+        results = {}
+        with self._changed:
+            if self._closed:
+                raise RuntimeError("Collection stopped")
+            for cmd in _COMMANDS:
+                if cmd in self._busy:
+                    results[cmd] = None
+                    continue
+                self._busy.add(cmd)
+                try:
+                    threading.Thread(target=self._read, daemon=True,
+                                     args=(cmd, previous if cmd == _PS else None, deadline, results)).start()
+                except RuntimeError:
+                    self._busy.remove(cmd)
+                    results[cmd] = None
+            self._changed.wait_for(lambda: self._closed or len(results) == len(_COMMANDS),
+                                   timeout=max(0, deadline - time.perf_counter()))
+            try:
+                if self._closed:
+                    raise RuntimeError("Collection stopped")
+                for value in results.values():
+                    if isinstance(value, Exception):
+                        raise value
+                return results.get(_PS), results.get(_NETTOP), results.get(_NETSTAT)
+            finally:
+                # A stalled worker must not retain the other tools' output.
+                results.clear()
+
+
 class Collector:
     def __init__(self, events=None):
         self._mach = _Mach()
+        self._sources = _Sources()
         # Optional close events. Without them, each poll stands on its own.
         self._events, self._ledger, self._starts = events, closures.Ledger(), ()
         self._baseline = 0.0
         self._ticks = self._flow_counts = self._link_counts = None
         self._recent = ()
         self._processes = {}
-        self._when = self._wall = None
+        self._when = self._wall = self._socket_when = None
         try:
             self._ticks = self._mach.ticks()
         except OSError:
             pass
 
     def close(self):
+        self._sources.close()
         if self._events is not None:
             self._events.close()
 
@@ -422,25 +509,22 @@ class Collector:
     def sample(self):
         warnings = []
         start = self._events.clock() if self._events is not None else 0.0
-        errors = (OSError, subprocess.SubprocessError, ValueError, csv.Error)
-        try:
-            processes = self._processes = _processes(_run(_PS), self._processes)
-        except errors:
-            processes = {}
+        owners, sockets, interfaces = self._sources.read(self._processes)
+        processes = self._processes = owners or {}
+        raw, socket_stamp = sockets or ("", None)
+        links, link_stamp = interfaces or (None, None)
+        ts, now = link_stamp or socket_stamp or (time.time(), time.monotonic())
+        if not processes:
             warnings.append("Process details unavailable. App labels may be truncated.")
         prior_warnings = len(warnings)
         try:
-            flows = _flows(_run(_NETTOP), processes, warnings)
-        except errors:
+            flows = _flows(raw, processes, warnings)
+        except _READ_ERRORS:
             flows = None
             warnings.append("Socket sample unavailable. Per-app network counters are incomplete.")
         network_ok = flows is not None and len(warnings) == prior_warnings
-        try:
-            links = _interfaces(_run(_NETSTAT))
-        except errors:
-            links = None
+        if links is None:
             warnings.append("Interface counters unavailable.")
-        ts, now = time.time(), time.monotonic()
         elapsed = (now - self._when) if self._when is not None else 0.0
         # A laptop sleep, a long stall or changing the clock must not turn a
         # large old cumulative counter into a one-sample traffic spike.
@@ -449,15 +533,18 @@ class Collector:
         )
         if gap:
             warnings.append("Sampling resumed after a gap. Rates will resume on the next sample.")
-            self._ticks = self._flow_counts = self._link_counts = None
+            self._ticks = self._flow_counts = self._link_counts = self._socket_when = None
             self._recent = self._starts = ()
             self._ledger.reset()
         self._when, self._wall = now, ts
         network_rates = network_ok and bool(processes) and self._flow_counts is not None
+        socket_elapsed = socket_stamp[1] - self._socket_when if network_rates else 0.0
         if not network_ok or not processes:
             self._flow_counts = None
+            self._socket_when = None
             self._recent = ()
         else:
+            self._socket_when = socket_stamp[1]
             self._flow_counts = _deltas(
                 flows, self._flow_counts or {}, "id", network_rates, self._recent
             )
@@ -498,6 +585,7 @@ class Collector:
         return dict(
             ts=ts,
             elapsed=0.0 if gap else max(0.0, elapsed),
+            socketElapsed=socket_elapsed,
             processes=list(processes.values()),
             flows=(flows or []) + closed,
             interfaces=links or [],

@@ -4,7 +4,10 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -47,6 +50,177 @@ class FakeMach:
 
     def used_memory(self):
         return 500
+
+
+class ScriptedCollector(c.Collector):
+    """Give all sources in one poll the same simulated clock."""
+
+    def __init__(self, times):
+        super().__init__()
+        self.times = iter(times)
+
+    def sample(self):
+        t = next(self.times)
+        with patch.object(c.time, "time", return_value=t + 100), \
+                patch.object(c.time, "monotonic", return_value=t):
+            return super().sample()
+
+
+class PollTests(unittest.TestCase):
+    def setUp(self):
+        self.data = {c._PS: PS, c._NETTOP: HEADER + TCP, c._NETSTAT: LINKS}
+        with patch.object(c, "_Mach", FakeMach):
+            self.sampler = c.Collector()
+        self.addCleanup(self.sampler.close)
+
+    def test_reads_overlap_and_timestamp_the_interface_counter(self):
+        # Delay process lookup until the physical counter has been timestamped.
+        # A serial reader would both miss the rendezvous and stretch the rate.
+        ready = threading.Barrier(3, timeout=2)
+        measured = threading.Event()
+        source = threading.local()
+
+        def read(cmd):
+            source.cmd = cmd
+            ready.wait()
+            if cmd == c._PS:
+                measured.wait(2)
+            return self.data[cmd]
+
+        def stamp():
+            if getattr(source, "cmd", None) == c._NETSTAT:
+                measured.set()
+                return 100
+            return 101
+
+        with patch.object(c, "_run", read), patch.object(c.time, "time", stamp):
+            sample = self.sampler.sample()
+        self.assertEqual(sample["ts"], 100)
+        self.assertFalse(sample["warnings"])
+        self.assertEqual(sample["flows"][0]["app"], "My Browser")
+        self.assertTrue(measured.is_set())
+
+    def test_slow_or_missing_interface_does_not_create_a_socket_spike(self):
+        from engine import aggregate
+
+        source = threading.local()
+
+        def read(cmd):
+            source.cmd = cmd
+            if cmd == c._NETSTAT and tick == 2:
+                raise subprocess.TimeoutExpired(cmd, 2)
+            return self.data[cmd]
+
+        def stamp():
+            late = getattr(source, "cmd", None) != c._NETTOP and tick in (1, 2)
+            return 100 + tick * 3 + (1.2 if late else 0)
+
+        with patch.object(c, "_run", read), patch.object(c.time, "time", stamp), \
+                patch.object(c.time, "monotonic", stamp):
+            for tick, expected in enumerate((100, 104.2, 106, 109)):
+                self.data[c._NETTOP] = HEADER + TCP.replace("500,300,20", f"500,{300 + tick * 300},20")
+                sample = self.sampler.sample()
+                self.assertEqual(sample["ts"], expected)
+                self.assertEqual(aggregate(sample)["My Browser"]["up"], 100 if tick else 0)
+
+    def test_close_interrupts_wait_and_discards_late_process_lookup(self):
+        started, release = threading.Event(), threading.Event()
+        workers = []
+
+        def read(cmd):
+            if cmd == c._PS:
+                workers.append(threading.current_thread())
+                started.set()
+                release.wait(5)
+            return self.data[cmd]
+
+        with patch.object(c, "_run", read), patch.object(c, "_processes") as parse, \
+                ThreadPoolExecutor(max_workers=1) as pool:
+            poll = pool.submit(self.sampler.sample)
+            try:
+                self.assertTrue(started.wait(2))
+                self.sampler.close()
+                with self.assertRaises(RuntimeError):
+                    poll.result(timeout=.5)
+            finally:
+                release.set()
+            workers[0].join(2)
+            self.assertFalse(workers[0].is_alive())
+            parse.assert_not_called()
+
+    def test_stalled_reads_are_bounded_and_cannot_supply_later_polls(self):
+        release = threading.Event()
+        workers = []
+
+        def stall(cmd):
+            if cmd != c._NETSTAT:
+                workers.append(threading.current_thread())
+                release.wait(6)
+            return self.data[cmd]
+
+        with patch.object(c, "_run", self.data.__getitem__):
+            self.sampler.sample()
+        self.data[c._NETSTAT] = LINKS.replace("8000", "8300")
+        with ThreadPoolExecutor(max_workers=1) as pool, patch.object(c, "_run", stall):
+            try:
+                first = pool.submit(self.sampler.sample).result(timeout=1.5)
+                second = pool.submit(self.sampler.sample).result(timeout=1.5)
+                self.assertEqual(len(workers), 2, "queued more work behind stalled commands")
+                for reading in first, second:
+                    self.assertFalse(reading["sources"]["networkRates"])
+                    self.assertFalse(reading["processes"])
+                    self.assertTrue(reading["sources"]["physicalRates"])
+                self.assertEqual(first["interfaces"][0]["drx"], 300)
+                self.assertEqual(second["interfaces"][0]["drx"], 0)
+            finally:
+                release.set()
+        for worker in workers:
+            worker.join(2)
+        with patch.object(c, "_run", self.data.__getitem__):
+            self.data[c._NETTOP] = HEADER + TCP.replace("500,300,20", "950,600,20")
+            baseline = self.sampler.sample()
+            self.assertFalse(baseline["sources"]["networkRates"])
+            self.assertEqual(baseline["flows"][0]["rx"], 950)
+            self.assertEqual(baseline["flows"][0]["drx"], 0)
+            self.data[c._NETTOP] = HEADER + TCP.replace("500,300,20", "970,600,20")
+            self.assertEqual(self.sampler.sample()["flows"][0]["drx"], 20)
+
+    def test_late_interface_does_not_block_socket_deltas_or_replay_bytes(self):
+        release = threading.Event()
+        workers = []
+
+        def read(cmd):
+            if cmd == c._NETSTAT:
+                workers.append(threading.current_thread())
+                release.wait(5)
+            return self.data[cmd]
+
+        with patch.object(c, "_run", self.data.__getitem__):
+            self.sampler.sample()
+        self.data[c._NETTOP] = HEADER + TCP.replace("500,300,20", "550,300,20")
+        try:
+            with patch.object(c, "_run", read):
+                start = time.perf_counter()
+                sample = self.sampler.sample()
+                self.assertLess(time.perf_counter() - start, 1.5)
+        finally:
+            release.set()
+        for worker in workers:
+            worker.join(2)
+        self.assertFalse(sample["sources"]["interfaces"])
+        self.assertTrue(sample["sources"]["networkRates"])
+        self.assertEqual(sample["flows"][0]["drx"], 50)
+        with patch.object(c, "_run", self.data.__getitem__):
+            self.data[c._NETSTAT] = LINKS.replace("8000", "8400")
+            self.assertFalse(self.sampler.sample()["sources"]["physicalRates"])
+            self.data[c._NETSTAT] = LINKS.replace("8000", "8410")
+            self.assertEqual(self.sampler.sample()["interfaces"][0]["drx"], 10)
+
+    def test_process_snapshot_omits_only_our_own_counter_tools(self):
+        rows = "".join(f"{pid} {parent} 0 0 Sun Dec 20 15:48:45 2026 {cmd[0]}\n"
+                       for parent in (os.getpid(), os.getpid() + 1)
+                       for pid, cmd in enumerate((c._PS, c._NETTOP, c._NETSTAT), start=parent * 3))
+        self.assertEqual([r["ppid"] for r in c._processes(rows).values()], [os.getpid() + 1] * 3)
 
 
 class Parsers(unittest.TestCase):
@@ -211,11 +385,9 @@ class Parsers(unittest.TestCase):
         with (
             patch.object(c, "_run", lambda cmd: table[cmd]),
             patch.object(c, "_Mach") as mach,
-            patch.object(c.time, "time", side_effect=range(100, 140, 3)),
-            patch.object(c.time, "monotonic", side_effect=range(0, 40, 3)),
         ):
             mach.return_value.ticks.return_value = (1, 2, 3, 4)
-            sampler = c.Collector()
+            sampler = ScriptedCollector(range(0, 40, 3))
             start = sampler.sample()
             self.assertFalse(start["sources"]["physicalRates"])
             self.assertFalse(start["sources"]["networkRates"])
@@ -274,13 +446,8 @@ class Parsers(unittest.TestCase):
                 raise subprocess.TimeoutExpired(cmd, 2)
             return data[cmd]
 
-        with (
-            patch.object(c, "_run", run),
-            patch.object(c, "_Mach", FakeMach),
-            patch.object(c.time, "time", side_effect=[101, 104, 107, 150, 153]),
-            patch.object(c.time, "monotonic", side_effect=[1, 4, 7, 50, 53]),
-        ):
-            sampler = c.Collector()
+        with patch.object(c, "_run", run), patch.object(c, "_Mach", FakeMach):
+            sampler = ScriptedCollector([1, 4, 7, 50, 53])
             s1 = sampler.sample()
             self.assertFalse(s1["warnings"])
             data[c._NETTOP] = None
