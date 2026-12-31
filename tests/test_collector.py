@@ -45,6 +45,9 @@ utun0*   1380 <Link#22>                          1   0       90    0     0      
 class FakeMach:
     ram = 1024
 
+    def owners(self, previous):
+        raise OSError("Kernel snapshot unavailable")
+
     def ticks(self):
         return 1, 2, 3, 4
 
@@ -312,6 +315,68 @@ class PollTests(unittest.TestCase):
                 worker.join(2)
         self.assertEqual(poll["flows"][0]["app"], "My Browser")
         self.assertEqual(self.sampler._processes[54]["app"], "My Browser")
+
+    def test_kernel_owners_are_ready_even_when_socket_read_is_late_and_both_listings_stall(self):
+        with patch.object(c, "_run", self.data.__getitem__):
+            self.sampler.sample()
+        release, ready = threading.Event(), threading.Event()
+        workers = []
+        self.data[c._NETTOP] = HEADER + TCP.replace("500,300,20", "575,300,20")
+
+        def owners(previous):
+            row = dict(previous[54], rss=0, rssKnown=False, cpu=0, cpuKnown=False, system=None)
+            ready.set()
+            return {54: row}
+
+        def read(cmd):
+            if cmd in (c._PS, c._ACCOUNTING):
+                workers.append(threading.current_thread())
+                release.wait(4)
+                raise TimeoutError()
+            if cmd == c._NETTOP:
+                ready.wait(2)
+            return self.data[cmd]
+
+        try:
+            with patch.object(self.sampler._mach, "owners", owners, create=True), patch.object(c, "_run", read):
+                start = time.perf_counter()
+                poll = self.sampler.sample()
+                self.assertLess(time.perf_counter() - start, 1.5)
+                self.assertTrue(ready.is_set())
+                self.assertTrue(poll["sources"]["networkRates"])
+                self.assertEqual(poll["flows"][0]["drx"], 75)
+                self.assertFalse(poll["processes"][0]["cpuKnown"])
+                self.assertFalse(poll["processes"][0]["rssKnown"])
+                self.assertIn("memory", " ".join(poll["warnings"]))
+        finally:
+            release.set()
+            ready.set()
+            for worker in workers:
+                worker.join(2)
+
+    def test_kernel_table_checks_layout_and_excludes_our_own_tools(self):
+        import struct
+
+        def row(pid, ppid, started, name):
+            record = bytearray(648)
+            struct.pack_into("=q", record, 0, started)
+            struct.pack_into("=i", record, 40, pid)
+            struct.pack_into("=17s", record, 243, name)
+            struct.pack_into("=i", record, 560, ppid)
+            return record
+
+        previous = c._processes(PS)
+        owner = row(54, 47, previous[54]["started"], b"Renderer (A)")
+        listing = row(os.getpid(), os.getppid(), 500, b"Python") + row(9, os.getpid(), 600, b"ps") + owner
+        current = c._kernel_owners(listing, previous)
+        self.assertEqual(set(current), {os.getpid(), 54})
+        self.assertEqual(current[54]["app"], "My Browser")
+        self.assertIsNone(current[54]["system"])
+        self.assertFalse(current[54]["cpuKnown"])
+        self.assertFalse(current[54]["rssKnown"])
+        for bad in (b"", owner, listing[:-1], listing + owner, listing + row(88, -1, 601, b"bad")):
+            with self.assertRaises(ValueError):
+                c._kernel_owners(bad, previous)
 
     def test_stalled_executable_lookup_keeps_fresh_processes_and_socket_rates(self):
         release = threading.Event()

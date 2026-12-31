@@ -13,6 +13,7 @@ import ipaddress
 import math
 import os
 import re
+import struct
 import subprocess
 import threading
 import time
@@ -24,6 +25,7 @@ import procnames
 
 _PS = ("/bin/ps", "-axww", "-o", "pid=,ppid=,pcpu=,rss=,lstart=,comm=")
 _ACCOUNTING = (*_PS[:-1], "pid=,ppid=,pcpu=,rss=,lstart=,ucomm=")
+_KERNEL = object()
 _TOOL_ENV = {"LC_ALL": "C", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
 # lstart omits the UTC offset. A local clock can repeat an hour in autumn.
 PS_ENV = {**_TOOL_ENV, "TZ": "UTC0"}
@@ -366,14 +368,55 @@ def _closed_flow(credit):
         ))
 
 
+# Darwin SDK sys/sysctl.h and sys/proc.h, 64-bit kinfo_proc on Intel and
+# Apple silicon. Read only p_starttime.tv_sec, p_pid, p_comm and e_ppid.
+_KINFO = struct.Struct("=q32xi199x17s300xi84x")
+
+
+def _kernel_owners(data, previous):
+    if not data or len(data) % _KINFO.size:
+        raise ValueError("Incomplete kernel process table")
+    current = {}
+    parent = os.getpid()
+    for start, pid, raw, ppid in _KINFO.iter_unpack(data):
+        if pid < 0 or ppid < 0 or pid in current or start < 0:
+            raise ValueError("Invalid kernel process table")
+        name = raw.partition(b"\0")[0].decode("utf-8", "replace")
+        if ppid == parent and name in _TOOL_NAMES:
+            continue
+        last = previous.get(pid)
+        owner = last if last and start and last["started"] == start else None
+        current[pid] = dict(**procnames.accounting(name, owner), pid=pid, ppid=ppid, started=start,
+                            cpu=0.0, rss=0, cpuKnown=False, rssKnown=False)
+    # Reject an incompatible layout rather than accepting incorrect owners.
+    if parent not in current or current[parent]["ppid"] != os.getppid():
+        raise ValueError("Unrecognized kernel process table")
+    return current
+
+
 class _Mach:
     """Public Darwin host_statistics interfaces, using SDK integer word counts."""
 
     def __init__(self):
         self.lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        self.lib.sysctl.argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p,
+                                    ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t)
         self.host = self.lib.mach_host_self()
         self.page = os.sysconf("SC_PAGE_SIZE")
         self.ram = self.page * os.sysconf("SC_PHYS_PAGES")
+
+    def owners(self, previous):
+        # CTL_KERN, KERN_PROC, KERN_PROC_ALL. Allow for processes starting
+        # between the size query and the snapshot, never parse a partial read.
+        mib = (ctypes.c_int * 4)(1, 14, 0, 0)
+        size = ctypes.c_size_t()
+        if self.lib.sysctl(mib, 4, None, ctypes.byref(size), None, 0) or not 0 < size.value <= 64 << 20:
+            raise OSError("Kernel process table unavailable")
+        size.value += 128 * _KINFO.size
+        data = ctypes.create_string_buffer(size.value)
+        if self.lib.sysctl(mib, 4, data, ctypes.byref(size), None, 0) or size.value > len(data):
+            raise OSError("Kernel process table unavailable")
+        return _kernel_owners(memoryview(data)[:size.value], previous)
 
     def read(self, fn, flavor, nwords):
         values = (ctypes.c_uint32 * nwords)()
@@ -397,7 +440,8 @@ class _Mach:
 class _Sources:
     """One in-flight read per tool. A late result belongs only to its poll."""
 
-    def __init__(self):
+    def __init__(self, mach):
+        self._mach = mach
         self._changed = threading.Condition()
         self._busy = set()
         self._resolving = None
@@ -440,6 +484,9 @@ class _Sources:
         value = None
         try:
             check()
+            if cmd is _KERNEL:
+                value = self._mach.owners(prior.pop())
+                return
             raw = _run(cmd)
             check()
             if cmd in (_PS, _ACCOUNTING):
@@ -478,7 +525,7 @@ class _Sources:
             return
         self._busy.add(cmd)
         try:
-            prior = [previous] if cmd in (_PS, _ACCOUNTING) else None
+            prior = [previous] if cmd in (_PS, _ACCOUNTING, _KERNEL) else None
             threading.Thread(target=self._read, daemon=True,
                              args=(cmd, prior, deadline, results)).start()
         except RuntimeError:
@@ -500,27 +547,28 @@ class _Sources:
                 raise RuntimeError("Collection stopped")
             for cmd in _COMMANDS:
                 self._start(cmd, previous, deadline, results)
-            # Reading full command names can wait on process memory. If socket
-            # counters arrived, try a fresh kernel accounting table in parallel.
-            # Prefer the full listing if it finishes within this same deadline.
+            # Start a fresh owner snapshot independently of nettop. Waiting
+            # for the socket listing first can consume the entire deadline.
             wait(lambda: _PS in results, deadline - _READ_BUDGET / 2)
-            if results.get(_PS) is None:
+            if not self._closed and results.get(_PS) is None:
+                self._start(_KERNEL, previous, deadline, results)
                 wait(lambda: _NETTOP in results or results.get(_PS) is not None)
+            # Prefer listings with CPU and memory if either arrives in time.
             fallback = (not self._closed and results.get(_PS) is None
                         and isinstance(results.get(_NETTOP), tuple) and time.perf_counter() < deadline)
             if fallback:
                 self._start(_ACCOUNTING, previous, deadline, results)
             wait(lambda: all(cmd in results for cmd in _COMMANDS) and self._resolving is not results
-                 and (not fallback or results[_PS] is not None or _ACCOUNTING in results))
+                 and (not fallback or results[_PS] is not None or results.get(_ACCOUNTING) is not None
+                      or (_ACCOUNTING in results and _KERNEL in results)))
             try:
                 if self._closed:
                     raise RuntimeError("Collection stopped")
                 for value in results.values():
                     if isinstance(value, Exception):
                         raise value
-                owners = results.get(_PS)
-                return (owners or results.get(_ACCOUNTING), results.get(_NETTOP),
-                        results.get(_NETSTAT), owners is None)
+                source = next((key for key in (_PS, _ACCOUNTING, _KERNEL) if results.get(key)), None)
+                return results.get(source), results.get(_NETTOP), results.get(_NETSTAT), source
             finally:
                 # A stalled worker must not retain the other tools' output.
                 results.clear()
@@ -529,7 +577,7 @@ class _Sources:
 class Collector:
     def __init__(self, events=None):
         self._mach = _Mach()
-        self._sources = _Sources()
+        self._sources = _Sources(self._mach)
         # Optional close events. Without them, each poll stands on its own.
         self._events, self._ledger, self._starts = events, closures.Ledger(), ()
         self._baseline = 0.0
@@ -569,14 +617,16 @@ class Collector:
     def sample(self):
         warnings = []
         start = self._events.clock() if self._events is not None else 0.0
-        owners, sockets, interfaces, abbreviated = self._sources.read(self._processes)
+        owners, sockets, interfaces, source = self._sources.read(self._processes)
         processes = self._processes = owners or {}
         raw, socket_stamp = sockets or ("", None)
         links, link_stamp = interfaces or (None, None)
         ts, now = link_stamp or socket_stamp or (time.time(), time.monotonic())
         if not processes:
             warnings.append("Process details unavailable. App labels may be truncated.")
-        elif abbreviated:
+        elif source is _KERNEL:
+            warnings.append("Using kernel process names. Per-process CPU and memory are unavailable.")
+        elif source == _ACCOUNTING:
             warnings.append("Full process names unavailable. Some app labels may be shortened.")
         prior_warnings = len(warnings)
         try:

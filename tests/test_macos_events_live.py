@@ -28,6 +28,21 @@ with socket.create_connection(("127.0.0.1", port)) as peer:
 
 @unittest.skipUnless(HELPER, "Set MAC_EVENTS_SMOKE to the compiled helper")
 class LiveHelperTests(unittest.TestCase):
+    def test_kernel_snapshot_matches_the_running_owner(self):
+        from collector import _Mach, _processes, PS_ENV
+
+        pid = os.getpid()
+        listing = subprocess.check_output(
+            ["/bin/ps", "-ww", "-p", str(pid), "-o", "pid=,ppid=,pcpu=,rss=,lstart=,comm="],
+            env=PS_ENV, timeout=5).decode("utf-8", "replace")
+        previous = _processes(listing)
+        current = _Mach().owners(previous)[pid]
+        self.assertEqual(current["ppid"], os.getppid())
+        self.assertEqual(current["started"], previous[pid]["started"])
+        self.assertEqual(current["name"], previous[pid]["name"])
+        self.assertFalse(current["cpuKnown"])
+        self.assertFalse(current["rssKnown"])
+
     def serve(self, server, count):
         def reply(peer):
             # Clients can connect in any order, so each one names its sizes.
