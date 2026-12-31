@@ -65,6 +65,19 @@ def resolved(path, service):
     return {}
 
 
+def accounting(shown, former):
+    """Match a kernel accounting name only within the same process lifetime."""
+    name = label(shown)
+    result = dict(app=name, name=name, system=None)
+    # Darwin's MAXCOMLEN truncates ucomm at 16 bytes. A shorter prefix
+    # cannot confirm a label. A name alone never confirms a system service.
+    if former and (former["name"] == name or os.fsencode(former["name"])[:16] == os.fsencode(name)):
+        result.update(app=former["app"], name=former["name"])
+        if "_alias" in former:
+            result["_alias"] = former["_alias"]
+    return result
+
+
 def identify(shown, pid, former, find=executable, pending=None):
     """Return the app, process name and service flag for one process.
 

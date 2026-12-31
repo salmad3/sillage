@@ -23,6 +23,7 @@ import procnames
 
 
 _PS = ("/bin/ps", "-axww", "-o", "pid=,ppid=,pcpu=,rss=,lstart=,comm=")
+_ACCOUNTING = (*_PS[:-1], "pid=,ppid=,pcpu=,rss=,lstart=,ucomm=")
 _TOOL_ENV = {"LC_ALL": "C", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
 # lstart omits the UTC offset. A local clock can repeat an hour in autumn.
 PS_ENV = {**_TOOL_ENV, "TZ": "UTC0"}
@@ -39,6 +40,7 @@ _NETTOP = (
 _NETSTAT = ("/usr/sbin/netstat", "-ibn")
 _COMMANDS = (_NETSTAT, _NETTOP, _PS)
 _TOOLS = frozenset(cmd[0] for cmd in _COMMANDS)
+_TOOL_NAMES = frozenset(map(os.path.basename, _TOOLS))
 # Leave room for processing and scheduling within the 4.5 s interval limit.
 _READ_BUDGET = 1.2
 _READ_ERRORS = (OSError, subprocess.SubprocessError, ValueError, csv.Error)
@@ -70,7 +72,7 @@ def _run(cmd):
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        env=PS_ENV if cmd == _PS else _TOOL_ENV,
+        env=PS_ENV if cmd in (_PS, _ACCOUNTING) else _TOOL_ENV,
         check=True,
         timeout=2.0,
     )
@@ -84,7 +86,7 @@ def process_start(month, day, clock, year):
     return calendar.timegm((int(year), _MONTHS[month], int(day), hour, minute, second))
 
 
-def _processes(raw, former=None, find=procnames.executable, pending=None):
+def _processes(raw, former=None, find=procnames.executable, pending=None, *, accounting=False):
     result, former = {}, former or {}
     for line in raw.splitlines():
         fields = line.split(None, 9)
@@ -96,12 +98,16 @@ def _processes(raw, former=None, find=procnames.executable, pending=None):
         except (ValueError, KeyError, OverflowError):
             continue
         executable = fields[9].strip()
-        if ppid == os.getpid() and executable in _TOOLS:
+        if ppid == os.getpid() and executable in (_TOOL_NAMES if accounting else _TOOLS):
             continue
         last = former.get(pid)
         former_owner = last if last and last["started"] == start else None
+        if accounting:
+            identity = procnames.accounting(executable, former_owner)
+        else:
+            identity = procnames.identify(executable, pid, former_owner, find, pending)
         result[pid] = dict(
-            **procnames.identify(executable, pid, former_owner, find, pending),
+            **identity,
             pid=pid,
             ppid=ppid,
             started=start,
@@ -436,10 +442,10 @@ class _Sources:
             check()
             raw = _run(cmd)
             check()
-            if cmd == _PS:
+            if cmd in (_PS, _ACCOUNTING):
                 # Thread retains its arguments until exit. Release both the
                 # previous table and the raw command text before any lookup.
-                value = _processes(raw, prior.pop(), pending=pending)
+                value = _processes(raw, prior.pop(), pending=pending, accounting=cmd == _ACCOUNTING)
                 del raw
             else:
                 # Each counter has its own observation time. Owner lookup
@@ -466,36 +472,55 @@ class _Sources:
             del value
             self._resolve(pending, deadline, results)
 
+    def _start(self, cmd, previous, deadline, results):
+        if cmd in self._busy:
+            results[cmd] = None
+            return
+        self._busy.add(cmd)
+        try:
+            prior = [previous] if cmd in (_PS, _ACCOUNTING) else None
+            threading.Thread(target=self._read, daemon=True,
+                             args=(cmd, prior, deadline, results)).start()
+        except RuntimeError:
+            self._busy.remove(cmd)
+            results[cmd] = None
+
     def read(self, previous):
         # A subprocess timeout does not bound launch or cleanup. Never join
         # stalled workers here or queue another command behind a late one.
         deadline = time.perf_counter() + _READ_BUDGET
         results = {}
+
+        def wait(ready, until=deadline):
+            self._changed.wait_for(lambda: self._closed or ready(),
+                                   timeout=max(0, until - time.perf_counter()))
+
         with self._changed:
             if self._closed:
                 raise RuntimeError("Collection stopped")
             for cmd in _COMMANDS:
-                if cmd in self._busy:
-                    results[cmd] = None
-                    continue
-                self._busy.add(cmd)
-                try:
-                    prior = [previous] if cmd == _PS else None
-                    threading.Thread(target=self._read, daemon=True,
-                                     args=(cmd, prior, deadline, results)).start()
-                except RuntimeError:
-                    self._busy.remove(cmd)
-                    results[cmd] = None
-            self._changed.wait_for(
-                lambda: self._closed or (len(results) == len(_COMMANDS) and self._resolving is not results),
-                timeout=max(0, deadline - time.perf_counter()))
+                self._start(cmd, previous, deadline, results)
+            # Reading full command names can wait on process memory. If socket
+            # counters arrived, try a fresh kernel accounting table in parallel.
+            # Prefer the full listing if it finishes within this same deadline.
+            wait(lambda: _PS in results, deadline - _READ_BUDGET / 2)
+            if results.get(_PS) is None:
+                wait(lambda: _NETTOP in results or results.get(_PS) is not None)
+            fallback = (not self._closed and results.get(_PS) is None
+                        and isinstance(results.get(_NETTOP), tuple) and time.perf_counter() < deadline)
+            if fallback:
+                self._start(_ACCOUNTING, previous, deadline, results)
+            wait(lambda: all(cmd in results for cmd in _COMMANDS) and self._resolving is not results
+                 and (not fallback or results[_PS] is not None or _ACCOUNTING in results))
             try:
                 if self._closed:
                     raise RuntimeError("Collection stopped")
                 for value in results.values():
                     if isinstance(value, Exception):
                         raise value
-                return results.get(_PS), results.get(_NETTOP), results.get(_NETSTAT)
+                owners = results.get(_PS)
+                return (owners or results.get(_ACCOUNTING), results.get(_NETTOP),
+                        results.get(_NETSTAT), owners is None)
             finally:
                 # A stalled worker must not retain the other tools' output.
                 results.clear()
@@ -544,13 +569,15 @@ class Collector:
     def sample(self):
         warnings = []
         start = self._events.clock() if self._events is not None else 0.0
-        owners, sockets, interfaces = self._sources.read(self._processes)
+        owners, sockets, interfaces, abbreviated = self._sources.read(self._processes)
         processes = self._processes = owners or {}
         raw, socket_stamp = sockets or ("", None)
         links, link_stamp = interfaces or (None, None)
         ts, now = link_stamp or socket_stamp or (time.time(), time.monotonic())
         if not processes:
             warnings.append("Process details unavailable. App labels may be truncated.")
+        elif abbreviated:
+            warnings.append("Full process names unavailable. Some app labels may be shortened.")
         prior_warnings = len(warnings)
         try:
             flows = _flows(raw, processes, warnings)

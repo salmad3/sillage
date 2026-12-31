@@ -216,6 +216,103 @@ class PollTests(unittest.TestCase):
             self.data[c._NETSTAT] = LINKS.replace("8000", "8410")
             self.assertEqual(self.sampler.sample()["interfaces"][0]["drx"], 10)
 
+    def test_stalled_process_listing_uses_fresh_accounting_rows_within_the_same_deadline(self):
+        with patch.object(c, "_run", self.data.__getitem__):
+            self.sampler.sample()
+        workers = []
+        release = threading.Event()
+        short = "54 47 9.1 3200 Sun Dec 20 15:48:45 2026 Renderer (A)\n"
+        self.data[c._NETTOP] = HEADER + TCP.replace("500,300,20", "550,300,20")
+
+        def read(cmd):
+            if cmd == c._PS:
+                workers.append(threading.current_thread())
+                release.wait(5)
+            if cmd == c._ACCOUNTING:
+                return short
+            return self.data[cmd]
+
+        try:
+            with patch.object(c, "_run", read):
+                start = time.perf_counter()
+                poll = self.sampler.sample()
+                self.assertLess(time.perf_counter() - start, 1.5)
+                self.assertTrue(poll["sources"]["networkRates"])
+                self.assertEqual(poll["flows"][0]["drx"], 50)
+                self.assertEqual(poll["flows"][0]["app"], "My Browser")
+                self.assertEqual(poll["processes"][0]["rss"], 3200 * 1024)
+                self.assertIsNone(poll["processes"][0]["system"])
+                self.assertTrue(poll["warnings"])
+                short = short.replace("15:48:45", "15:48:55")
+                self.data[c._NETTOP] = HEADER + TCP.replace("500,300,20", "650,300,20")
+                reused = self.sampler.sample()
+                self.assertEqual(reused["flows"][0]["app"], "Renderer (A)")
+                self.assertEqual(reused["flows"][0]["drx"], 0)
+        finally:
+            release.set()
+            for worker in workers:
+                worker.join(2)
+        self.assertEqual(len(workers), 1)
+        self.assertEqual(self.sampler._processes[54]["app"], "Renderer (A)")
+
+    def test_unavailable_accounting_rows_do_not_reuse_the_previous_process_table(self):
+        with patch.object(c, "_run", self.data.__getitem__):
+            self.sampler.sample()
+
+        def read(cmd):
+            if cmd[0] == "/bin/ps":
+                raise OSError("unavailable")
+            return self.data[cmd]
+
+        with patch.object(c, "_run", read):
+            missing = self.sampler.sample()
+        self.assertFalse(missing["processes"])
+        self.assertFalse(missing["sources"]["networkRates"])
+        self.assertTrue(missing["sources"]["physicalRates"])
+
+    def test_accounting_labels_require_the_same_lifetime_and_kernel_name(self):
+        row = "54 47 0 32 Sun Dec 20 15:48:45 2026 "
+        name = "Browser Renderer Helper"
+        previous = c._processes(row + "worker --argument", pending={})
+        previous[54].update(procnames.resolved("/A.app/bin/" + name, False))
+        for shown in (name, name[:16]):
+            current = c._processes(row + shown, previous, accounting=True)
+            self.assertEqual(current[54]["app"], "A")
+            self.assertIsNone(current[54]["system"])
+            restored = c._processes(row + "worker --argument", current, pending={})
+            self.assertEqual(restored[54]["name"], name)
+        for shown in (name[:15], "another process"):
+            current = c._processes(row + shown, previous, accounting=True)
+            self.assertEqual(current[54]["app"], shown)
+        changed = row.replace("15:48:45", "15:48:46")
+        self.assertEqual(c._processes(changed + name[:16], previous, accounting=True)[54]["app"], name[:16])
+
+    def test_full_process_listing_wins_while_accounting_read_is_in_flight(self):
+        started, release = threading.Event(), threading.Event()
+        workers = []
+
+        def read(cmd):
+            if cmd == c._PS:
+                started.wait(3)
+            if cmd == c._ACCOUNTING:
+                workers.append(threading.current_thread())
+                started.set()
+                release.wait(3)
+                return "54 47 0 32 Sun Dec 20 15:48:45 2026 Renderer"
+            return self.data[cmd]
+
+        try:
+            with patch.object(c, "_run", read):
+                poll = self.sampler.sample()
+                self.assertTrue(started.is_set())
+                self.assertFalse(poll["warnings"])
+        finally:
+            release.set()
+            for worker in workers:
+                worker.join(2)
+        self.assertEqual(poll["flows"][0]["app"], "My Browser")
+        self.assertEqual(self.sampler._processes[54]["app"], "My Browser")
+
     def test_stalled_executable_lookup_keeps_fresh_processes_and_socket_rates(self):
         release = threading.Event()
         workers, lookups = [], []
