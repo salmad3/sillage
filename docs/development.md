@@ -139,6 +139,8 @@ The Windows jobs check Packet Lab twice in each extracted x64 and ARM64 workbenc
 
 Both desktop tests hide the open Monitor with menu bar or tray rates off and watch the time axis advance twice without requesting a snapshot. A separate [sampling test](../qa/closing/sampling.py) keeps the native window minimized for five minutes on macOS, Windows x64 and Windows ARM64. It sends TCP traffic over loopback and repeatedly reads and flushes a scratch file. A second SQLite connection holds the write lock for 127 seconds. That stall once left 31 seconds unobserved when the queue filled.
 
+A read-only connection checks for new timestamps twice a second. Each reading must appear in history within 12 seconds, allowing for whole-second timestamps and any overlap with the deliberate lock. A late batch can fill every interval and still fail this check.
+
 Once the writer catches up, the test checks every interval from the last reading before the load through the first one after it. The target is three seconds. A single interval over 4.5 seconds, average drift above 5%, a reset or missing coverage fails the job. Each interval must include bytes from the test socket. The test checks physical counters where the runner exposes a hardware adapter. On macOS it also checks the longest gap between graph updates and the recording activity across pause and resume.
 
 Use the Mac closing test above to repeat the run. On Windows, set `SILLAGE_DESKTOP` to the extracted workbench directory and run `python -X utf8 -IB qa/closing/sampling.py`. Both tests instrument disposable copies and keep the temporary histories out of build artifacts.
@@ -198,6 +200,8 @@ Run `make test-portable` for the scripted decision loop, cancellation, redaction
 The [engine](../scope/engine.py) reads counters every three seconds. A separate worker saves each poll to [a recovery journal](../scope/pending.py) beside the history database. A lock on `history.sqlite` leaves `history.pending.sqlite` available. Its [field list](../scope/poll_codec.py) covers physical counters, processes and sockets. Browser events, command lines, executable paths and diagnostic messages stay out of the journal.
 
 The history writer commits up to eight waiting polls together. The next journal write retires committed timestamps. If Sillage exits between those commits, startup skips the timestamps already in history and restores the remaining measurements in order. Recovery observes the current retention window and finishes before live collection starts. The first live poll establishes a fresh baseline. The [crash test](../tests/test_history_recovery.py) exits a child process with the history database locked and checks the totals across two restarts.
+
+New socket and process records use adjacent keys in a randomly chosen, unused range. This limits how many index pages SQLite has to copy to its rollback journal during a burst. The writer tracks table sizes in memory with temporary triggers, so a rollback also restores the counts. It trims excess sockets and processes with each batch.
 
 Up to 100 polls can wait in memory. The first can stay unpacked and the rest share 16 MiB of compressed data. The journal allows space for one additional batch, with its own 16 MiB payload limit. At capacity the oldest records give way to new ones. After a gap, sampling starts a new baseline. Pause and Clear discard waiting polls. Quit leaves journaled measurements available for recovery.
 

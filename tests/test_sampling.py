@@ -7,7 +7,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "qa/closing"))
-from sampling import verify_history
+from sampling import observe_history, verify_history, verify_visibility
 
 
 class SamplingTests(unittest.TestCase):
@@ -59,6 +59,28 @@ class SamplingTests(unittest.TestCase):
         self.db.execute("UPDATE readings SET t=226,elapsed=0 WHERE t=228")
         with self.assertRaisesRegex(AssertionError, "wall 31s"):
             self.verify()
+
+    def test_visibility_excludes_only_the_injected_lock(self):
+        # The poll at 129 is already in progress when the lock starts.
+        # SQLite timestamps round down and the observer runs twice a second.
+        seen = {t: (257.5 if 129 <= t < 257 else t + 1.4) for t in range(99, 405, 3)}
+        self.assertLess(verify_visibility(self.db, seen, 100.25, 400.25, 130), 2)
+        for tick, caught_up in ((105, 121), (114, 257.5), (189, 277), (270, 382)):
+            with self.subTest(tick=tick), self.assertRaisesRegex(AssertionError, "History lag"):
+                delayed = {t: max(at, caught_up) if t >= tick else at for t, at in seen.items()}
+                verify_visibility(self.db, delayed, 100.25, 400.25, 130)
+
+    def test_visibility_records_batch_arrival_once_and_requires_every_poll(self):
+        seen = {}
+        observe_history(self.db, seen)
+        first = seen[210]
+        observe_history(self.db, seen)
+        self.assertEqual(seen[210], first)
+        self.assertEqual(seen[213], first)
+        self.assertEqual(len(seen), 102)
+        del seen[210]
+        with self.assertRaisesRegex(AssertionError, "Missing history observation"):
+            verify_visibility(self.db, seen, 100.25, 400.25, 130)
 
     def test_elapsed_must_cover_the_entire_span(self):
         self.db.execute("UPDATE readings SET elapsed=2.9")

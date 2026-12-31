@@ -18,6 +18,44 @@ DURATION = 300
 MIB = 1024 * 1024
 
 
+def observe_history(db, seen):
+    # Exhaust the cursor before waiting so the probe never holds a reader
+    # lock across ticks. Catch-up commits can make many polls visible at once.
+    rows = db.execute("SELECT t FROM readings WHERE t>? ORDER BY t LIMIT 128",
+                      (max(seen, default=0),)).fetchall()
+    observed = time.time()
+    seen.update((t, observed) for t, in rows)
+
+
+def watch_history(path, stop):
+    seen = {}
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.05)) as db:
+        while not stop.wait(.5):
+            try:
+                observe_history(db, seen)
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc) and "busy" not in str(exc):
+                    raise
+    return seen
+
+
+def verify_visibility(db, seen, start, end, blocked):
+    ticks = [t for t, in db.execute("SELECT t FROM readings WHERE t BETWEEN ? AND ?",
+                                    (int(start), int(end)))]
+    if not ticks or any(t not in seen for t in ticks):
+        raise AssertionError("Missing history observation during disk load")
+    worst = 0
+    for t in ticks:
+        # Allow for subsecond truncation. The stall marker ends after ingest,
+        # so exclude only the overlap with the scheduled 127-second lock.
+        overlap = max(0, min(seen[t], blocked + 127) - max(t + 1, blocked))
+        lag = seen[t] - (t + 1) - overlap
+        if lag > 12:
+            raise AssertionError(f"History lag {lag:.2f}s at {t-start:.1f}s into the load")
+        worst = max(worst, lag)
+    return worst
+
+
 def verify_history(db, start, end, port, physical):
     """Check every interval, including the two crossing the load boundaries."""
     rows = db.execute("""
@@ -134,13 +172,14 @@ def load(folder, process, traffic):
 def measure(folder, process, physical):
     with socket.create_server(("127.0.0.1", 0)) as server, \
             socket.create_connection(server.getsockname(), timeout=5) as sender, \
-            server.accept()[0] as receiver, ThreadPoolExecutor(max_workers=1) as pool:
+            server.accept()[0] as receiver, ThreadPoolExecutor(max_workers=2) as pool:
         receiver.settimeout(5)
         port = server.getsockname()[1]
         path = folder / "history.sqlite"
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
             stop = threading.Event()
             traffic = pool.submit(transfer, sender, receiver, stop)
+            observer = pool.submit(watch_history, path, stop)
             try:
                 start, end = load(folder, process, traffic)
                 # Let the writer catch up without requesting a dashboard refresh.
@@ -152,6 +191,8 @@ def measure(folder, process, physical):
             finally:
                 stop.set()
                 traffic.result()
+            seen = observer.result()
+            observe_history(db, seen)
             marker = folder / "stall-times"
             if not marker.is_file():
                 raise AssertionError("The test writer never completed its blocked transaction")
@@ -159,7 +200,9 @@ def measure(folder, process, physical):
             if not start < blocked < released < end or released - blocked < 126.9:
                 raise AssertionError("The SQLite writer did not stall for 127 seconds under load")
             summary = verify_history(db, start, end, port, physical)
-            print(f"Writer blocked {released-blocked:.1f}s. {summary}", flush=True)
+            lag = verify_visibility(db, seen, start, end, blocked)
+            print(f"Writer blocked {released-blocked:.1f}s. Maximum history lag outside the lock "
+                  f"{lag:.2f}s. {summary}", flush=True)
 
 
 def run(command, home, env, physical=True):
