@@ -40,6 +40,9 @@ from addresses import classify
 
 PERIOD = 3
 WRITE_BATCH = 8
+# Live catch-up can reuse dirty pages across several staging batches.
+MAX_CATCH_UP_POLLS = 48
+MAX_CATCH_UP_BYTES = 2 * 1024 * 1024
 # Five minutes at normal cadence. Only the first waiting poll stays unpacked.
 MAX_PENDING_POLLS = 100
 MAX_PENDING_BYTES = 16 * 1024 * 1024
@@ -142,6 +145,7 @@ class PollQueue:
         self._items.clear()
         self._bytes = 0
         self._lost = False
+        self._borrowed = 0
 
     def ready(self):
         return bool(self._items) and self._items[0].ready
@@ -152,21 +156,42 @@ class PollQueue:
     def append(self, epoch, reading, error, packed=None, *, stage=False):
         # One unusually large poll can still use the unpacked slot.
         if packed is not None and len(packed) > MAX_PENDING_BYTES:
-            if self._items:
-                self.clear()
-                self._lost = True
+            lost = self._lost or len(self) > self._borrowed
+            self.clear()
+            self._lost = lost
             packed = None
         size = len(packed) if packed is not None else 0
         while len(self) >= MAX_PENDING_POLLS or self._bytes + size > MAX_PENDING_BYTES:
             self.popleft()
-            self._lost = True
+            if self._borrowed:
+                # This reading is already in the writer's transaction.
+                self._borrowed -= 1
+            else:
+                self._lost = True
         self._items.append(Poll(epoch, packed if packed is not None else reading, error, not stage))
         self._bytes += size
 
-    def following(self, epoch, limit):
-        while limit and self.ready() and self._items[0].epoch == epoch and self._items[0].error is None:
-            yield self.popleft()
-            limit -= 1
+    def following(self, epoch, remaining):
+        if self._lost or self._borrowed >= len(self):
+            return None
+        item = self._items[self._borrowed]
+        if not item.ready or item.epoch != epoch or item.error is not None:
+            return None
+        if remaining is None:
+            return self.popleft()[1]
+        # Keep any extension inside the queue's count and byte limits until
+        # COMMIT. A blocked writer still has at most WRITE_BATCH polls outside
+        # the queue, which is the extra space reserved in the recovery journal.
+        if not isinstance(item.payload, bytes) or len(item.payload) > remaining:
+            return None
+        self._borrowed += 1
+        return item.payload
+
+    def finish(self, committed):
+        if committed:
+            for _ in range(self._borrowed):
+                self.popleft()
+        self._borrowed = 0
 
     def popleft(self):
         item = self._items.popleft()
@@ -1167,20 +1192,48 @@ class Engine:
         finally:
             self._batch = None
 
+    def _live_batch(self, epoch, reading, lost, waiting):
+        # The first write copies existing pages into SQLite's rollback journal.
+        # With a full batch waiting, amortize that cost across the usual eight
+        # polls. Budget one sampling period after the first write for catch-up.
+        limit = min(waiting + 1, MAX_CATCH_UP_POLLS)
+        deadline = time.monotonic() + PERIOD
+        yield reading, lost
+        if lost or limit == 1:
+            return
+        if limit >= WRITE_BATCH:
+            deadline = time.monotonic() + PERIOD
+        remaining = MAX_CATCH_UP_BYTES
+        for count in range(1, limit):
+            if (limit < WRITE_BATCH or count >= WRITE_BATCH) and time.monotonic() >= deadline:
+                return
+            if isinstance(reading, bytes):
+                remaining -= len(reading)
+            with self._polls:
+                if self._stops or self.done.is_set() or self.epoch != epoch or not self.live:
+                    return
+                reading = self._pending.following(epoch, remaining if count >= WRITE_BATCH else None)
+            if reading is None:
+                return
+            # Never hold the collector condition across an ingest or commit.
+            yield reading, False
+
     def _write_poll(self, epoch, reading, error, lost):
         try:
             with self.lock:
                 with self._polls:
                     if self.done.is_set() or self._stops or not self.live or self.epoch != epoch:
                         return
-                    if error is None:
-                        polls = [(reading, lost)]
-                        polls.extend((r, gap) for _, r, _, gap in
-                                     self._pending.following(epoch, 0 if lost else WRITE_BATCH - 1))
+                    waiting = len(self._pending)
                 if error is None:
-                    saved = self._save_polls(polls)
-                    with self._polls:
-                        self._acknowledged.update(saved)
+                    saved = None
+                    try:
+                        saved = self._save_polls(self._live_batch(epoch, reading, lost, waiting))
+                    finally:
+                        with self._polls:
+                            self._pending.finish(saved is not None)
+                            if saved:
+                                self._acknowledged.update(saved)
                     self.error = ""
                     # Catch up by wall time, not by rerunning maintenance for
                     # every minute the writer spent waiting on disk.

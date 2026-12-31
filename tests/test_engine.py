@@ -10,6 +10,7 @@ import tempfile
 import time
 import threading
 import unittest
+import zlib
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -1059,6 +1060,174 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.e.val("SELECT COUNT(*) FROM readings"), 5)
         self.assertEqual(self.e.val("SELECT MIN(t) FROM detail_ticks"), self.t)
         self.assertEqual(self.e.last_prune, CLOCK)
+
+    def queue_backlog(self, count, *, stage_last=False, **fields):
+        self.put(0, **fields)
+        self.t += count * 3
+        total = 0
+        for i in range(1, count + 1):
+            tick = sample(CLOCK + i * 3, **fields)
+            packed = zlib.compress(json.dumps(tick).encode(), 1)
+            total += len(packed)
+            self.e._pending.append(0, tick, None, packed, stage=stage_last and i == count)
+        return total
+
+    def test_catch_up_shares_rollback_pages_across_a_staged_backlog(self):
+        # A 127-second lock leaves 42 full polls waiting. Count actual journal
+        # pages, so the test also detects repeated writes on a fast drive.
+        tasks = [process(pid=i + 100) for i in range(900)]
+        sockets = [flow(port=i + 1000) for i in range(240)]
+        self.queue_backlog(42, processes=tasks, flows=sockets)
+        page = self.e.val("PRAGMA page_size")
+        pages = self.e.val("PRAGMA page_count")
+        journal = self.e.history_path.with_suffix(".sqlite-journal")
+        sizes = []
+        boundary = self.e._write_boundary
+
+        def observe(sql):
+            if sql == "BEGIN IMMEDIATE":
+                # A slow first write must not turn the backlog into one
+                # transaction (and one new rollback journal) per reading.
+                clock.monotonic.return_value += 4
+            if sql == "COMMIT":
+                sizes.append(journal.stat().st_size)
+            boundary(sql)
+
+        with patch.object(self.e, "_write_boundary", observe), patch.object(engine, "time") as clock:
+            clock.monotonic.return_value = 0
+            while self.e._pending:
+                self.e._write_poll(*self.e._pending.popleft())
+                self.assertEqual(self.e.error, "")
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM readings"), 43)
+        for table in ("connections", "activity", "socket_delta"):
+            self.assertEqual(self.e.val("SELECT SUM(tx) FROM " + table), 42 * 240 * 300)
+        self.assertEqual(self.e.val("SELECT MIN(last) FROM tasks"), CLOCK + 120)
+        self.assertTrue(sizes)
+        self.assertLess(sum(sizes), pages * page * 2)
+
+    def test_slow_ingest_commits_without_taking_the_rest_of_the_queue(self):
+        self.queue_backlog(4)
+        ingest = self.e.ingest
+
+        def slow(poll):
+            ingest(poll)
+            clock.monotonic.return_value += engine.PERIOD
+
+        with patch.object(engine, "time") as clock, patch.object(self.e, "ingest", slow):
+            clock.monotonic.return_value = 0
+            self.e._write_poll(*self.e._pending.popleft())
+        self.assertEqual(self.e._acknowledged, {CLOCK + 3})
+        self.assertEqual(self.e.val("SELECT MAX(t) FROM readings"), CLOCK + 3)
+        self.assertEqual(len(self.e._pending), 3)
+        self.e._write_poll(*self.e._pending.popleft())
+        self.assertEqual(self.e.val("SELECT SUM(tx) FROM connections"), 1200)
+
+    def test_extended_commit_preserves_the_recovery_window_and_rolls_back(self):
+        self.queue_backlog(12)
+        pending = self.e._pending
+        records = [(t, engine.poll_codec.pack(sample(t)), False) for t in range(CLOCK + 3, self.t + 1, 3)]
+        self.e._journal.stage(records, (), CLOCK, engine.MAX_PENDING_POLLS, engine.MAX_PENDING_BYTES)
+        boundary = self.e._write_boundary
+        queued = []
+
+        def fail(sql):
+            if sql == "COMMIT":
+                queued.append(len(pending))
+                raise sqlite3.OperationalError("disk full")
+            boundary(sql)
+
+        with patch.object(self.e, "_write_boundary", fail):
+            self.e._write_poll(*pending.popleft())
+        self.assertEqual(queued, [4])
+        self.assertIn("interrupted", self.e.error)
+        self.assertEqual(self.e.val("SELECT MAX(t) FROM readings"), CLOCK)
+        self.assertFalse(self.e._acknowledged)
+        waiting = [json.loads(zlib.decompress(pending.popleft()[1]))["ts"] for _ in range(len(pending))]
+        self.assertEqual(waiting, [CLOCK + 3 * i for i in range(9, 13)])
+        self.e.stop()
+        self.e = replay_engine(self.tmp.name)
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM readings"), 13)
+        for table in ("connections", "activity", "socket_delta"):
+            self.assertEqual(self.e.val("SELECT SUM(tx) FROM " + table), 12 * 300)
+
+    def test_catch_up_stops_extending_once_the_time_budget_is_spent(self):
+        self.queue_backlog(12)
+        ingest = self.e.ingest
+
+        def costly(poll):
+            ingest(poll)
+            if poll["ts"] == CLOCK + 24:
+                clock.monotonic.return_value += engine.PERIOD
+
+        with patch.object(engine, "time") as clock, patch.object(self.e, "ingest", costly):
+            clock.monotonic.return_value = 0
+            self.e._write_poll(*self.e._pending.popleft())
+        self.assertEqual(self.e.val("SELECT MAX(t) FROM readings"), CLOCK + 24)
+        self.assertEqual(len(self.e._pending), 4)
+
+    def test_catch_up_caps_the_transaction_even_if_more_polls_are_ready(self):
+        self.queue_backlog(50)
+        self.e._write_poll(*self.e._pending.popleft())
+        self.assertEqual(self.e.val("SELECT MAX(t) FROM readings"), CLOCK + 48 * 3)
+        self.assertEqual(len(self.e._pending), 2)
+
+    def test_pause_during_extended_commit_discards_waiting_polls(self):
+        self.queue_backlog(12)
+        ingest = self.e.ingest
+
+        def pause(poll):
+            ingest(poll)
+            if poll["ts"] == CLOCK + 27:
+                self.e._hold_polls()
+
+        try:
+            with patch.object(self.e, "ingest", pause):
+                self.e._write_poll(*self.e._pending.popleft())
+            self.assertFalse(self.e._pending)
+            self.assertEqual(self.e.val("SELECT MAX(t) FROM readings"), CLOCK + 27)
+        finally:
+            self.e._release_polls()
+
+    def test_catch_up_never_takes_an_unstaged_or_over_budget_reading(self):
+        total = self.queue_backlog(10, stage_last=True)
+        pending = self.e._pending
+        with patch.object(engine, "MAX_CATCH_UP_BYTES", total // 2):
+            self.e._write_poll(*pending.popleft())
+        self.assertEqual(self.e.val("SELECT MAX(t) FROM readings"), CLOCK + 24)
+        self.e._write_poll(*pending.popleft())
+        self.assertEqual(self.e.val("SELECT MAX(t) FROM readings"), CLOCK + 27)
+        self.assertEqual(len(pending), 1)
+        self.assertFalse(pending.ready())
+
+    def test_late_queue_overflow_does_not_discard_a_new_poll_at_commit(self):
+        self.queue_backlog(12)
+        pending = self.e._pending
+        boundary = self.e._write_boundary
+
+        def arrive(sql):
+            if sql == "COMMIT":
+                with patch.object(engine, "MAX_PENDING_POLLS", 4):
+                    pending.append(0, sample(CLOCK + 39), None)
+            boundary(sql)
+
+        with patch.object(self.e, "_write_boundary", arrive):
+            self.e._write_poll(*pending.popleft())
+        self.assertEqual(self.e.val("SELECT MAX(t) FROM readings"), CLOCK + 36)
+        self.assertEqual(len(pending), 1)
+        self.e._write_poll(*pending.popleft())
+        self.assertEqual(self.e.val("SELECT SUM(tx) FROM connections"), 13 * 300)
+
+    def test_oversized_arrival_only_marks_a_gap_for_unwritten_polls(self):
+        for waiting in (0, 1):
+            pending = engine.PollQueue()
+            for _ in range(2 + waiting):
+                pending.append(0, {}, None, b"a")
+            for _ in range(2):
+                self.assertEqual(pending.following(0, 10), b"a")
+            with patch.object(engine, "MAX_PENDING_BYTES", 4):
+                pending.append(0, {"new": True}, None, b"large")
+            pending.finish(True)
+            self.assertEqual(pending.popleft(), (0, {"new": True}, None, bool(waiting)))
 
     def test_catch_up_batches_commits_and_runs_retention_once(self):
         self.put(0)
