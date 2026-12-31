@@ -18,10 +18,11 @@ class SamplingTests(unittest.TestCase):
             CREATE TABLE readings(t INTEGER PRIMARY KEY, elapsed REAL);
             CREATE TABLE detail_ticks(t INTEGER PRIMARY KEY);
             CREATE TABLE interface_gaps(t INTEGER PRIMARY KEY);
-            CREATE TABLE connections(id TEXT PRIMARY KEY, pid INTEGER, proto TEXT, rport INTEGER);
+            CREATE TABLE connections(id TEXT PRIMARY KEY, pid INTEGER, proto TEXT,
+                                     local TEXT, lport INTEGER, remote TEXT, rport INTEGER);
             CREATE TABLE socket_delta(t INTEGER, session TEXT, tx INTEGER);
         """)
-        self.db.execute("INSERT INTO connections VALUES('a',?,'TCP',1234)", (os.getpid(),))
+        self.db.execute("INSERT INTO connections VALUES('a',?,'TCP','127.0.0.1',4321,'127.0.0.1',1234)", (os.getpid(),))
         self.seed(3)
 
     def seed(self, period):
@@ -31,7 +32,7 @@ class SamplingTests(unittest.TestCase):
         self.db.execute("INSERT INTO socket_delta SELECT t,'a',1024 FROM readings")
 
     def verify(self, physical=True):
-        return verify_history(self.db, 100.25, 400.25, 1234, physical)
+        return verify_history(self.db, 100.25, 400.25, 4321, 1234, physical)
 
     def test_rounding_can_alternate_two_and_four_second_ticks(self):
         self.db.execute("UPDATE readings SET t=148,elapsed=3.1 WHERE t=147")
@@ -87,6 +88,12 @@ class SamplingTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self.verify()
 
+    def test_late_readings_cannot_cancel_earlier_drift(self):
+        self.db.execute("UPDATE readings SET elapsed=3.7 WHERE t BETWEEN 150 AND 207")
+        self.db.execute("UPDATE readings SET elapsed=2.3 WHERE t BETWEEN 210 AND 267")
+        with self.assertRaisesRegex(AssertionError, "recorded span"):
+            self.verify()
+
     def test_persistent_four_second_cadence_fails_without_missing_rows(self):
         for table in ("readings", "detail_ticks", "socket_delta"):
             self.db.execute(f"DELETE FROM {table}")
@@ -107,11 +114,16 @@ class SamplingTests(unittest.TestCase):
 
     def test_missing_socket_coverage(self):
         self.db.execute("DELETE FROM detail_ticks WHERE t=135")
-        with self.assertRaises(AssertionError):
+        with self.assertRaisesRegex(AssertionError, "Missing socket coverage at 34.8s"):
             self.verify()
 
     def test_unrelated_bytes_cannot_mask_a_missing_transfer(self):
-        self.db.execute("INSERT INTO connections VALUES('b',0,'TCP',1234)")
         self.db.execute("UPDATE socket_delta SET session='b' WHERE t=195")
-        with self.assertRaises(AssertionError):
-            self.verify()
+        for change in ("pid=0", "proto='UDP'", "local='127.0.0.2'", "lport=4322",
+                       "remote='127.0.0.2'", "rport=1235"):
+            with self.subTest(change=change):
+                self.db.execute("""INSERT OR REPLACE INTO connections
+                    SELECT 'b',pid,proto,local,lport,remote,rport FROM connections WHERE id='a'""")
+                self.db.execute(f"UPDATE connections SET {change} WHERE id='b'")
+                with self.assertRaisesRegex(AssertionError, "Missing loopback bytes at 94.8s"):
+                    self.verify()

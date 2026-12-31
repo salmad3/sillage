@@ -12,6 +12,13 @@ import workbench
 
 class SlowHistory(workbench.Engine):
     def ingest(self, sample):
+        # Note the first missing source separately from a healthy idle poll.
+        if sample["elapsed"] > 0:
+            for source in ("processes", "network", "networkRates"):
+                if sample["sources"].get(source) is False:
+                    marker = self.base / ("missing-" + source)
+                    if not marker.exists():
+                        marker.write_text(str(sample["ts"]))
         signal = self.base / "stall-history"
         if not signal.exists():
             return super().ingest(sample)

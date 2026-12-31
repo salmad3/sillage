@@ -56,22 +56,25 @@ def verify_visibility(db, seen, start, end, blocked):
     return worst
 
 
-def verify_history(db, start, end, port, physical):
+def verify_history(db, start, end, sender_port, port, physical):
     """Check every interval, including the two crossing the load boundaries."""
     rows = db.execute("""
         SELECT r.t, r.elapsed, i.t IS NOT NULL, d.t IS NOT NULL,
                EXISTS (SELECT 1 FROM socket_delta s JOIN connections c ON c.id=s.session
-                       WHERE s.t=r.t AND c.pid=? AND c.proto='TCP' AND c.rport=? AND s.tx>0)
+                       WHERE s.t=r.t AND c.pid=? AND c.proto='TCP'
+                         AND c.local='127.0.0.1' AND c.lport=?
+                         AND c.remote='127.0.0.1' AND c.rport=? AND s.tx>0)
         FROM readings r LEFT JOIN interface_gaps i ON i.t=r.t LEFT JOIN detail_ticks d ON d.t=r.t
         WHERE r.t BETWEEN (SELECT MAX(t) FROM readings WHERE t<?)
                       AND (SELECT MIN(t) FROM readings WHERE t>?)
         ORDER BY r.t
-    """, (os.getpid(), port, int(start), int(end))).fetchall()
+    """, (os.getpid(), sender_port, port, int(start), int(end))).fetchall()
     if len(rows) < 2:
         raise AssertionError("Missing a reading before or after the load")
     # A VM can have only software adapters. A change in coverage still fails.
     physical = physical or any(not row[2] for row in rows)
     elapsed = []
+    span = 0.0
     for prev, (t, seconds, missing, detail, transfer) in zip(rows, rows[1:]):
         # t is truncated to whole seconds. elapsed uses the monotonic clock.
         gap = t - prev[0]
@@ -80,11 +83,15 @@ def verify_history(db, start, end, port, physical):
             raise AssertionError(f"Sampling gap {offset}: wall {gap}s, elapsed {seconds:.3f}s")
         if missing and physical:
             raise AssertionError(f"Physical counters unavailable {offset}")
-        if not detail or not transfer:
-            raise AssertionError(f"Missing socket coverage or loopback bytes {offset}")
+        if not detail:
+            raise AssertionError(f"Missing socket coverage at {offset}")
+        if not transfer:
+            raise AssertionError(f"Missing loopback bytes at {offset}")
+        # Opposite timing errors can cancel out by the end of the run.
+        span += seconds
+        if abs(span - (t - rows[0][0])) >= 1.01:
+            raise AssertionError(f"Elapsed times do not cover the recorded span at {offset}")
         elapsed.append(seconds)
-    if abs(sum(elapsed) - (rows[-1][0] - rows[0][0])) >= 1.01:
-        raise AssertionError("Elapsed times do not cover the recorded span")
     if statistics.mean(elapsed) > 3.15:
         raise AssertionError("Sustained sampling drift above 5%")
     return (f"{len(elapsed)} intervals, median {statistics.median(elapsed):.3f}s, "
@@ -103,6 +110,7 @@ def transfer(sender, receiver, stop):
     # A slow flush must not starve the test socket and impersonate a lost poll.
     payload = bytes(16384)
     last = time.monotonic()
+    longest = 0
     while not stop.is_set():
         sender.sendall(payload)
         pending = len(payload)
@@ -112,10 +120,12 @@ def transfer(sender, receiver, stop):
                 raise AssertionError("Loopback peer disconnected")
             pending -= len(chunk)
         now = time.monotonic()
-        if now - last > 2:
+        longest = max(longest, now - last)
+        if longest > 2:
             raise AssertionError("Test traffic generator stalled")
         last = now
         stop.wait(.1)
+    return longest
 
 
 def load(folder, process, traffic):
@@ -190,7 +200,8 @@ def measure(folder, process, physical):
                     time.sleep(.2)
             finally:
                 stop.set()
-                traffic.result()
+                longest = traffic.result()
+            print(f"Longest interval between loopback transfers: {longest:.3f}s")
             seen = observer.result()
             observe_history(db, seen)
             marker = folder / "stall-times"
@@ -199,7 +210,14 @@ def measure(folder, process, physical):
             blocked, released = map(float, marker.read_text().split())
             if not start < blocked < released < end or released - blocked < 126.9:
                 raise AssertionError("The SQLite writer did not stall for 127 seconds under load")
-            summary = verify_history(db, start, end, port, physical)
+            # Only the disposable probe emits these fixed source names. Never
+            # dump the desktop pipe or process and connection rows into CI.
+            for source in ("processes", "network", "networkRates"):
+                marker = folder / ("missing-" + source)
+                if marker.exists():
+                    offset = float(marker.read_text()) - start
+                    print(f"First unavailable {source} sample at {offset:.1f}s")
+            summary = verify_history(db, start, end, sender.getsockname()[1], port, physical)
             lag = verify_visibility(db, seen, start, end, blocked)
             print(f"Writer blocked {released-blocked:.1f}s. Maximum history lag outside the lock "
                   f"{lag:.2f}s. {summary}", flush=True)

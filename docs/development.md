@@ -141,7 +141,7 @@ Both desktop tests hide the open Monitor with menu bar or tray rates off and wat
 
 A read-only connection checks for new timestamps twice a second. Each reading must appear in history within 12 seconds, allowing for whole-second timestamps and any overlap with the deliberate lock. A late batch can fill every interval and still fail this check.
 
-Once the writer catches up, the test checks every interval from the last reading before the load through the first one after it. The target is three seconds. A single interval over 4.5 seconds, average drift above 5%, a reset or missing coverage fails the job. Each interval must include bytes from the test socket. The test checks physical counters where the runner exposes a hardware adapter.
+Once the writer catches up, the test checks every interval from the last reading before the load through the first one after it. The target is three seconds. A single interval over 4.5 seconds, average drift above 5%, a reset or missing coverage fails the job. Each interval must include bytes sent by the test process over the same loopback connection. The test matches both addresses and ports, checks elapsed time against the clock at every reading and reports gaps in socket coverage separately from missing transfers. The test checks physical counters where the runner exposes a hardware adapter.
 
 On macOS the [window test](../tests/test_closing_live.py) also checks that recording stops on pause and resumes with a new activity. It allows up to 12 seconds between graph updates. At each update it measures the age of the latest reading. The median must stay at or below 1.5 seconds and the 95th percentile at or below 2 seconds.
 
