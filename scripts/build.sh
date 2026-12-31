@@ -49,7 +49,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleVersion</key><string>24</string>
+    <key>CFBundleVersion</key><string>25</string>
     <key>CFBundleShortVersionString</key><string>${release%%-*}</string>
     <key>SillageReleaseVersion</key><string>$release</string>
     <key>SillageWindowTitle</key><string>$title</string>

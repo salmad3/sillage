@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Changes](#see-what-changed) · [Review](#review-unusual-activity) · [Local AI](#use-the-local-investigator) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Runs](#record-a-command) · [Privacy](#coverage-and-privacy)
 
-[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 1.0.0 Beta 2, Site Inspector 1.5.3 and [Precision 1.6.5](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
+[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 1.0.0 Beta 3, Site Inspector 1.5.3 and [Precision 1.6.5](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -10,9 +10,11 @@ Screenshots in this guide use fictional apps and simulated traffic.
 
 ## Upgrade Sillage
 
-Install Beta 2 manually if you use Beta 1 or Sillage 2.x. The first beta restarted the version series at 1.0.0, so the new build has a lower number than 2.x.
+Install Beta 3 manually if you use an earlier beta or Sillage 2.x. The first beta restarted the version series at 1.0.0, so the new build has a lower number than 2.x.
 
-[Verify the new ZIP](#verify-a-download) and quit Sillage before replacing the app. Open the new version under the same account to continue using your local history. Sillage stores the database outside the application folder.
+[Verify the new ZIP](#verify-a-download). If Beta 2 shows **Graph only**, wait for history to catch up. Quitting Beta 2 discards readings still waiting in memory.
+
+Quit Sillage before replacing the app. Open the new version under the same account to continue using your local history. Sillage stores the database outside the application folder.
 
 - On macOS, replace `Sillage.app` in `~/Applications`.
 - On Windows, extract the entire ZIP into a new folder and open `Sillage.exe` there. If you use the full [Packet Lab](../packages/windows/workbench.md#packet-lab), run **Set up Packet Lab.cmd** in the new folder with Sillage closed. Before removing the old folder, update any `PATH` entry and the Python and adapter paths in your MCP clients.
@@ -30,11 +32,11 @@ The first time you close the window, Sillage asks whether to keep recording. **S
 
 ## Start with an unexpected transfer
 
-**Graph only** means the physical traffic graph is ahead of saved history. Hover over the status to compare the two times. App details, peak searches and investigations use saved readings.
+The physical traffic graph keeps updating while the window is minimized, even with menu bar or tray rates off. Each reading shows the same rate live and in history. A longer interval shows the total bytes transferred divided by the measured time.
 
-If you use the **Beta 2 download**, wait for history to catch up before pausing or quitting. Both actions discard readings still waiting in memory.
+**Graph only** means the graph is ahead of saved history. Hover over the status to compare the two times. App details, peak searches, exports and investigations use saved readings.
 
-**Current source builds** keep a private recovery journal beside your history. After a quit or unexpected exit, Sillage restores journaled readings automatically the next time you open it. The journal follows your history window. **Pause** discards pending readings, and **Clear history** removes both pending and saved readings.
+Beta 3 keeps a [recovery journal](#coverage-and-privacy) beside your history. When you reopen Sillage, it restores readings from the journal, even after an unexpected exit. If you see **Recovery unavailable**, wait for history to catch up before quitting. **Pause** discards pending readings. Use **Freeze view** to hold a value on screen while recording continues.
 
 The queue holds up to 100 readings, about five minutes at the usual pace. A busy computer can reach the size limit sooner. If the queue fills, older readings can be lost. If the disk itself stalls, the live graph can briefly show a reading before the journal has saved it.
 
@@ -94,7 +96,9 @@ Select an app, a company or a network to follow its lines. The details below the
 
 Your own traffic doesn’t show which networks carry it, so Sillage has to ask. **Trace the routes** sends test messages to one address of each company on the map, up to 24 of them. They are the kind that `ping` sends, at most 48 for each address, and hold no information about you. Each router on the way can reply that a message stopped there. Its address shows who runs it.
 
-Sillage traces only when you choose the button, and only to addresses that an app has already contacted. The routes stay in memory. Sillage forgets them when you quit, clear the history, pause, sleep or switch to a network with different local addresses or adapters. If your route changes without either signal, choose **Trace again**. A failed trace leaves that address without a route. Pausing stops a trace that is still running.
+Opening the map sends no probes. Sillage traces routes to addresses your apps have used when you choose **Trace the routes**, [start a slowness check](#find-out-why-something-is-slow) or [enable Provider history](#keep-a-provider-history).
+
+The routes stay in memory. Sillage forgets them when you quit, clear the history, pause, sleep or switch to a network with different local addresses or adapters. If your route changes without either signal, choose **Trace again**. A failed trace leaves that address without a route. Pausing stops a trace that is still running.
 
 ### What a route can tell you
 
@@ -113,7 +117,7 @@ Sillage sees the traffic of this computer only. Other devices on your network do
 2. Choose the company that feels slow, or **Everything**.
 3. Choose **Start the check** and keep using your computer as you were.
 
-The check sends small test messages for about 15 seconds. They go to one address of each company, for up to six companies that your apps used in the last hour. Some stop at your router or your provider on the way, which shows how long that part takes. The first check on a network also traces the routes. Nothing is sent until you start the check, and **Stop** or pausing ends it.
+The check sends small test messages for about 15 seconds. They go to one address of each company, for up to six companies that your apps used in the last hour. Some stop at your router or your provider on the way, which shows how long that part takes. Sillage traces the route if it has no route for that address on this network or if traffic to the address has switched into or out of a tunnel. Nothing is sent until you start the check, and **Stop** or pausing ends it.
 
 | Result | What the answers showed | What to try |
 |---|---|---|
@@ -559,20 +563,20 @@ Sillage saves program names, addresses, ports, times and byte counts. It never s
 
 ## Verify a download
 
-Save [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.2/SHA256SUMS) alongside the ZIP and open a terminal in that folder. On a Mac, calculate the checksum with `shasum`.
+Save [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.3/SHA256SUMS) alongside the ZIP and open a terminal in that folder. On a Mac, calculate the checksum with `shasum`.
 
 ```sh
-shasum -a 256 Sillage-1.0.0-beta.2-macos-universal.zip
+shasum -a 256 Sillage-1.0.0-beta.3-macos-universal.zip
 ```
 
 On Windows, run the PowerShell command for the ZIP you downloaded.
 
 ```powershell
 # Intel or AMD
-Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.2-windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.3-windows-x64.zip
 
 # Windows on Arm
-Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.2-windows-arm64.zip
+Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.3-windows-arm64.zip
 ```
 
 Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignoring letter case. If the values differ, discard the ZIP. A match confirms that your file agrees with the published checksum. It cannot authenticate the publisher.
@@ -587,5 +591,6 @@ Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignor
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 2,000,000 nonzero socket changes, 500,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
 - [Changes](#see-what-changed) keeps a separate daily record for 90 days. It holds app and product names, network owners, times, byte counts and versions, without addresses. [Clearing history or choosing a shorter setting](#what-the-daily-record-holds) erases it.
 - [Provider history](#keep-a-provider-history) holds the times it watched, the times of trouble, how long answers took, your provider’s name and the name of an app that filled the connection. It holds no addresses, sites or companies.
-- Sillage keeps history in a [local database](development.md#desktop-build). Windows stores it in `%LOCALAPPDATA%\Sillage` with access for the account, administrators and SYSTEM. It has no separate database encryption. **Settings → Clear history** deletes activity, the daily record, [recorded runs](#record-a-command), pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
+- Sillage stores [`history.sqlite`](development.md#desktop-build) and its recovery journal, `history.pending.sqlite`, in the same folder. On Windows, the folder is `%LOCALAPPDATA%\Sillage` with access for the account, administrators and SYSTEM. Neither file has separate encryption. The journal follows your retention setting and can contain process names, addresses, ports, times and counters. It excludes browser events and command lines.
+- **Settings → Clear history** deletes pending readings, saved activity, the daily record, [recorded runs](#record-a-command), pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
 - To remove Sillage, first turn off the extension link and remove its extension if installed. Quit the app, then remove the application and its data folder. The Windows packet tools live inside the extracted application folder. On macOS, Wireshark and Zeek remain separate.

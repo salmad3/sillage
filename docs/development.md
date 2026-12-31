@@ -24,7 +24,7 @@ The engine uses the Python standard library. The app looks for `/opt/homebrew/bi
 
 Open [the workbench primitives](design.html) locally to try the selection, focus and approval states with synthetic data. The reference and dashboard share [the same styles](../web/primitives.css).
 
-The [Mac release script](../scripts/macos.py) builds a universal executable for Apple silicon and Intel. It signs the combined app, packages Precision beside it and verifies both architectures after extraction. Run `make macos-release` for the same ZIP format as the public download.
+The [Mac release script](../scripts/macos.py) builds a universal executable for Apple silicon and Intel. It signs the combined app, packages Precision beside it and verifies both architectures after extraction. Run `make macos-release` for the same ZIP format as the public download. If verification reports incorrect executable permissions, check your shell’s file creation mask. The release build expects `022`.
 
 ### Windows
 
@@ -87,7 +87,7 @@ The [packager](../scripts/bundle.py) lists shared files once and adds only the f
 
 ## Desktop releases
 
-[`VERSION`](../VERSION) holds the release number. For example, `1.0.0-beta.2` appears as **Sillage 1.0.0 Beta 2** in both title bars. Increment the last number for each beta. For the stable release, use `1.0.0`. The Mac bundle and Windows file versions use the numeric part. Increment the Mac build number in [build.sh](../scripts/build.sh) for each distribution.
+[`VERSION`](../VERSION) holds the release number. For example, `1.0.0-beta.3` appears as **Sillage 1.0.0 Beta 3** in both title bars. Increment the last number for each beta. For the stable release, use `1.0.0`. The Mac bundle and Windows file versions use the numeric part. Increment the Mac build number in [build.sh](../scripts/build.sh) for each distribution.
 
 The Windows workbench packages [its guide](../packages/windows/workbench.md) as `README.md`. Update it alongside the [download links](../README.md#install) and [checksums](guide.md#verify-a-download) before building a release. Use the three desktop ZIPs from a single successful [Actions run](../.github/workflows/ci.yml) and tag the exact commit it tested. Publish the inner ZIPs under their versioned filenames and calculate `SHA256SUMS` over those files. For a beta, include the suffix in the tag and filenames and mark the GitHub release as a prerelease.
 
@@ -141,7 +141,9 @@ Both desktop tests hide the open Monitor with menu bar or tray rates off and wat
 
 A read-only connection checks for new timestamps twice a second. Each reading must appear in history within 12 seconds, allowing for whole-second timestamps and any overlap with the deliberate lock. A late batch can fill every interval and still fail this check.
 
-Once the writer catches up, the test checks every interval from the last reading before the load through the first one after it. The target is three seconds. A single interval over 4.5 seconds, average drift above 5%, a reset or missing coverage fails the job. Each interval must include bytes from the test socket. The test checks physical counters where the runner exposes a hardware adapter. On macOS it also checks the longest gap between graph updates and the recording activity across pause and resume.
+Once the writer catches up, the test checks every interval from the last reading before the load through the first one after it. The target is three seconds. A single interval over 4.5 seconds, average drift above 5%, a reset or missing coverage fails the job. Each interval must include bytes from the test socket. The test checks physical counters where the runner exposes a hardware adapter.
+
+On macOS the [window test](../tests/test_closing_live.py) also checks that recording stops on pause and resumes with a new activity. It allows up to 12 seconds between graph updates. At each update it measures the age of the latest reading. The median must stay at or below 1.5 seconds and the 95th percentile at or below 2 seconds.
 
 Use the Mac closing test above to repeat the run. On Windows, set `SILLAGE_DESKTOP` to the extracted workbench directory and run `python -X utf8 -IB qa/closing/sampling.py`. Both tests instrument disposable copies and keep the temporary histories out of build artifacts.
 

@@ -1,4 +1,4 @@
-# Sillage 1.0.0 Beta 2
+# Sillage 1.0.0 Beta 3
 
 Sillage is a local network monitor that shows where your apps connect and how much they send and receive. You can trace a spike back to the connections that carried the traffic, even after the app has quit.
 
@@ -15,15 +15,15 @@ Sillage is a local network monitor that shows where your apps connect and how mu
 
 ## Install
 
-[Sillage 1.0.0 Beta 2](https://github.com/salmad3/sillage/releases/tag/v1.0.0-beta.2) includes the desktop app, Site Inspector and the optional Precision extension. On both platforms, you can investigate spikes and alerts or [record a command](docs/guide.md#record-a-command). Only [Run local AI](docs/guide.md#use-the-local-investigator) needs a separate model.
+[Sillage 1.0.0 Beta 3](https://github.com/salmad3/sillage/releases/tag/v1.0.0-beta.3) includes the desktop app, Site Inspector and the optional Precision extension. On both platforms, you can investigate spikes and alerts or [record a command](docs/guide.md#record-a-command). Only [Run local AI](docs/guide.md#use-the-local-investigator) needs a separate model.
 
 | Download | System |
 | --- | --- |
-| [Mac · Universal](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.2/Sillage-1.0.0-beta.2-macos-universal.zip) | Apple silicon or Intel, macOS 13 or later |
-| [Windows · x64](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.2/Sillage-1.0.0-beta.2-windows-x64.zip) | Intel or AMD |
-| [Windows · ARM64](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.2/Sillage-1.0.0-beta.2-windows-arm64.zip) | Windows 11 on Arm |
+| [Mac · Universal](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.3/Sillage-1.0.0-beta.3-macos-universal.zip) | Apple silicon or Intel, macOS 13 or later |
+| [Windows · x64](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.3/Sillage-1.0.0-beta.3-windows-x64.zip) | Intel or AMD |
+| [Windows · ARM64](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.3/Sillage-1.0.0-beta.3-windows-arm64.zip) | Windows 11 on Arm |
 
-[Verify your ZIP](docs/guide.md#verify-a-download) against the [SHA-256 checksums](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.2/SHA256SUMS). If you use Beta 1 or Sillage 2.x, [quit Sillage before upgrading](docs/guide.md#upgrade-sillage). Open Beta 2 under the same account to keep your history.
+[Verify your ZIP](docs/guide.md#verify-a-download) against the [SHA-256 checksums](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.3/SHA256SUMS). If you already use Sillage, [check the upgrade steps](docs/guide.md#upgrade-sillage) before quitting. Open Beta 3 under the same account to keep your local history.
 
 ### macOS
 
@@ -47,11 +47,11 @@ Opening Sillage starts monitoring. Rates appear after the second sample, about t
 
 ## Follow a transfer
 
-Beta 2 keeps sampling while the disk is busy, even with the window minimized. If you see [**Graph only**](docs/guide.md#start-with-an-unexpected-transfer), wait for history to catch up before investigating the latest spike.
+The graph keeps updating while the window is minimized, even with menu bar or tray rates off. [**Graph only**](docs/guide.md#start-with-an-unexpected-transfer) means the graph is ahead of saved history. Wait for history to catch up before checking which apps caused the spike. If Sillage closes in the meantime, Beta 3 restores readings from its local recovery journal on the next launch.
 
 Drag across the traffic graph to open [Investigate](docs/guide.md#start-with-an-unexpected-transfer). Sillage compares the selection with the previous interval of the same length. Select an app to see which addresses accounted for the change, then follow an address back to the processes that used it.
 
-**Review** groups related alerts by app. An upload spike and a sudden increase in destinations appear together. Open the alert to compare the minutes before, during and after it. The **Detail** column tells you how much of each minute the sampler could observe.
+**Review** groups alerts for the same app within a ten-minute window. A group that includes both an upload spike and an alert for many public addresses gets the **Check now** label. Open the alert to compare the minutes before, during and after it. The **Detail** column tells you how much of each minute the sampler could observe.
 
 <p>
   <picture>
