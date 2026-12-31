@@ -82,13 +82,14 @@ def observe(engine, tick, rows):
                ON CONFLICT(app,profile,tab,request) DO NOTHING""",
             batch,
         )
-        prune(engine.db, tick - engine.retention)
+        prune(engine, tick - engine.retention)
 
 
-def prune(db, cutoff):
+def prune(engine, cutoff):
+    db = engine.db
     db.execute("DELETE FROM tab_request_gaps WHERE t < ?", (cutoff,))
     db.execute("DELETE FROM tab_requests WHERE t < ?", (cutoff,))
-    excess = db.execute("SELECT count(*) FROM tab_requests").fetchone()[0] - CAP
+    excess = engine.history_size("tab_requests") - CAP
     if excess > 0:
         db.execute(
             """DELETE FROM tab_requests WHERE rowid IN (

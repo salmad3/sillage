@@ -356,7 +356,7 @@ class History:
             )
 
     @staticmethod
-    def prune(db, cutoff):
+    def prune(db, cutoff, *, count=None):
         db.execute("DELETE FROM browser_events WHERE tick < ?", (cutoff,))
         db.execute("DELETE FROM browser_clips WHERE tick < ?", (cutoff,))
         # A response can precede the poll by up to three seconds. Keep the
@@ -381,9 +381,10 @@ class History:
                 db.execute("DELETE FROM browser_clips WHERE (tick,app,ip,port)=(?,?,?,?)", key)
         db.execute("DELETE FROM browser_events WHERE tick BETWEEN ? AND ? AND t < ?",
                    (cutoff, cutoff + 3, cutoff))
-        if db.execute("SELECT count(*) FROM browser_events").fetchone()[0] > CAP:
+        size = count("browser_events") if count else db.execute("SELECT count(*) FROM browser_events").fetchone()[0]
+        if size > CAP:
             through = db.execute(
-                "SELECT tick FROM browser_events ORDER BY tick DESC LIMIT 1 OFFSET ?", (CAP,)
+                "SELECT tick FROM browser_events ORDER BY tick LIMIT 1 OFFSET ?", (size - CAP - 1,)
             ).fetchone()[0]
             db.execute("DELETE FROM browser_events WHERE tick <= ?", (through,))
             db.execute("DELETE FROM browser_clips WHERE tick <= ?", (through,))

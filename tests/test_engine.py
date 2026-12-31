@@ -922,6 +922,144 @@ class EngineTest(unittest.TestCase):
         with patch.object(engine, "PERIOD", 0):
             self.assertEqual(self.act("liveGraph", epoch=0, after=CLOCK)["points"][-1]["t"], CLOCK)
 
+    def test_connection_burst_keeps_rollback_journal_small_on_populated_history(self):
+        # Old versions assigned independent random primary keys. Seed an evenly
+        # populated legacy index, then measure the existing pages SQLite has to
+        # protect before the commit. Wall time depends on the runner's disk.
+        db = self.e.db
+        n = 32768
+        keys = [(f"{i:04x}000000000000", CLOCK - 3, CLOCK - 3) for i in range(0, 65536, 2)]
+        with db:
+            for table in ("connections", "tasks"):
+                db.executemany(f"INSERT INTO {table}(id,first,last) VALUES(?,?,?)", keys)
+        self.put(0, flows=[], processes=[])
+        self.t += 3
+        poll = sample(self.t, flows=[flow(port=2000 + i) for i in range(256)],
+                      processes=[process(pid=2000 + i) for i in range(64)])
+        page = self.e.val("PRAGMA page_size")
+        journal = self.e.history_path.with_suffix(".sqlite-journal")
+        sizes = []
+        boundary = self.e._write_boundary
+
+        def observe(sql):
+            if sql == "COMMIT":
+                sizes.append(journal.stat().st_size)
+            boundary(sql)
+
+        with patch.object(self.e, "_write_boundary", observe):
+            self.e._save_polls([(poll, False)])
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM connections"), n + 256)
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM tasks"), n + 64)
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM socket_delta"), 256)
+        self.assertEqual(self.e.val("SELECT SUM(tx) FROM connections"), 256 * 300)
+        self.assertEqual(len(sizes), 1)
+        self.assertLess(sizes[0], 64 * page)
+
+    def test_cleanup_does_not_recount_large_tables_between_polls(self):
+        self.put(0)
+        self.put(3)
+        statements = []
+        self.e.db.set_trace_callback(statements.append)
+        try:
+            self.e.clean(self.t)
+            self.put(6)
+            self.e.clean(self.t)
+        finally:
+            self.e.db.set_trace_callback(None)
+        counts = [" ".join(sql.lower().split()) for sql in statements if "count(" in sql.lower()]
+        for table in ("connections", "tasks", "readings", "activity", "socket_delta",
+                      "browser_events", "tab_requests"):
+            self.assertNotIn("select count(*) from " + table, counts)
+
+    def test_transactional_history_sizes_survive_failure_clear_and_restart(self):
+        def check_sizes():
+            for table in ("connections", "tasks", "activity", "readings", "socket_delta",
+                          "browser_events", "tab_requests"):
+                self.assertEqual(self.e.history_size(table),
+                                 self.e.val("SELECT COUNT(*) FROM " + table), table)
+
+        self.put(0)
+        self.put(3)
+        self.e.flush()
+        check_sizes()
+        db = self.e.db
+        with self.assertRaisesRegex(RuntimeError, "rollback"), db:
+            db.execute("DELETE FROM connections")
+            db.execute("INSERT INTO socket_delta VALUES(?,?,1,1)", (self.t, "new"))
+            check_sizes()
+            raise RuntimeError("rollback")
+        check_sizes()
+        self.e.stop()
+        self.e = replay_engine(self.tmp.name)
+        check_sizes()
+        self.assertEqual(self.e.history_size("socket_delta"), 1)
+        self.act("clear")
+        check_sizes()
+        self.act("resume")
+        self.put(6)
+        check_sizes()
+
+    def test_bulk_clear_restores_counters_even_when_deletion_fails(self):
+        db = self.e.db
+        self.put(0)
+        with db:
+            db.executemany("INSERT INTO socket_delta VALUES(?,?,1,1)",
+                           [(self.t, str(i)) for i in range(500)])
+        db.execute("""CREATE TEMP TRIGGER refuse_clear BEFORE DELETE ON socket_delta
+                      BEGIN SELECT RAISE(ABORT, 'blocked'); END""")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "blocked"):
+            self.act("clear")
+        db.execute("DROP TRIGGER refuse_clear")
+        self.assertEqual(self.e.history_size("readings"), 1)
+        self.assertEqual(self.e.history_size("socket_delta"), 500)
+        with db:
+            db.execute("DELETE FROM socket_delta WHERE session='0'")
+        self.assertEqual(self.e.history_size("socket_delta"), 499)
+        before = db.total_changes
+        self.act("clear")
+        self.assertEqual(self.e.history_size("socket_delta"), 0)
+        # Clearing all rows must not issue another update per row.
+        self.assertLess(db.total_changes - before, 550)
+
+    def test_new_history_keys_skip_occupied_ranges_on_restart(self):
+        with self.e.db:
+            self.e.db.execute("INSERT INTO tasks(id,first,last) VALUES('010203040506ffff',?,?)", (CLOCK, CLOCK))
+            self.e.db.execute("INSERT INTO connections(id,first,last) VALUES('deadbeef12340000',?,?)", (CLOCK, CLOCK))
+        with patch.object(engine.secrets, "token_hex", side_effect=["010203040506", "deadbeef1234", "aabbccddeeff"]):
+            self.put(0)
+        for table in ("connections", "tasks"):
+            self.assertEqual(self.e.val("SELECT COUNT(*) FROM " + table), 2)
+            self.assertEqual(self.e.val("SELECT COUNT(*) FROM " + table + " WHERE id LIKE 'aabbccddeeff____'"), 1)
+
+    def test_live_catch_up_writes_transfers_once_and_leaves_idle_rows_on_schedule(self):
+        def idle(port):
+            return dict(flow(port=port), drx=0, dtx=0)
+
+        self.put(0, flows=[idle(80), idle(81)])
+        self.t += 6
+        batch = [sample(CLOCK + 3, flows=[flow(port=80), idle(81)]),
+                 sample(CLOCK + 6, flows=[idle(80), idle(81)])]
+        self.e._save_polls([(poll, False) for poll in batch])
+        self.assertEqual(self.e.val("SELECT tx FROM connections WHERE rport=80"), 300)
+        self.assertEqual(self.e.val("SELECT last FROM connections WHERE rport=81"), CLOCK)
+        self.assertEqual(self.e.val("SELECT last FROM tasks"), CLOCK)
+        self.e.flush()
+        self.assertEqual(self.e.val("SELECT MIN(last) FROM connections"), self.t)
+        self.assertEqual(self.e.val("SELECT last FROM tasks"), self.t)
+
+    def test_live_batches_evict_old_sessions_without_waiting_for_minute_cleanup(self):
+        self.put(0)
+        with patch.object(engine, "MAX_CONNECTIONS", 2):
+            for i in range(1, 5):
+                self.t = CLOCK + i * 3
+                self.e._save_polls([(sample(self.t, flows=[flow(port=1000 + i)]), False)])
+                self.assertEqual(self.e.history_size("connections"), 2)
+                self.assertEqual(self.e.val("SELECT COUNT(*) FROM socket_delta d LEFT JOIN "
+                                           "connections c ON c.id=d.session WHERE c.id IS NULL"), 0)
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM readings"), 5)
+        self.assertEqual(self.e.val("SELECT MIN(t) FROM detail_ticks"), self.t)
+        self.assertEqual(self.e.last_prune, CLOCK)
+
     def test_catch_up_batches_commits_and_runs_retention_once(self):
         self.put(0)
         self.t += 183

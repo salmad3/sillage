@@ -3,11 +3,11 @@
 import collections
 import json
 import queue
+import secrets
 import sqlite3
 import sys
 import threading
 import time
-import uuid
 import zlib
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
@@ -47,6 +47,9 @@ WEEK = 604800
 # Close events record connections that a poll never sees. On a busy computer
 # these outnumber the polled ones, so the limit leaves room for both.
 MAX_CONNECTIONS = 500000
+MAX_TASKS = 100000
+COUNTED_TABLES = ("connections", "tasks", "activity", "readings", "notes",
+                  "socket_delta", "browser_events", "tab_requests")
 LATE_CLOSE = 15  # Seconds in which a close event can still finish a session
 
 
@@ -254,6 +257,49 @@ CREATE TABLE IF NOT EXISTS prefs(key TEXT PRIMARY KEY,val INTEGER);
 """
 
 
+def _history_ids(db):
+    # A burst of random primary keys dirties a different index page per insert.
+    # Keep the existing 16 hex digits and pick an unused range under the single
+    # writer lock. These are local join keys, never access credentials.
+    while True:
+        prefix = secrets.token_hex(6)
+        bounds = (prefix + "0000", prefix + "ffff")
+        if any(db.execute(f"SELECT 1 FROM {table} WHERE id BETWEEN ? AND ? LIMIT 1",
+                          bounds).fetchone() for table in ("connections", "tasks")):
+            continue
+        for i in range(65536):
+            yield f"{prefix}{i:04x}"
+
+
+def _size_trigger(db, table, event, delta):
+    db.execute(f"""CREATE TEMP TRIGGER count_{table}_{event} AFTER {event} ON main.{table}
+                   BEGIN UPDATE history_sizes SET n=n{delta} WHERE name='{table}'; END""")
+
+
+def _track_history_sizes(db):
+    # Initialize once per writer. TEMP lives in memory but participates in
+    # the same rollback as the rows, including a failed catch-up transaction.
+    with db:
+        db.execute("CREATE TEMP TABLE history_sizes(name TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID")
+        for table in COUNTED_TABLES:
+            db.execute(f"INSERT INTO history_sizes SELECT ?, count(*) FROM main.{table}", (table,))
+            _size_trigger(db, table, "INSERT", "+1")
+            _size_trigger(db, table, "DELETE", "-1")
+
+
+@contextmanager
+def _clearing_history(db):
+    # Preserve SQLite's bulk delete. Start the transaction before changing
+    # triggers so a failed Clear restores both the counters and the triggers.
+    with db:
+        db.execute("UPDATE temp.history_sizes SET n=0")
+        for table in COUNTED_TABLES:
+            db.execute(f"DROP TRIGGER temp.count_{table}_DELETE")
+        yield
+        for table in COUNTED_TABLES:
+            _size_trigger(db, table, "DELETE", "-1")
+
+
 class Engine:
     def __init__(self, folder, *, host=None, collector_factory=None):
         self.host = platforms.native() if host is None else host
@@ -316,6 +362,7 @@ class Engine:
         self.browser.enabled = self.val("SELECT val FROM prefs WHERE key='brave'") == 1
         self.provider = provider.Recorder(self, lambda: now())
         try:
+            _track_history_sizes(self.db)
             self.clean(self.start)
             self._recover()
             if habits.kept(self.retention):
@@ -338,7 +385,11 @@ class Engine:
         row = self.db.execute(q, args).fetchone()
         return row[0] if row else None
 
+    def history_size(self, table):
+        return self.val("SELECT n FROM temp.history_sizes WHERE name=?", (table,))
+
     def reset(self):
+        self._ids = _history_ids(self.db)
         self.saved_evidence.clear()
         self.agents.disable(clear=True)
         self.versions = versions.Reader(self.host.app_version)  # Running apps are noted again.
@@ -394,6 +445,19 @@ class Engine:
                         record[8] = current.get("rss", 0)
         self.high = {k: max(v, cutoff) for k, v in self.high.items()}
 
+    def _trim_excess(self, table, col, limit):
+        excess = self.history_size(table) - limit
+        if excess <= 0:
+            return False
+        # Walk only the oldest excess rows, breaking ties in index order.
+        order = "t,app" if table == "activity" else col + ",rowid"
+        self.db.execute(
+            f"DELETE FROM {table} WHERE rowid IN "
+            f"(SELECT rowid FROM {table} ORDER BY {order} LIMIT ?)",
+            (excess,),
+        )
+        return True
+
     def clean(self, t):
         cutoff = t - self.retention
         self.graphs.prune(cutoff)
@@ -405,7 +469,7 @@ class Engine:
         with self.db:
             for table, col, limit in [
                 ("connections", "last", MAX_CONNECTIONS),
-                ("tasks", "last", 100000),
+                ("tasks", "last", MAX_TASKS),
                 ("activity", "t", 250000),
                 ("readings", "t", 210000),
                 ("notes", "t", 10000),
@@ -425,15 +489,7 @@ class Engine:
                         "UPDATE tasks SET first=last,cpu=0,rss=0 WHERE first<?",
                         (cutoff,),
                     )
-                excess = self.val("SELECT COUNT(*) FROM " + table) - limit
-                if excess > 0:
-                    # Walk only the oldest excess rows, breaking ties in index order.
-                    order = "t,app" if table == "activity" else col + ",rowid"
-                    self.db.execute(
-                        f"DELETE FROM {table} WHERE rowid IN "
-                        f"(SELECT rowid FROM {table} ORDER BY {order} LIMIT ?)",
-                        (excess,),
-                    )
+                if self._trim_excess(table, col, limit):
                     if table == "connections":
                         # Never claim complete detail after associated endpoint
                         # identities have been evicted by the session cap.
@@ -448,8 +504,8 @@ class Engine:
                         self.coverage_cache = ()
             self.snapshots.prune(t, self.retention)
             insights.prune(self, cutoff_detail)
-            self.browser.prune(self.db, cutoff)
-            tabtraffic.prune(self.db, cutoff)
+            self.browser.prune(self.db, cutoff, count=self.history_size)
+            tabtraffic.prune(self, cutoff)
             transport.cleanup(self,cutoff)
             habits.prune(self.db, t, self.retention)
             provider.prune(self.db, t, self.retention)
@@ -746,7 +802,7 @@ class Engine:
                 [(t - t % 60, name, rx0, tx0) for name, (rx0, tx0) in totals.items()],
             )
             self.db.execute(
-                "INSERT OR REPLACE INTO readings VALUES(?,?,?,?,?,?,?)",
+                "INSERT INTO readings VALUES(?,?,?,?,?,?,?)",
                 (
                     t,
                     max(0.0, s["elapsed"]),
@@ -772,7 +828,7 @@ class Engine:
                     continue
                 if old is None:
                     old = [
-                        uuid.uuid4().hex[:16],
+                        next(self._ids),
                         t,
                         t,
                         f["app"],
@@ -802,7 +858,9 @@ class Engine:
                 f["seenRx"], f["seenTx"] = old[14:16]
                 sessions.append(old)
                 fresh[k] = old
-                if flush or old[1] == t:
+                # Persist transfers in the same commit as the poll receipt,
+                # including a socket that goes idle before the end of a batch.
+                if flush or old[1] == t or (self._batch is not None and (f["drx"] or f["dtx"])):
                     write.append(old)
             write.extend(v for k, v in self.opened.items() if k not in fresh)
             self.write_flows(write)
@@ -837,7 +895,7 @@ class Engine:
                 prev = self.tasks.get(k)
                 if prev is None:
                     prev = [
-                        uuid.uuid4().hex[:16],
+                        next(self._ids),
                         t,
                         t,
                         p["app"],
@@ -1089,13 +1147,15 @@ class Engine:
                         )
                     self.ingest(reading)
                     saved.add(int(reading["ts"]))
-                if self._recovering or len(polls) > 1:
+                if self._recovering:
                     self.flush()
-                elif self.current and self.current["sources"]["networkRates"]:
-                    # A receipt covers the active socket totals as well as
-                    # its deltas. Leave idle sessions on the regular schedule.
-                    self.write_flows(self.opened[keyflow(f)] for f in self.current["flows"]
-                                     if f["drx"] or f["dtx"])
+                # Evict with each batch. A minute of accumulated session churn
+                # otherwise rewrites hundreds of older index pages in one go.
+                if self._trim_excess("connections", "last", MAX_CONNECTIONS):
+                    # Eviction invalidates socket coverage through the oldest
+                    # remaining second, including ties. Keep physical readings.
+                    insights.prune(self, self.val("SELECT MIN(last) FROM connections") + 1)
+                self._trim_excess("tasks", "last", MAX_TASKS)
                 if self.db.in_transaction:
                     self._write_boundary("COMMIT")
             return saved
@@ -1546,20 +1606,13 @@ class Engine:
                 self.provider.watch.forget()
                 self.error = ""
                 self.start = now()
-                with self.db:
+                with _clearing_history(self.db):
                     for table in (
-                        "readings",
-                        "connections",
-                        "tasks",
+                        *COUNTED_TABLES,
                         "alert_snapshots",
-                        "notes",
-                        "activity",
-                        "socket_delta",
                         "detail_ticks",
                         "interface_gaps",
-                        "browser_events",
                         "browser_clips",
-                        "tab_requests",
                         "tab_request_gaps",
                         *habits.TABLES,
                         *provider.TABLES,
