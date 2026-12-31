@@ -84,7 +84,7 @@ def process_start(month, day, clock, year):
     return calendar.timegm((int(year), _MONTHS[month], int(day), hour, minute, second))
 
 
-def _processes(raw, former=None, find=procnames.executable):
+def _processes(raw, former=None, find=procnames.executable, pending=None):
     result, former = {}, former or {}
     for line in raw.splitlines():
         fields = line.split(None, 9)
@@ -99,8 +99,9 @@ def _processes(raw, former=None, find=procnames.executable):
         if ppid == os.getpid() and executable in _TOOLS:
             continue
         last = former.get(pid)
+        former_owner = last if last and last["started"] == start else None
         result[pid] = dict(
-            **procnames.identify(executable, pid, last if last and last["started"] == start else None, find),
+            **procnames.identify(executable, pid, former_owner, find, pending),
             pid=pid,
             ppid=ppid,
             started=start,
@@ -393,6 +394,7 @@ class _Sources:
     def __init__(self):
         self._changed = threading.Condition()
         self._busy = set()
+        self._resolving = None
         self._closed = False
 
     def close(self):
@@ -400,23 +402,45 @@ class _Sources:
             self._closed = True
             self._changed.notify_all()
 
-    def _read(self, cmd, previous, deadline, results):
+    def _resolve(self, pending, deadline, results):
+        """Improve this poll's labels while it still owns the process table."""
+        try:
+            for pid, service in pending.items():
+                if self._closed or time.perf_counter() >= deadline:
+                    break
+                try:
+                    fields = procnames.resolved(procnames.executable(pid), service)
+                except _READ_ERRORS:
+                    continue
+                with self._changed:
+                    if self._closed or not results or time.perf_counter() >= deadline:
+                        break
+                    results[_PS][pid].update(fields)
+        except Exception as exc:
+            with self._changed:
+                if results and not self._closed and time.perf_counter() < deadline:
+                    results[_PS] = exc
+        finally:
+            with self._changed:
+                self._resolving = None
+                self._changed.notify_all()
+
+    def _read(self, cmd, prior, deadline, results):
         def check():
             if self._closed or time.perf_counter() >= deadline:
                 raise TimeoutError
 
-        def executable(pid):
-            check()
-            return procnames.executable(pid)
-
+        pending = {}
         value = None
         try:
             check()
             raw = _run(cmd)
             check()
             if cmd == _PS:
-                # Resolving executable identities can also stall on disk.
-                value = _processes(raw, previous, executable)
+                # Thread retains its arguments until exit. Release both the
+                # previous table and the raw command text before any lookup.
+                value = _processes(raw, prior.pop(), pending=pending)
+                del raw
             else:
                 # Each counter has its own observation time. Owner lookup
                 # and parsing must not extend either rate interval.
@@ -427,11 +451,20 @@ class _Sources:
         except Exception as exc:
             value = exc
         finally:
+            resolve = False
             with self._changed:
                 self._busy.remove(cmd)
                 if not self._closed and time.perf_counter() <= deadline:
                     results[cmd] = value
+                    # Release ps before this worker tries any kernel lookups.
+                    # A stalled lookup must not hold up the next ps snapshot.
+                    if pending and isinstance(value, dict) and self._resolving is None:
+                        self._resolving = results
+                        resolve = True
                 self._changed.notify_all()
+        if resolve:
+            del value
+            self._resolve(pending, deadline, results)
 
     def read(self, previous):
         # A subprocess timeout does not bound launch or cleanup. Never join
@@ -447,13 +480,15 @@ class _Sources:
                     continue
                 self._busy.add(cmd)
                 try:
+                    prior = [previous] if cmd == _PS else None
                     threading.Thread(target=self._read, daemon=True,
-                                     args=(cmd, previous if cmd == _PS else None, deadline, results)).start()
+                                     args=(cmd, prior, deadline, results)).start()
                 except RuntimeError:
                     self._busy.remove(cmd)
                     results[cmd] = None
-            self._changed.wait_for(lambda: self._closed or len(results) == len(_COMMANDS),
-                                   timeout=max(0, deadline - time.perf_counter()))
+            self._changed.wait_for(
+                lambda: self._closed or (len(results) == len(_COMMANDS) and self._resolving is not results),
+                timeout=max(0, deadline - time.perf_counter()))
             try:
                 if self._closed:
                     raise RuntimeError("Collection stopped")
@@ -586,7 +621,9 @@ class Collector:
             ts=ts,
             elapsed=0.0 if gap else max(0.0, elapsed),
             socketElapsed=socket_elapsed,
-            processes=list(processes.values()),
+            # Alias comparisons belong only to the previous-process table.
+            processes=[{k: v for k, v in p.items() if k != "_alias"} if "_alias" in p else p
+                       for p in processes.values()],
             flows=(flows or []) + closed,
             interfaces=links or [],
             warnings=warnings,

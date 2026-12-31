@@ -216,6 +216,112 @@ class PollTests(unittest.TestCase):
             self.data[c._NETSTAT] = LINKS.replace("8000", "8410")
             self.assertEqual(self.sampler.sample()["interfaces"][0]["drx"], 10)
 
+    def test_stalled_executable_lookup_keeps_fresh_processes_and_socket_rates(self):
+        release = threading.Event()
+        workers, lookups = [], []
+        service = "77 1 0 32 Sun Dec 20 15:49:25 2026 /usr/libexec/exampled\n"
+        renamed = "88 1 0 32 Sun Dec 20 15:49:25 2026 worker --private argument\n"
+
+        def executable(pid):
+            lookups.append(pid)
+            if pid == 77:
+                if not release.is_set():
+                    workers.append(threading.current_thread())
+                    release.wait(5)
+                    return "/usr/libexec/exampled"
+                return "/Users/Shared/exampled"
+            return "/opt/node/bin/node"
+
+        with patch.object(c, "_run", self.data.__getitem__), patch.object(procnames, "executable", executable):
+            self.sampler.sample()
+            stalled = []
+            try:
+                for tick in (1, 2):
+                    self.data[c._PS] = service + renamed + PS.replace("125.4", str(tick))
+                    self.data[c._NETTOP] = HEADER + TCP.replace("500,300,20", f"{500 + 50 * tick},300,20")
+                    start = time.perf_counter()
+                    stalled.append(self.sampler.sample())
+                    self.assertLess(time.perf_counter() - start, 1.5)
+            finally:
+                release.set()
+                for worker in workers:
+                    worker.join(2)
+                    self.assertFalse(worker.is_alive())
+            self.assertEqual(lookups, [77], "queued work behind a stalled lookup")
+            for tick, reading in enumerate(stalled, 1):
+                self.assertTrue(reading["sources"]["processes"])
+                self.assertTrue(reading["sources"]["networkRates"])
+                self.assertEqual(reading["flows"][0]["drx"], 50)
+                owners = {row["pid"]: row for row in reading["processes"]}
+                self.assertEqual(owners[54]["cpu"], tick)
+                self.assertIsNone(owners[77]["system"])
+                self.assertEqual(owners[88]["name"], "worker")
+                self.assertNotIn("argument", str(reading))
+            recovered = {row["pid"]: row for row in self.sampler.sample()["processes"]}
+            self.assertIs(recovered[77]["system"], False)
+            self.assertEqual(recovered[88]["name"], "node")
+            self.assertEqual(lookups, [77, 77, 88])
+
+    def test_lookup_failure_does_not_split_a_renamed_socket_owner(self):
+        shown = "54 47 0 32 Sun Dec 20 15:48:45 2026 worker --private argument"
+        self.data[c._PS] = shown
+        paths = ("/opt/node/bin/node", OSError(), "/opt/node/bin/node", None, None)
+        with patch.object(c, "_run", self.data.__getitem__), patch.object(procnames, "executable", side_effect=paths):
+            first = self.sampler.sample()["flows"][0]
+            self.assertEqual(first["name"], "node")
+            for rx in (550, 600):
+                self.data[c._NETTOP] = HEADER + TCP.replace("500,300,20", f"{rx},300,20")
+                sample = self.sampler.sample()
+                flow = sample["flows"][0]
+                self.assertEqual((flow["name"], flow["id"], flow["drx"]), ("node", first["id"], 50))
+                self.assertNotIn("worker", str(sample))
+                self.assertNotIn("argument", str(sample))
+            self.data[c._PS] = shown.replace("15:48", "16:48")
+            self.assertEqual(self.sampler.sample()["flows"][0]["name"], "worker")
+            self.data[c._PS] = self.data[c._PS].replace("worker", "other")
+            self.assertEqual(self.sampler.sample()["flows"][0]["name"], "other")
+
+    def test_one_unreadable_path_does_not_drop_other_names(self):
+        self.data[c._PS] = PS + (
+            "77 1 0 32 Sun Dec 20 15:49:25 2026 /usr/libexec/exampled\n"
+            "78 1 0 32 Sun Dec 20 15:49:25 2026 /usr/libexec/otherd\n"
+            "88 1 0 32 Sun Dec 20 15:49:25 2026 worker --private argument\n")
+        paths = (OSError(), "/usr/libexec/otherd", "/opt/node/bin/node")
+        with patch.object(c, "_run", self.data.__getitem__), patch.object(procnames, "executable", side_effect=paths):
+            sample = self.sampler.sample()
+        owners = {row["pid"]: row for row in sample["processes"]}
+        self.assertIsNone(owners[77]["system"])
+        self.assertIs(owners[78]["system"], True)
+        self.assertEqual(owners[88]["name"], "node")
+        self.assertNotIn("argument", str(sample))
+
+    def test_close_interrupts_executable_lookup_and_skips_remaining_paths(self):
+        started, release = threading.Event(), threading.Event()
+        workers = []
+        self.data[c._PS] = PS + (
+            "77 1 0 32 Sun Dec 20 15:49:25 2026 /usr/libexec/exampled\n"
+            "78 1 0 32 Sun Dec 20 15:49:25 2026 /usr/libexec/otherd\n")
+
+        def executable(pid):
+            workers.append(threading.current_thread())
+            started.set()
+            release.wait(5)
+            return "/usr/libexec/exampled"
+
+        with patch.object(c, "_run", self.data.__getitem__), patch.object(procnames, "executable", executable), \
+                ThreadPoolExecutor(max_workers=1) as pool:
+            poll = pool.submit(self.sampler.sample)
+            try:
+                self.assertTrue(started.wait(2))
+                self.sampler.close()
+                with self.assertRaises(RuntimeError):
+                    poll.result(timeout=.5)
+            finally:
+                release.set()
+            workers[0].join(2)
+            self.assertFalse(workers[0].is_alive())
+            self.assertEqual(len(workers), 1)
+
     def test_process_snapshot_omits_only_our_own_counter_tools(self):
         rows = "".join(f"{pid} {parent} 0 0 Sun Dec 20 15:48:45 2026 {cmd[0]}\n"
                        for parent in (os.getpid(), os.getpid() + 1)

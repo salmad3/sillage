@@ -51,29 +51,21 @@ def _in_services(path):
     return path.startswith(_SERVICES) and posixpath.normpath(path) == path
 
 
-def _service(shown, pid, find):
-    """Tell whether this is part of macOS, or None if that is uncertain."""
-    if not _in_services(shown):
-        return False
-    path = find(pid)
-    return None if path is None else _in_services(path)
-
-
 def _closing(shown):
     return shown == "<defunct>" or (shown.startswith("(") and shown.endswith(")"))
 
 
-def _names(shown, pid, find):
-    if shown.startswith("/") or not re.search(r"[\s/]", shown):
-        return app_label(shown)
-    path = find(pid)
+def resolved(path, service):
+    """Return only the fields a kernel path can confirm for this process."""
+    if service:
+        return dict(system=None if path is None else _in_services(path))
     if path and not _VERSION.fullmatch(os.path.basename(path)):
-        return app_label(path)
-    # Only the first word is a name. The rest can be arguments.
-    return app_label(shown.split()[0].rstrip(":"))
+        app, name = app_label(path)
+        return dict(app=app, name=name)
+    return {}
 
 
-def identify(shown, pid, former, find=executable):
+def identify(shown, pid, former, find=executable, pending=None):
     """Return the app, process name and service flag for one process.
 
     macOS prints a short name in brackets while a process is closing. The
@@ -83,5 +75,20 @@ def identify(shown, pid, former, find=executable):
         if former:
             return dict(app=former["app"], name=former["name"], system=former["system"])
         return dict(app=label(shown), name=label(shown), system=None)
-    app, name = _names(shown, pid, find)
-    return dict(app=app, name=name, system=_service(shown, pid, find))
+    service = _in_services(shown)
+    renamed = not shown.startswith("/") and re.search(r"[\s/]", shown)
+    # Only the first word is a name. The rest can be arguments.
+    app, name = app_label(shown.split()[0].rstrip(":") if renamed else shown)
+    identity = dict(app=app, name=name, system=None if service else False)
+    if service or renamed:
+        if pending is None:
+            identity.update(resolved(find(pid), service))
+        else:
+            pending[pid] = service
+            if renamed:
+                # A temporary lookup failure must not split one socket into
+                # two sessions. The caller already matched PID and start time.
+                identity["_alias"] = (app, name)
+                if former and former.get("_alias") == identity["_alias"]:
+                    identity.update(app=former["app"], name=former["name"])
+    return identity
