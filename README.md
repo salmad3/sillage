@@ -25,6 +25,8 @@ Sillage is a local network monitor that shows where your apps connect and how mu
 
 [Verify your ZIP](docs/guide.md#verify-a-download) against the [SHA-256 checksums](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.3/SHA256SUMS). If you already use Sillage, [check the upgrade steps](docs/guide.md#upgrade-sillage) before quitting. Open Beta 3 under the same account to keep your local history.
 
+During the beta, a script or agent integration may need changes after an update. The [compatibility policy](docs/compatibility.md) explains what 1.x will preserve and [what must pass before 1.0.0](docs/compatibility.md#first-stable-release).
+
 ### macOS
 
 1. If you don’t have Apple’s [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/), run `xcode-select --install` in Terminal. Sillage uses the Python interpreter they provide.

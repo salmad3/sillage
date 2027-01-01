@@ -12,14 +12,16 @@ Screenshots in this guide use fictional apps and simulated traffic.
 
 Install Beta 3 manually if you use an earlier beta or Sillage 2.x. The first beta restarted the version series at 1.0.0, so the new build has a lower number than 2.x.
 
-[Verify the new ZIP](#verify-a-download). If Beta 2 shows **Graph only**, wait for history to catch up. Quitting Beta 2 discards readings still waiting in memory.
+[Verify the new ZIP](#verify-a-download). If you see **Graph only**, wait for history to catch up before upgrading. Quitting Beta 2 discards readings still waiting in memory.
 
-Quit Sillage before replacing the app. Open the new version under the same account to continue using your local history. Sillage stores the database outside the application folder.
+Quit Sillage before replacing the app. If you might need to return to the older version, [back up the data folder](compatibility.md#beta-upgrades) now. Open the new version under the same account to continue using your local history.
 
 - On macOS, replace `Sillage.app` in `~/Applications`.
 - On Windows, extract the entire ZIP into a new folder and open `Sillage.exe` there. If you use the full [Packet Lab](../packages/windows/workbench.md#packet-lab), run **Set up Packet Lab.cmd** in the new folder with Sillage closed. Before removing the old folder, update any `PATH` entry and the Python and adapter paths in your MCP clients.
 
-If you use Site Inspector, choose **Settings → Request sources → Set up again** and reload the extension in each browser. The browser loads [Precision](#measure-one-tab) directly from its folder. Keep that folder in place or load the new copy in the browser before deleting the old one.
+If you use Site Inspector, choose **Settings → Request sources → Set up again** and reload the extension in each browser. For [Precision](#measure-one-tab), load the folder from the new download before deleting the old copy.
+
+Use the MCP adapter from the new download. Restarting Sillage ends [workbench approvals](mcp.md#ending-access). The separately registered [saved runs server](#let-an-agent-read-runs) keeps its access.
 
 ## Close the window
 
@@ -521,7 +523,7 @@ Open **Runs** to see each destination on the run’s own timeline. The **Earlier
 - **New program** marks a known destination that a different program reached this time.
 - **Usually reached, absent this time** lists destinations that most earlier runs contacted. A cached download is a common reason.
 
-Use the same comparison in a script. With `--fail-on-new`, Sillage exits with status 3 when a run reaches a new destination. If the command itself fails, its own status is kept. The first run has nothing to compare with and passes. If Sillage could not see or compare every connection, it exits with status 125 instead of passing.
+In a script, `sillage run --fail-on-new` preserves the command’s own failure status. If the command succeeds, Sillage returns 3 for a new destination, even if some reports were lost. When it finds no new destination, it returns 125 if recording or comparison failed, reports were lost or the list was truncated. A successful first run with no such gaps returns 0. For other [coverage limits](#what-a-run-can-miss), check `run.complete` in `sillage show last --json`.
 
 ```sh
 sillage run --name install --fail-on-new -- npm ci

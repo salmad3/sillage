@@ -87,7 +87,13 @@ The [packager](../scripts/bundle.py) lists shared files once and adds only the f
 
 ## Desktop releases
 
-[`VERSION`](../VERSION) holds the release number. For example, `1.0.0-beta.3` appears as **Sillage 1.0.0 Beta 3** in both title bars. Increment the last number for each beta. For the stable release, use `1.0.0`. The Mac bundle and Windows file versions use the numeric part. Increment the Mac build number in [build.sh](../scripts/build.sh) for each distribution.
+[`VERSION`](../VERSION) holds the release number. For example, `1.0.0-beta.3` appears as **Sillage 1.0.0 Beta 3** in both title bars. Increment the last number for each beta.
+
+Set `VERSION` to `1.0.0` on the unpublished candidate before building it. Tag that commit only after it meets the [first stable release criteria](compatibility.md#first-stable-release). If the candidate changes, repeat verification on the new commit.
+
+For each later 1.x release, run the saved compatibility examples and test upgrades from 1.0.0 and the previous stable release. Add examples for new interfaces and choose the [version increment](compatibility.md#version-numbers) before packaging.
+
+The Mac bundle and Windows file versions use the numeric part. Increment the Mac build number in [build.sh](../scripts/build.sh) for each distribution.
 
 The Windows workbench packages [its guide](../packages/windows/workbench.md) as `README.md`. Update it alongside the [download links](../README.md#install) and [checksums](guide.md#verify-a-download) before building a release. Use the three desktop ZIPs from a single successful [Actions run](../.github/workflows/ci.yml) and tag the exact commit it tested. Publish the inner ZIPs under their versioned filenames and calculate `SHA256SUMS` over those files. For a beta, include the suffix in the tag and filenames and mark the GitHub release as a prerelease.
 
