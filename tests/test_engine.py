@@ -956,6 +956,78 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(len(sizes), 1)
         self.assertLess(sizes[0], 64 * page)
 
+    def _scattered_history(self):
+        # Old releases used independent UUID prefixes. Insert in a different
+        # order from the primary key so evicting one second fans out on disk.
+        with self.e.db as db:
+            for i, table in enumerate(("connections", "tasks")):
+                db.executemany(f"INSERT INTO {table}(id,first,last,pid) VALUES(?,?,?,?)", (
+                    (f"{(n * 2654435761 + i) & 0xffffffff:08x}00004000",
+                     CLOCK - 400 + n // 128, CLOCK - 400 + n // 128, n)
+                    for n in range(32768)))
+            db.execute("INSERT INTO socket_delta SELECT last,id,pid,10 FROM connections")
+            db.execute("INSERT INTO socket_delta SELECT last+1,id,pid,20 FROM connections")
+            db.execute("INSERT INTO socket_delta VALUES(?, 'abcd123400000001', 1, 1)", (CLOCK,))
+
+    def test_short_scattered_tail_does_not_rewrite_grouped_history(self):
+        e = self.e
+        with e.db:
+            e.db.executemany("INSERT INTO tasks(id,last) VALUES(?,?)", (
+                (f"{n:012x}4000" if n < 256 else f"abcd12340000{n:04x}", CLOCK)
+                for n in range(8192)))
+        changes = e.db.total_changes
+        engine._cluster_history_keys(e.db)
+        self.assertEqual(e.db.total_changes, changes)
+
+    def test_failed_upgrade_keeps_keys_and_links_in_the_same_transaction(self):
+        self._scattered_history()
+        e = self.e
+        e.db.execute("""CREATE TEMP TRIGGER interrupt BEFORE UPDATE OF id ON tasks
+                        BEGIN SELECT RAISE(ABORT, 'interrupted'); END""")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "interrupted"):
+            engine._cluster_history_keys(e.db)
+        self.assertFalse(e.db.in_transaction)
+        self.assertEqual(e.val("SELECT id FROM connections WHERE pid=0"), "0000000000004000")
+        self.assertEqual(e.val("SELECT count(*) FROM socket_delta WHERE session='0000000000004000'"), 2)
+        self.assertEqual(e.val("SELECT count(*) FROM sqlite_temp_master WHERE name='rekey'"), 0)
+
+    def test_busy_or_full_upgrade_still_recovers_pending_readings(self):
+        for message in ("database is locked", "database or disk is full"):
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as folder:
+                e = replay_engine(folder)
+                record = CLOCK, engine.poll_codec.pack(sample(CLOCK)), False
+                e._journal.stage([record], (), CLOCK, engine.MAX_PENDING_POLLS, engine.MAX_PENDING_BYTES)
+                e.stop()
+                with patch.object(engine, "_cluster_history_keys", side_effect=sqlite3.OperationalError(message)):
+                    e = replay_engine(folder)
+                try:
+                    self.assertEqual(e.val("SELECT t FROM readings"), CLOCK)
+                    self.assertIn("deferred", e.error)
+                finally:
+                    e.stop()
+
+    def test_upgrade_bounds_rollback_pages_when_evicting_scattered_keys(self):
+        self._scattered_history()
+        self.e.stop()
+        with patch.object(engine.secrets, "token_hex", side_effect=["abcd1234", "abcd1235", "abcd1236"]):
+            self.e = replay_engine(self.tmp.name)
+        e = self.e
+        self.assertEqual(e.val("""SELECT count(*) FROM socket_delta d JOIN connections c
+            ON c.id=d.session WHERE c.pid=d.rx AND d.t-c.last=d.tx/10-1"""), 65536)
+        self.assertEqual(e.val("""SELECT session FROM socket_delta d LEFT JOIN connections c
+                                  ON d.session=c.id WHERE c.id IS NULL"""), "abcd123400000001")
+        self.assertEqual(e.val("PRAGMA integrity_check"), "ok")
+        changes = e.db.total_changes
+        engine._cluster_history_keys(e.db)
+        self.assertEqual(e.db.total_changes, changes)
+        journal = e.history_path.with_suffix(".sqlite-journal")
+        with e.db:
+            for table in ("tasks", "connections"):
+                self.assertTrue(e._trim_excess(table, "last", 32768 - 256))
+                self.assertEqual(e.history_size(table), 32768 - 256)
+                self.assertEqual(e.val(f"SELECT min(pid) FROM {table}"), 256)
+            self.assertLess(journal.stat().st_size, 64 * e.val("PRAGMA page_size"))
+
     def test_cleanup_does_not_recount_large_tables_between_polls(self):
         self.put(0)
         self.put(3)

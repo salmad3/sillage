@@ -296,6 +296,48 @@ def _history_ids(db):
             yield f"{prefix}{i:04x}"
 
 
+def _cluster_history_keys(db):
+    """Group legacy join keys by eviction order before any live or replayed poll."""
+    # An old UUID per row can make a single poll copy hundreds of index
+    # pages into the rollback journal. Check two bounded windows so a few
+    # remaining old IDs don't trigger a rewrite of an otherwise grouped table.
+    def scattered(table, offset):
+        return db.execute(f"""
+            SELECT count(DISTINCT substr(id,1,12)) FROM
+                (SELECT id FROM {table} ORDER BY last,rowid LIMIT 256 OFFSET ?)
+            WHERE length(id)=16 AND substr(id,13,1)='4'
+        """, (offset,)).fetchone()[0] > 128
+
+    tables = [table for table in ("connections", "tasks")
+              if scattered(table, 0) and scattered(table, 4096)]
+    if not tables:
+        return
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        for table in tables:
+            # A detached delta must never acquire a new owner. Reserve a
+            # disjoint range even when its former connection has expired.
+            while True:
+                prefix = secrets.token_hex(4)
+                bounds = (prefix + "00000000", prefix + "ffffffff")
+                if any(db.execute(f"SELECT 1 FROM {name} WHERE id BETWEEN ? AND ? LIMIT 1",
+                                  bounds).fetchone() for name in ("connections", "tasks")):
+                    continue
+                if table != "connections" or not db.execute(
+                    "SELECT 1 FROM socket_delta WHERE session BETWEEN ? AND ? LIMIT 1", bounds
+                ).fetchone():
+                    break
+            db.execute("CREATE TEMP TABLE rekey(old TEXT PRIMARY KEY, fresh TEXT NOT NULL) WITHOUT ROWID")
+            db.execute(f"""INSERT INTO rekey
+                SELECT id, ? || printf('%08x',row_number() OVER (ORDER BY last,rowid))
+                FROM {table} WHERE id IS NOT NULL""", (prefix,))
+            db.execute(f"UPDATE {table} SET id=(SELECT fresh FROM rekey WHERE old=id) WHERE id IS NOT NULL")
+            if table == "connections":
+                db.execute("""UPDATE socket_delta SET session=(SELECT fresh FROM rekey WHERE old=session)
+                              WHERE session IN (SELECT old FROM rekey)""")
+            db.execute("DROP TABLE temp.rekey")
+
+
 def _size_trigger(db, table, event, delta):
     db.execute(f"""CREATE TEMP TRIGGER count_{table}_{event} AFTER {event} ON main.{table}
                    BEGIN UPDATE history_sizes SET n=n{delta} WHERE name='{table}'; END""")
@@ -389,6 +431,13 @@ class Engine:
         try:
             _track_history_sizes(self.db)
             self.clean(self.start)
+            try:
+                _cluster_history_keys(self.db)
+            except sqlite3.OperationalError as exc:
+                # Recovery takes priority over this optional optimization.
+                if self.db.in_transaction or str(exc) not in ("database is locked", "database or disk is full"):
+                    raise
+                self.error = "History optimization deferred until the next launch."
             self._recover()
             if habits.kept(self.retention):
                 with self.db:
