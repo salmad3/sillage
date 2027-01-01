@@ -4,10 +4,13 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "qa/closing"))
-from sampling import observe_history, verify_history, verify_visibility
+import sampling
+from sampling import graph_rates, observe_history, verify_graph, verify_history, verify_visibility
 
 
 class SamplingTests(unittest.TestCase):
@@ -15,7 +18,8 @@ class SamplingTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)
         self.db.executescript("""
-            CREATE TABLE readings(t INTEGER PRIMARY KEY, elapsed REAL);
+            CREATE TABLE readings(t INTEGER PRIMARY KEY, elapsed REAL,
+                                  rx INTEGER DEFAULT 120, tx INTEGER DEFAULT 30);
             CREATE TABLE detail_ticks(t INTEGER PRIMARY KEY);
             CREATE TABLE interface_gaps(t INTEGER PRIMARY KEY);
             CREATE TABLE connections(id TEXT PRIMARY KEY, pid INTEGER, proto TEXT,
@@ -26,7 +30,7 @@ class SamplingTests(unittest.TestCase):
         self.seed(3)
 
     def seed(self, period):
-        self.db.executemany("INSERT INTO readings VALUES(?,?)",
+        self.db.executemany("INSERT INTO readings(t,elapsed) VALUES(?,?)",
                             [(t, period) for t in range(99, 405, period)])
         self.db.execute("INSERT INTO detail_ticks SELECT t FROM readings")
         self.db.execute("INSERT INTO socket_delta SELECT t,'a',1024 FROM readings")
@@ -47,7 +51,7 @@ class SamplingTests(unittest.TestCase):
                 self.db.execute("DELETE FROM readings WHERE t=?", (t,))
                 with self.assertRaises(AssertionError):
                     self.verify()
-                self.db.execute("INSERT INTO readings VALUES(?,3)", (t,))
+                self.db.execute("INSERT INTO readings(t,elapsed) VALUES(?,3)", (t,))
 
     def test_stalls_and_resets(self):
         for interval in (0, 4.6, 31):
@@ -82,6 +86,67 @@ class SamplingTests(unittest.TestCase):
         del seen[210]
         with self.assertRaisesRegex(AssertionError, "Missing history observation"):
             verify_visibility(self.db, seen, 100.25, 400.25, 130)
+
+    def test_populated_history_has_no_lock_allowance(self):
+        seen = {t: t + 13 for t in range(99, 405, 3)}
+        self.assertEqual(verify_visibility(self.db, seen, 100.25, 400.25), 12)
+        for t in range(153, 222, 3):
+            seen[t] = 222.14
+        with self.assertRaisesRegex(AssertionError, "History lag 68.14s"):
+            verify_visibility(self.db, seen, 100.25, 400.25)
+
+    def test_observer_skips_seeded_history(self):
+        self.db.executemany("INSERT INTO readings(t,elapsed) VALUES(?,3)",
+                            ((t,) for t in range(-3000, 0, 3)))
+        seen = {}
+        observe_history(self.db, seen, after=99)
+        self.assertEqual(list(seen), list(range(102, 405, 3)))
+
+    def test_populated_fixture_is_opt_in_and_the_dashboard_stays_lf_only(self):
+        for enabled in (False, True):
+            with tempfile.TemporaryDirectory() as folder, patch.object(sampling, "POPULATED", enabled):
+                scope = Path(folder)
+                (scope / "engine.py").write_bytes(b"")
+                page = scope / "index.html"
+                page.write_bytes(b"<script>\r\n</script>")
+                sampling.install_probe(scope)
+                self.assertEqual((scope / "populated.py").exists(), enabled)
+                self.assertIn(b"window.watchGraph", page.read_bytes())
+                self.assertNotIn(b"\r", page.read_bytes())
+
+    def test_graph_matches_every_rate_in_order_at_the_sample_time(self):
+        rows = graph_rates(self.db, 100.25, 400.25)
+        frames = [[t + .4, t, 40, 10] for t in range(99, 405, 3)]
+        verify_graph(rows, frames, 100.25, 400.25)
+        for replacement in ([], [frames[40], frames[40]], [[219.4, 219, 40, 11]],
+                            [[219.4, 219, 10, 40]], [[219.4, 219, None, None]]):
+            with self.subTest(replacement=replacement), self.assertRaises(AssertionError):
+                verify_graph(rows, frames[:40] + replacement + frames[41:], 100.25, 400.25)
+        frames[30], frames[31] = frames[31], frames[30]
+        with self.assertRaises(AssertionError):
+            verify_graph(rows, frames, 100.25, 400.25)
+
+    def test_graph_checks_freshness_even_when_every_value_matches(self):
+        rows = graph_rates(self.db, 100.25, 400.25)
+        for delays in ([1.6] * 100, [.5] * 90 + [2.1] * 10, [.5] * 99 + [11]):
+            frames = [[t + age, t, 40, 10] for (t, _, _), age in zip(rows, delays)]
+            with self.assertRaises(AssertionError):
+                verify_graph(rows, frames, 100.25, 400.25)
+
+    def test_virtual_only_graph_does_not_claim_numeric_coverage(self):
+        self.db.execute("INSERT INTO interface_gaps SELECT t FROM readings")
+        rows = graph_rates(self.db, 100.25, 400.25)
+        frames = [[t + .4, t, None, None] for t, _, _ in rows]
+        self.assertIn("missing-rate markers only", verify_graph(rows, frames, 100.25, 400.25))
+        frames[3][2] = 0
+        with self.assertRaises(AssertionError):
+            verify_graph(rows, frames, 100.25, 400.25)
+
+    def test_graph_preserves_unknown_rates_and_rounds_half_bytes_to_even(self):
+        self.db.execute("UPDATE readings SET rx=81,tx=83,elapsed=2 WHERE t=102")
+        self.db.execute("INSERT INTO interface_gaps VALUES(105)")
+        self.assertEqual(graph_rates(self.db, 100.25, 107.25),
+                         [(102, 40, 42), (105, None, None)])
 
     def test_elapsed_must_cover_the_entire_span(self):
         self.db.execute("UPDATE readings SET elapsed=2.9")

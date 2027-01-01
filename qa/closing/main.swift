@@ -31,9 +31,12 @@ app.delegate = host
 }
 
 @MainActor private func check(_ plan: String) async {
+    // The main queue can drain before applicationDidFinishLaunching.
+    await until("native window ready") { host.window != nil && host.web != nil }
     guard let title = Bundle.main.object(forInfoDictionaryKey: "SillageWindowTitle") as? String,
           host.window.title == title else { print("failed desktop title"); exit(1) }
-    await until("dashboard ready") { await page("return !!S?.sample") as? Bool == true }
+    let populated = ProcessInfo.processInfo.environment["SILLAGE_POPULATED_HISTORY"] == "1"
+    await until("dashboard ready", populated ? 90 : 30) { await page("return !!S?.sample") as? Bool == true }
     if plan == "minimized" {
         await until("recording past the initial baseline") {
             await page("return S.live && S.sample?.elapsed > 0") as? Bool == true
@@ -48,32 +51,7 @@ app.delegate = host
         }
         await until("minimized with rates off") {
             guard host.window.isMiniaturized, host.menuBar == nil else { return false }
-            // Observe actual axis changes. Polling from the test could wake WebKit.
-            return await page("""
-                const axis = () => Array.from(document.querySelectorAll('#sharedPlot svg text')).at(-1)?.textContent;
-                const ages = [];
-                let label = axis(), last = performance.now(), longest = 0;
-                if (!label || !document.hidden || !S.live || S.menuBar) return false;
-                const observer = new MutationObserver(() => {
-                  const next = axis();
-                  if (!next || next === label) return;
-                  const now = performance.now();
-                  // The axis labels a time bucket. Use the sample drawn in it.
-                  const sample = graphTail().at(-1)?.t ?? Math.floor(S.sample.ts);
-                  ages.push(Date.now() / 1000 - sample);
-                  longest = Math.max(longest, now - last);
-                  last = now;
-                  label = next;
-                });
-                observer.observe(el('tape'), {childList: true, subtree: true});
-                window.endGraphCheck = () => {
-                  observer.disconnect();
-                  const fresh = Date.now() / 1000 - S.sample.ts <= 12;
-                  if (!document.hidden || !S.live || S.menuBar || !fresh) return null;
-                  return {gap: Math.max(longest, performance.now() - last) / 1000, ages};
-                };
-                return true;
-                """) as? Bool == true
+            return await page("return window.watchGraph()") as? Bool == true
         }
         // The driver owns the load and waits for the last reading to reach
         // history. Check native state without waking WebKit or requesting data.
@@ -102,6 +80,14 @@ app.delegate = host
         }
         print("graphGap", gap)
         for age in ages { print("graphAge", age) }
+        if populated {
+            guard let frames = report["frames"] as? [[Any]],
+                  let data = try? JSONSerialization.data(withJSONObject: frames),
+                  FileManager.default.createFile(atPath: home + "/graph.json", contents: data) else {
+                print("failed to save graph readings")
+                exit(1)
+            }
+        }
         NotificationCenter.default.removeObserver(restore)
         host.showWindow()
         await until("restored without restarting recording") {

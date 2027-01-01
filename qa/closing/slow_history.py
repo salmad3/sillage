@@ -9,8 +9,18 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workbench
 
+if Path(__file__).with_name("populated.py").is_file():
+    import populated
+else:
+    populated = None
+
 
 class SlowHistory(workbench.Engine):
+    def __init__(self, folder, *, host, **kwargs):
+        if populated:
+            populated.seed(workbench, host, folder)
+        super().__init__(folder, host=host, **kwargs)
+
     def ingest(self, sample):
         # Note the first missing source separately from a healthy idle poll.
         if sample["elapsed"] > 0:
@@ -20,6 +30,12 @@ class SlowHistory(workbench.Engine):
                     if not marker.exists():
                         marker.write_text(str(sample["ts"]))
         signal = self.base / "stall-history"
+        if populated:
+            if signal.exists():
+                raise AssertionError("Unexpected lock injection during populated test")
+            super().ingest(sample)
+            populated.churn(self, int(sample["ts"]))
+            return
         if not signal.exists():
             return super().ingest(sample)
         signal.unlink()

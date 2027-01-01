@@ -143,15 +143,23 @@ The two native macOS browser tests run locally. To check the close events in a b
 
 The Windows jobs check Packet Lab twice in each extracted x64 and ARM64 workbench. They run the [built-in reader](../qa/windows_lab.py), invoke the same setup command a user would run, then [check the full analyzers](../qa/windows_deep.py) against the Mac reference. Both passes exercise the desktop with `--verify`, which also hides the window, waits for a new reading and opens Sillage a second time to bring it back. The [Zeek workflow](../.github/workflows/zeek.yml) builds the x64 runtime once and caches it by the build script digest. A first build can take about an hour.
 
-Both desktop tests hide the open Monitor with menu bar or tray rates off and watch the time axis advance twice without requesting a snapshot. A separate [sampling test](../qa/closing/sampling.py) keeps the native window minimized for five minutes on macOS, Windows x64 and Windows ARM64. It sends TCP traffic over loopback and repeatedly reads and flushes a scratch file. A second SQLite connection holds the write lock for 127 seconds. That stall once left 31 seconds unobserved when the queue filled.
+Both desktop tests hide the open Monitor with menu bar or tray rates off and watch the time axis advance twice without requesting a snapshot. CI also runs two [five-minute sampling tests](../qa/closing/sampling.py) on macOS, Windows x64 and Windows ARM64. Each keeps the native window minimized with rates off, sends TCP traffic over loopback and repeatedly reads and flushes a scratch file.
+
+In the first run, a second SQLite connection holds the write lock for 127 seconds. That stall once left 31 seconds unobserved when the queue filled. The second run starts with [seven days of synthetic readings](../qa/closing/populated.py), 100,000 process records and 500,000 connections. Each poll adds synthetic records to force both tables to drop old rows. Those records contribute no bytes to the measured traffic. The writer runs without an injected lock.
 
 A read-only connection checks for new timestamps twice a second. Each reading must appear in history within 12 seconds, allowing for whole-second timestamps and any overlap with the deliberate lock. A late batch can fill every interval and still fail this check.
 
 Once the writer catches up, the test checks every interval from the last reading before the load through the first one after it. The target is three seconds. A single interval over 4.5 seconds, average drift above 5%, a reset or missing coverage fails the job. Each interval must include bytes sent by the test process over the same loopback connection. The test matches both addresses and ports, checks elapsed time against the clock at every reading and reports gaps in socket coverage separately from missing transfers. The test checks physical counters where the runner exposes a hardware adapter.
 
-On macOS the [window test](../tests/test_closing_live.py) also checks that recording stops on pause and resumes with a new activity. It allows up to 12 seconds between graph updates. At each update it measures the age of the latest reading. The median must stay at or below 1.5 seconds and the 95th percentile at or below 2 seconds.
+During the [populated history test](compatibility.md#populated-history-test), a [dashboard observer](../qa/closing/graph.js) records graph updates without refreshing the page. The test compares each pair of rates in order with the rates calculated from the saved counters. On a Windows runner with only virtual adapters, it checks missing values and timing. The [Mac window test](../tests/test_closing_live.py) also checks that recording stops on pause and resumes with a new activity.
 
-Use the Mac closing test above to repeat the run. On Windows, set `SILLAGE_DESKTOP` to the extracted workbench directory and run `python -X utf8 -IB qa/closing/sampling.py`. Both tests instrument disposable copies and keep the temporary histories out of build artifacts.
+To repeat the lock test, use the Mac closing test above. On Windows, set `SILLAGE_DESKTOP` to the extracted workbench directory and run `python -X utf8 -uIB qa/closing/sampling.py`. To test populated history on Windows, set `SILLAGE_POPULATED_HISTORY=1` for that command. On macOS, run the minimized test alone after `make build`. Both platforms use disposable copies and keep the temporary histories out of build artifacts.
+
+```sh
+SILLAGE_APP=release/Sillage.app SILLAGE_POPULATED_HISTORY=1 \
+  /usr/bin/python3 -uIB tests/test_closing_live.py \
+  ClosingTests.test_minimized_recording_stays_current_without_menu_bar_rates -v
+```
 
 The jobs also replay alert investigations with scripted model replies and require no Ollama installation.
 
@@ -212,6 +220,8 @@ During catch-up, committing every eight polls can make SQLite copy the same page
 The next journal write retires committed timestamps. If Sillage exits between those commits, startup skips the timestamps already in history and restores the remaining measurements in order, eight at a time. Recovery observes the current retention window and finishes before live collection starts. The first live poll establishes a fresh baseline. The [crash test](../tests/test_history_recovery.py) exits a child process with the history database locked and checks the totals across two restarts.
 
 New socket and process records use adjacent keys in a randomly chosen, unused range. This limits how many index pages SQLite has to copy to its rollback journal during a burst. The writer tracks table sizes in memory with temporary triggers, so a rollback also restores the counts. It trims excess sockets and processes with each batch.
+
+Older releases assigned a random key to each row. At capacity, removing a few seconds of records can touch hundreds of index pages. If Sillage finds widely scattered legacy keys in two samples of older rows at startup, it rewrites the table’s keys once in eviction order. The same transaction updates the references linking byte counts to sockets. If the database is busy or the disk fills, Sillage defers the rewrite until the next launch and proceeds to recovery.
 
 Up to 100 polls can wait in memory. The first can stay unpacked and the rest share 16 MiB of compressed data. The journal holds up to 108 polls or 16 MiB of payload, whichever comes first. The eight extra slots cover polls the writer can take out of the queue before committing. At capacity the oldest records give way to new ones. After a gap, sampling starts a new baseline. Pause and Clear discard waiting polls. Quit leaves journaled measurements available for recovery.
 

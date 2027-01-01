@@ -569,11 +569,13 @@ sealed class Workbench : Form
         return icons;
     }
 
-    // Once the first measured interval appears, observe only native state.
-    // Polling the page here could wake WebView2 and mask a stalled sampler.
+    // Never poll the page during the load. That could wake WebView2 and
+    // mask a stalled sampler. Only the disposable copy includes watchGraph.
     async Task VerifySampling(CoreWebView2 core)
     {
         try {
+            bool populated = Environment.GetEnvironmentVariable("SILLAGE_POPULATED_HISTORY") == "1";
+            if (populated) deadline.Interval = 110000; // Seed seven days before the first reading.
             const string ready = "!!(S?.live && !S.menuBar && S.sample?.elapsed > 0)";
             while (!exiting && await core.ExecuteScriptAsync(ready) != "true")
                 await Task.Delay(250);
@@ -584,6 +586,10 @@ sealed class Workbench : Form
             bool interrupted = !Minimized();
             Resize += (_, __) => interrupted |= !Minimized();
             VisibleChanged += (_, __) => interrupted |= !Minimized();
+            if (populated && await core.ExecuteScriptAsync("window.watchGraph()") != "true") {
+                Fail("Could not observe the minimized graph.");
+                return;
+            }
             var timer = Stopwatch.StartNew();
             string finished = Path.Combine(folder, "finished");
             if (!interrupted)
@@ -597,6 +603,18 @@ sealed class Workbench : Form
                     if (timer.Elapsed < TimeSpan.FromMinutes(5)) {
                         Fail("The sampling check ended early.");
                         return;
+                    }
+                    if (populated) {
+                        string frames = await core.ExecuteScriptAsync("window.endGraphCheck()?.frames");
+                        if (interrupted || !Minimized() || frames == "null") {
+                            Fail("The minimized graph check failed.");
+                            return;
+                        }
+                        // The verify child deletes its own profile on exit.
+                        // Keep only aggregate rates in the driver's temporary folder.
+                        using (var output = new FileStream(Path.Combine(Path.GetTempPath(), "graph.json"),
+                                                           FileMode.CreateNew, FileAccess.Write))
+                        using (var writer = new StreamWriter(output, Utf8)) writer.Write(frames);
                     }
                     result = 0;
                     Quit();

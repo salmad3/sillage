@@ -23,7 +23,7 @@ jobs:
     name: Build and test on macOS
     # Keep AppKit tests on 15 for Intel hosts (actions/runner-images#14773).
     runs-on: ${{ github.event_name == 'push' && 'macos-15-intel' || 'macos-26' }}
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       MACSCOPE_CHROMIUM: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
     steps:
@@ -49,6 +49,12 @@ jobs:
       - name: Verify five minutes of minimized sampling under disk load and Mac window behavior
         timeout-minutes: 13
         run: SILLAGE_APP=release/Sillage.app /usr/bin/python3 -uIB tests/test_closing_live.py -v --failfast
+      - name: Compare the minimized graph with five minutes of writes to full history
+        timeout-minutes: 13
+        env:
+          SILLAGE_APP: release/Sillage.app
+          SILLAGE_POPULATED_HISTORY: '1'
+        run: /usr/bin/python3 -uIB tests/test_closing_live.py ClosingTests.test_minimized_recording_stays_current_without_menu_bar_rates -v
       - name: Verify the extracted universal Mac download
         run: |
           make macos-release OUT="$RUNNER_TEMP/Sillage desktop"
@@ -101,7 +107,7 @@ jobs:
     needs: zeek
     name: Windows ${{ matrix.arch }} · workbench and browser
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
@@ -227,6 +233,11 @@ jobs:
           "SILLAGE_DESKTOP=$dir" >> $env:GITHUB_ENV
       - name: Verify five minutes of minimized sampling under disk load
         timeout-minutes: 10
+        run: python -X utf8 -uIB qa/closing/sampling.py
+      - name: Compare the minimized graph with five minutes of writes to full history
+        timeout-minutes: 10
+        env:
+          SILLAGE_POPULATED_HISTORY: '1'
         run: python -X utf8 -uIB qa/closing/sampling.py
       - name: Check MCP approvals with the packaged Windows runtime
         timeout-minutes: 3
