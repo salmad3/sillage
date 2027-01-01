@@ -2,7 +2,7 @@
 
 [Monitor](#start-with-an-unexpected-transfer) · [Changes](#see-what-changed) · [Review](#review-unusual-activity) · [Local AI](#use-the-local-investigator) · [Site Inspector](#set-up-site-inspector) · [Packet Lab](#analyze-a-capture) · [Runs](#record-a-command) · [Privacy](#coverage-and-privacy)
 
-[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 1.0.0 Beta 3, Site Inspector 1.5.3 and [Precision 1.6.5](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
+[Download and install Sillage](../README.md#install) for macOS or Windows. This guide covers Sillage 1.0.0 Beta 4, Site Inspector 1.5.3 and [Precision 1.6.5](#measure-one-tab). Windows also offers a [standalone TCP monitor](../packages/windows/README.md) without history.
 
 Screenshots in this guide use fictional apps and simulated traffic.
 
@@ -10,7 +10,7 @@ Screenshots in this guide use fictional apps and simulated traffic.
 
 ## Upgrade Sillage
 
-Install Beta 3 manually if you use an earlier beta or Sillage 2.x. The first beta restarted the version series at 1.0.0, so the new build has a lower number than 2.x.
+Install Beta 4 manually if you use an earlier beta or Sillage 2.x. The first beta restarted the version series at 1.0.0, so the new build has a lower number than 2.x.
 
 [Verify the new ZIP](#verify-a-download). If you see **Graph only**, wait for history to catch up before upgrading. Quitting Beta 2 discards readings still waiting in memory.
 
@@ -18,6 +18,8 @@ Quit Sillage before replacing the app. If you might need to return to the older 
 
 - On macOS, replace `Sillage.app` in `~/Applications`.
 - On Windows, extract the entire ZIP into a new folder and open `Sillage.exe` there. If you use the full [Packet Lab](../packages/windows/workbench.md#packet-lab), run **Set up Packet Lab.cmd** in the new folder with Sillage closed. Before removing the old folder, update any `PATH` entry and the Python and adapter paths in your MCP clients.
+
+Leave your history in place. On the first launch, Beta 4 may reorganize older process and connection records so it can retire them more efficiently when [history reaches its limits](#coverage-and-privacy). Monitoring starts once Sillage finishes preparing your history.
 
 If you use Site Inspector, choose **Settings → Request sources → Set up again** and reload the extension in each browser. For [Precision](#measure-one-tab), load the folder from the new download before deleting the old copy.
 
@@ -38,7 +40,7 @@ The physical traffic graph keeps updating while the window is minimized, even wi
 
 **Graph only** means the graph is ahead of saved history. Hover over the status to compare the two times. App details, peak searches, exports and investigations use saved readings.
 
-Beta 3 keeps a [recovery journal](#coverage-and-privacy) beside your history. When you reopen Sillage, it restores readings from the journal, even after an unexpected exit. If you see **Recovery unavailable**, wait for history to catch up before quitting. **Pause** discards pending readings. Use **Freeze view** to hold a value on screen while recording continues.
+Sillage keeps a [recovery journal](#coverage-and-privacy) beside your history. When you reopen Sillage, it restores readings from the journal, even after an unexpected exit. If you see **Recovery unavailable**, wait for history to catch up before quitting. **Pause** discards pending readings. Use **Freeze view** to hold a value on screen while recording continues.
 
 The queue holds up to 100 readings, about five minutes at the usual pace. A busy computer can reach the size limit sooner. If the queue fills, older readings can be lost. If the disk itself stalls, the live graph can briefly show a reading before the journal has saved it.
 
@@ -565,27 +567,28 @@ Sillage saves program names, addresses, ports, times and byte counts. It never s
 
 ## Verify a download
 
-Save [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.3/SHA256SUMS) alongside the ZIP and open a terminal in that folder. On a Mac, calculate the checksum with `shasum`.
+Save [SHA256SUMS](https://github.com/salmad3/sillage/releases/download/v1.0.0-beta.4/SHA256SUMS) alongside the ZIP and open a terminal in that folder. On a Mac, calculate the checksum with `shasum`.
 
 ```sh
-shasum -a 256 Sillage-1.0.0-beta.3-macos-universal.zip
+shasum -a 256 Sillage-1.0.0-beta.4-macos-universal.zip
 ```
 
 On Windows, run the PowerShell command for the ZIP you downloaded.
 
 ```powershell
 # Intel or AMD
-Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.3-windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.4-windows-x64.zip
 
 # Windows on Arm
-Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.3-windows-arm64.zip
+Get-FileHash -Algorithm SHA256 .\Sillage-1.0.0-beta.4-windows-arm64.zip
 ```
 
 Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignoring letter case. If the values differ, discard the ZIP. A match confirms that your file agrees with the published checksum. It cannot authenticate the publisher.
 
 ## Coverage and privacy
 
-- Every three seconds, Sillage samples the processes and sockets visible to your account. Between samples, macOS and Windows report connections as they close, with their owner and final byte counts. A command that connects for a fraction of a second appears as **Closed** in the next sample. On Windows these reports need administrator access and cover TCP. **Settings → Visibility limits** shows whether they are active. Without them, a short connection can start and end between samples. Protected processes and some UDP peers may be missing.
+- Every three seconds, Sillage samples the processes and sockets visible to your account. Between samples, macOS and Windows report connections as they close, with their owner and final byte counts. A connection that lasts a fraction of a second can appear as **Closed** in a later sample. On Windows these reports need administrator access and cover TCP. **Settings → Visibility limits** shows whether they are active. Without them, a short connection can start and end between samples. Protected processes and some UDP peers may be missing.
+- On macOS, if the full process list arrives late, Sillage can still identify socket owners from a shorter listing or the kernel. Some app names may be abbreviated. When only the kernel list is available, the live process list lacks CPU and memory readings for that sample.
 - **Monitor** measures physical network interfaces. **Interfaces** separates tunnels, loopback and other links. An app's socket activity can include local traffic and VPN layers, so the totals can differ. Avoid adding physical and VPN totals together.
 - Live collection saves metadata such as process names, IDs, endpoint IPs, ports, timing and byte counts. It does not record raw packets, command-line arguments or decrypted content. The dashboard uses a local process pipe with no listening web server. Sillage sends nothing to the internet unless you choose [Trace the routes](#trace-the-routes), [start a check](#find-out-why-something-is-slow) or turn on [Provider history](#keep-a-provider-history). It does not change the VPN, firewall, DNS or proxy settings.
 - [Workbench access](mcp.md) is off by default. Approved clients can retain results and send them to a model provider. A separate [saved-run connection](#let-an-agent-read-runs) can read command records independently.
@@ -593,6 +596,6 @@ Compare all 64 characters with the line for your filename in `SHA256SUMS`, ignor
 - **Settings** offers one hour, one day or seven days of history. The default is seven days. Old data is pruned while open and on the next launch. There is no cleanup job while the app is closed. Row limits can shorten history. They are 2,000,000 nonzero socket changes, 500,000 socket records, 100,000 process records, 250,000 app-minute records, 210,000 overall readings and 10,000 alerts.
 - [Changes](#see-what-changed) keeps a separate daily record for 90 days. It holds app and product names, network owners, times, byte counts and versions, without addresses. [Clearing history or choosing a shorter setting](#what-the-daily-record-holds) erases it.
 - [Provider history](#keep-a-provider-history) holds the times it watched, the times of trouble, how long answers took, your provider’s name and the name of an app that filled the connection. It holds no addresses, sites or companies.
-- Sillage stores [`history.sqlite`](development.md#desktop-build) and its recovery journal, `history.pending.sqlite`, in the same folder. On Windows, the folder is `%LOCALAPPDATA%\Sillage` with access for the account, administrators and SYSTEM. Neither file has separate encryption. The journal follows your retention setting and can contain process names, addresses, ports, times and counters. It excludes browser events and command lines.
+- Sillage stores [`history.sqlite`](development.md#desktop-build) and its recovery journal, `history.pending.sqlite`, in the same folder. On macOS, the folder is `~/Library/Application Support/MacScope`. On Windows, the folder is `%LOCALAPPDATA%\Sillage` with access for the account, administrators and SYSTEM. Neither file has separate encryption. The journal follows your retention setting and can contain process names, addresses, ports, times and counters. It excludes browser events and command lines.
 - **Settings → Clear history** deletes pending readings, saved activity, the daily record, [recorded runs](#record-a-command), pins and saved views, discards the open trace and pauses collection. Pins and saved views otherwise stay until removed. Alert rules and display preferences survive clearing. If Sillage reports that it cleared history but could not reclaim disk space, the deletion succeeded. Existing backups remain untouched.
 - To remove Sillage, first turn off the extension link and remove its extension if installed. Quit the app, then remove the application and its data folder. The Windows packet tools live inside the extracted application folder. On macOS, Wireshark and Zeek remain separate.

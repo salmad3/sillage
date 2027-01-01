@@ -1,8 +1,10 @@
-# Sillage 1.0.0 Beta 3 for Windows
+# Sillage 1.0.0 Beta 4 for Windows
 
 Extract the whole ZIP to a folder you control and open **Sillage.exe**. Keep the files together. Choose the x64 build for an Intel or AMD PC and ARM64 for Windows 11 on Arm. Each build includes Python. The window uses .NET Framework 4.8 or later and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-If Beta 2 shows **Graph only**, wait for history to catch up before quitting. To upgrade from an earlier beta or Sillage 2.x, quit Sillage and extract Beta 3 into a new folder. If you use the full Packet Lab, run **Set up Packet Lab.cmd** in that folder before opening Sillage. Open the app under the same account to keep using your local history.
+To upgrade from an earlier beta or Sillage 2.x, wait for **Graph only** to clear, then quit Sillage. If you may need to switch back, [back up the data folder](https://github.com/salmad3/sillage/blob/v1.0.0-beta.4/docs/compatibility.md#beta-upgrades) while the app is closed.
+
+Extract Beta 4 into a new folder. If you use the full Packet Lab, run **Set up Packet Lab.cmd** there before opening Sillage. Open the app under the same account to keep your history. The first launch can take longer while Sillage reorganizes older records.
 
 If you use Site Inspector, choose **Settings → Request sources → Set up again** and reload the extension. Keep any folder your browser still uses for Precision. Before removing the old folder, update any `PATH` entry and the Python and adapter paths in your MCP clients.
 
@@ -23,7 +25,7 @@ Windows can restrict TCP counters and UDP tracing. Check the coverage notices fi
 
 Pin a point in **Site traffic** and choose **Investigate** to compare earlier peaks. In **Review**, select an alert and choose **Open evidence** beside the assessment. Select a finding to open the process, destination or browser records behind it.
 
-For an explanation of an individual alert, [set up local AI](https://github.com/salmad3/sillage/blob/v1.0.0-beta.3/docs/guide.md#use-the-local-investigator) and choose **Run local AI**. Ollama and Qwen3 8B are optional and installed separately. You can follow the original findings without either.
+For an explanation of an individual alert, [set up local AI](https://github.com/salmad3/sillage/blob/v1.0.0-beta.4/docs/guide.md#use-the-local-investigator) and choose **Run local AI**. Ollama and Qwen3 8B are optional and installed separately. You can follow the original findings without either.
 
 ## Record a command
 
@@ -33,7 +35,7 @@ Open PowerShell as administrator in this folder. The command you record also run
 .\sillage.com run -- curl.exe -I https://example.com/
 ```
 
-Open **Runs** to compare it with earlier runs of the same command. Arguments and the working folder are never saved. UDP traffic, including HTTP/3, is not recorded. The [user guide](https://github.com/salmad3/sillage/blob/v1.0.0-beta.3/docs/guide.md#record-a-command) covers names, scripts, traces and agent access.
+Open **Runs** to compare it with earlier runs of the same command. Arguments and the working folder are never saved. UDP traffic, including HTTP/3, is not recorded. The [user guide](https://github.com/salmad3/sillage/blob/v1.0.0-beta.4/docs/guide.md#record-a-command) covers names, scripts, traces and agent access.
 
 ## Packet Lab
 
@@ -59,12 +61,12 @@ For per-tab downloads, load **Sillage Precision** from this package in place of 
 
 Sillage stores `history.sqlite` and its recovery journal, `history.pending.sqlite`, in `%LOCALAPPDATA%\Sillage`. Both can contain process names and network addresses. When you reopen Sillage, it restores pending readings saved in the recovery journal. **Pause** discards pending readings.
 
-Choose an hour, a day or seven days of retention in Settings. With seven days, a [smaller daily record](https://github.com/salmad3/sillage/blob/v1.0.0-beta.3/docs/guide.md#what-the-daily-record-holds) for Changes stays for 90 days. **Clear history** removes both pending and saved readings and pauses sampling.
+Choose an hour, a day or seven days of retention in Settings. With seven days, a [smaller daily record](https://github.com/salmad3/sillage/blob/v1.0.0-beta.4/docs/guide.md#what-the-daily-record-holds) for Changes stays for 90 days. **Clear history** removes both pending and saved readings and pauses sampling.
 
 To uninstall, turn off request sources, remove the extension from each browser and quit Sillage. You can then remove the application folder. Removing `%LOCALAPPDATA%\Sillage` deletes the local history and helper files. Display preferences live under `HKEY_CURRENT_USER\Software\Sillage\Workbench`.
 
 ## Packet Lab sources
 
-The full package includes [Zeek 9.0.2](https://github.com/zeek/zeek/releases/tag/v9.0.2) and [ZeroMQ 4.3.5](https://github.com/zeromq/libzmq/tree/v4.3.5). The [build script](https://github.com/salmad3/sillage/blob/v1.0.0-beta.3/scripts/zeek.ps1) records the source hashes and the change to Zeek’s internal notification pipe. See `Packet Lab\Zeek` and `Packet Lab\Notices` for the third-party notices.
+The full package includes [Zeek 9.0.2](https://github.com/zeek/zeek/releases/tag/v9.0.2) and [ZeroMQ 4.3.5](https://github.com/zeromq/libzmq/tree/v4.3.5). The [build script](https://github.com/salmad3/sillage/blob/v1.0.0-beta.4/scripts/zeek.ps1) records the source hashes and the change to Zeek’s internal notification pipe. See `Packet Lab\Zeek` and `Packet Lab\Notices` for the third-party notices.
 
-[User guide](https://github.com/salmad3/sillage/blob/v1.0.0-beta.3/docs/guide.md) · [Build and test](https://github.com/salmad3/sillage/blob/v1.0.0-beta.3/docs/development.md#windows)
+[User guide](https://github.com/salmad3/sillage/blob/v1.0.0-beta.4/docs/guide.md) · [Build and test](https://github.com/salmad3/sillage/blob/v1.0.0-beta.4/docs/development.md#windows)

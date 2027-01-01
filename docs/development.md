@@ -87,7 +87,7 @@ The [packager](../scripts/bundle.py) lists shared files once and adds only the f
 
 ## Desktop releases
 
-[`VERSION`](../VERSION) holds the release number. For example, `1.0.0-beta.3` appears as **Sillage 1.0.0 Beta 3** in both title bars. Increment the last number for each beta.
+[`VERSION`](../VERSION) holds the release number. For example, `1.0.0-beta.4` appears as **Sillage 1.0.0 Beta 4** in both title bars. Increment the last number for each beta.
 
 Set `VERSION` to `1.0.0` on the unpublished candidate before building it. Tag that commit only after it meets the [first stable release criteria](compatibility.md#first-stable-release). If the candidate changes, repeat verification on the new commit.
 

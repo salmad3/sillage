@@ -2,7 +2,7 @@
 
 If you have an alert open, you can ask an agent to check which process accounted for the upload. **Share this case** gives it the evidence behind that alert, including any gaps in the record. If you’re still looking for the cause, **Agent access** lets it compare recent traffic and check for alerts across apps.
 
-[Sillage 1.0.0 Beta 3](../README.md#install) includes the workbench adapter on macOS and Windows. The separate [server for saved command runs](guide.md#let-an-agent-read-runs) can return program names and addresses. The workbench settings below have no effect on it.
+[Sillage 1.0.0 Beta 4](../README.md#install) includes the workbench adapter on macOS and Windows. The separate [server for saved command runs](guide.md#let-an-agent-read-runs) can return program names and addresses. The workbench settings below have no effect on it.
 
 ## Client setup
 
