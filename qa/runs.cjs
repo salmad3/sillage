@@ -58,7 +58,10 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   page.on('request', (r) => errors.push(r.url()));
   page.on('dialog', (dialog) => dialog.accept());
   page.setDefaultTimeout(5000);
-  await page.clock.setFixedTime(new Date(f.snapshot.now * 1000));
+  // A wall-clock poll can recover the list before Playwright clicks Try again.
+  // Advance the real refresh timer explicitly, independent of runner speed.
+  await page.clock.install({ time: new Date((f.snapshot.now - 60) * 1000) });
+  await page.clock.pauseAt(new Date(f.snapshot.now * 1000));
   await page.evaluate(bridge, { f, windows });
   await page.setContent(fs.readFileSync(path.resolve(__dirname, '../scope/index.html'), 'utf8'));
   await page.locator('#sharedPlot svg').waitFor();
@@ -107,6 +110,9 @@ async function exercise(browser, f, { windows, width, height, colorScheme }) {
   await page.keyboard.press('Enter');
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   assert.match(await page.locator('.rnMore:visible').innerText(), /node › sh › curl[\s\S]*192\.0\.2\.77/);
+  const ticket = await page.evaluate(() => runTicket);
+  await page.clock.runFor(3000);
+  assert.ok(await page.evaluate((before) => runTicket > before, ticket), 'Periodic refresh did not read Runs');
   await reread();
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   assert.ok(await toggle.evaluate((n) => n === document.activeElement), 'Refresh moved focus');
