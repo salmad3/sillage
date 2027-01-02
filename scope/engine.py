@@ -408,6 +408,7 @@ class Engine:
         self._pending = PollQueue()
         self._journal = pending.Journal(self.history_path)
         self._stager = None
+        self._version_worker = None
         self._acknowledged = set()
         self._journal_error = ""
         self._pending_floor = 0
@@ -1042,17 +1043,49 @@ class Engine:
                 self.error = "Local history unavailable. Retrying cleanup."
 
     def note_versions(self, epoch):
-        """Read app files between samples, so a slow disk never blocks the dashboard."""
+        """Allow one file lookup batch at a time, without queueing old processes."""
         with self.lock:
-            if not self.live or epoch != self.epoch or not self.current or not habits.kept(self.retention):
+            if (self.done.is_set() or not self.live or epoch != self.epoch or not self.current
+                    or not habits.kept(self.retention)
+                    or (self._version_worker and self._version_worker.is_alive())):
                 return
             waiting = self.versions.pending(self.current)
-        found = self.versions.read(waiting)
+            if waiting:
+                self._version_worker = threading.Thread(
+                    target=self._read_versions, args=(epoch, self.versions, waiting), daemon=True
+                )
+                self._version_worker.start()
+
+    def _read_versions(self, epoch, reader, waiting):
+        # Disk access can outlive the recording or a retention change. A reset
+        # replaces the reader even if the user restores the original policy.
+        def active():
+            return (not self.done.is_set() and not self._stops and self.live
+                    and epoch == self.epoch and reader is self.versions and habits.kept(self.retention))
+
+        def processes():
+            for process in waiting:
+                with self.lock:
+                    if not active():
+                        return
+                yield process
+
+        try:
+            found = reader.read(processes())
+        except Exception:
+            found = None
         with self.lock:
-            if found and self.live and epoch == self.epoch and habits.kept(self.retention):
-                with self.db:
-                    for row in found:
-                        habits.observe_version(self.db, *row)
+            if not active():
+                return
+            if found is None:
+                self.error = "Could not read app versions."
+            elif found:
+                try:
+                    with self.db:
+                        for row in found:
+                            habits.observe_version(self.db, *row)
+                except sqlite3.Error:
+                    self.error = "Could not save app versions."
 
     def _hold_polls(self):
         # A Pause or Clear can arrive while the writer holds the history

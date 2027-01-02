@@ -277,6 +277,41 @@ class EngineTest(unittest.TestCase):
         self.addCleanup(again.stop)
         self.assertEqual(again.rows("SELECT app,name,rx FROM habits"), [dict(app="Example", name="Google LLC", rx=0)])
 
+    def test_slow_version_lookup_cannot_delay_the_next_commit(self):
+        started, release, committed = threading.Event(), threading.Event(), threading.Event()
+        lookups = []
+
+        def read(row):
+            lookups.append(row["pid"])
+            started.set()
+            release.wait(10)
+            return "example.app", "1.2"
+
+        def write():
+            self.e._write_poll(0, sample(CLOCK, [process(), process(pid=18)]), None, False)
+            self.e._write_poll(0, sample(CLOCK + 3, [process(pid=19)], [flow(pid=19)]), None, False)
+            committed.set()
+
+        self.t += 3
+        self.e.versions = engine.versions.Reader(read)
+        writer = threading.Thread(target=write)
+        writer.start()
+        try:
+            self.assertTrue(started.wait(3))
+            self.assertTrue(committed.wait(2), "version lookup blocked the history writer")
+            self.assertEqual(self.e.val("SELECT MAX(t) FROM readings"), CLOCK + 3)
+            self.assertEqual(lookups, [17])
+            # Returning to long retention must not revive the pending result.
+            self.act("retention", seconds=86400)
+            self.act("retention", seconds=604800)
+        finally:
+            release.set()
+            writer.join(3)
+        self.e._version_worker.join(3)
+        self.assertFalse(self.e._version_worker.is_alive())
+        self.assertEqual(lookups, [17], "continued reading files after retention changed")
+        self.assertEqual(self.e.val("SELECT COUNT(*) FROM habit_versions"), 0)
+
     def test_a_version_is_noted_outside_the_lock(self):
         def read(row):
             taken = threading.Thread(target=lambda: free.append(self.e.lock.acquire(timeout=1) and not self.e.lock.release()))
@@ -288,6 +323,7 @@ class EngineTest(unittest.TestCase):
         self.e.versions = engine.versions.Reader(read)
         self.put(0)
         self.e.note_versions(self.e.epoch)
+        self.e._version_worker.join(3)
         self.assertEqual(self.e.rows("SELECT * FROM habit_versions"),
                          [dict(app="Example", product="example.app", version="1.2", first=CLOCK - 10, last=CLOCK - 10)])
         self.assertEqual(free, [True])
@@ -302,6 +338,7 @@ class EngineTest(unittest.TestCase):
                     self.act("resume")
                     self.put(3)
                     self.e.note_versions(self.e.epoch)
+                    self.e._version_worker.join(3)
                     self.assertEqual(self.e.val("SELECT COUNT(*) FROM habit_versions"), 1)
 
     def test_a_version_read_before_history_was_cleared_is_dropped(self):
@@ -312,6 +349,7 @@ class EngineTest(unittest.TestCase):
                 self.e.versions = engine.versions.Reader(lambda row: self.act(**action) and ("example.app", "1.2"))
                 self.put(0)
                 self.e.note_versions(self.e.epoch)
+                self.e._version_worker.join(3)
                 self.assertEqual(self.e.val("SELECT COUNT(*) FROM habit_versions"), 0)
 
     def test_a_partial_sample_adds_nothing_to_the_daily_record(self):
