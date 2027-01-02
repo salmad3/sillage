@@ -48,6 +48,7 @@ def source(path, *, allow_empty=False):
 def stage_macos(destination):
     """The caller owns a fresh staging directory and signs the finished app."""
     destination.mkdir()
+    shutil.copyfile(source(ROOT / "qa/closing/graph.js"), destination / "graph.js")
     for name in ("LICENSE", "VERSION"):
         shutil.copyfile(source(ROOT / name), destination / name)
     for name in SHARED + MACOS:

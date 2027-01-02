@@ -8,7 +8,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let app = NSApplication.shared
 let host = AppDelegate()
 let plan = CommandLine.arguments.dropFirst().first ?? "keep"
-app.setActivationPolicy(plan == "minimized" ? .regular : .accessory)
+app.setActivationPolicy(plan == "minimized" || plan.hasPrefix("--graph-probe=") ? .regular : .accessory)
 app.delegate = host
 
 @MainActor private func until(_ what: String, _ seconds: Double = 30, _ test: @MainActor () async -> Bool) async {
@@ -37,6 +37,29 @@ app.delegate = host
           host.window.title == title else { print("failed desktop title"); exit(1) }
     let populated = ProcessInfo.processInfo.environment["SILLAGE_POPULATED_HISTORY"] == "1"
     await until("dashboard ready", populated ? 90 : 30) { await page("return !!S?.sample") as? Bool == true }
+    if plan.hasPrefix("--graph-probe=") {
+        for arguments in [[], ["--graph-probe=9"], ["--graph-probe=2101"], ["--graph-probe=012"],
+                          ["--graph-probe=12", "--review"], ["--graph-probe=12", "--graph-probe=13"]] {
+            guard GraphProbe(arguments: arguments) == nil else { exit(1) }
+        }
+        // Remove the test harness hook. This run must use the installed resource.
+        guard await page("return delete window.watchGraph") as? Bool == true else { exit(1) }
+        await until("ready to probe") { await page("return S.live && S.sample.elapsed > 0") as? Bool == true }
+        host.window.miniaturize(nil)
+        await until("probe running") { await page("return !!window.endGraphCheck") as? Bool == true }
+        if plan == "--graph-probe=30" {
+            host.showWindow()
+        } else {
+            try? await Task.sleep(nanoseconds: 13_000_000_000)
+            guard host.window.isMiniaturized, host.menuBar == nil else { exit(1) }
+        }
+        await until("probe detached") { await page("return !window.endGraphCheck && !window.watchGraph") as? Bool == true }
+        // Allow the asynchronous stdout writer to finish before quitting.
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        print("ok probe stopped")
+        NSApp.terminate(nil)
+        return
+    }
     if plan == "minimized" {
         let seconds = ProcessInfo.processInfo.environment["SILLAGE_STRESS_SECONDS"] ?? "300"
         guard let duration = Int(seconds), (300...1800).contains(duration) else {

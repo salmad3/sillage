@@ -25,6 +25,9 @@ class BundleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             target = Path(root) / "Resources"
             bundle.stage_macos(target)
+            self.assertEqual((target / "graph.js").read_bytes(),
+                             (bundle.ROOT / "qa/closing/graph.js").read_bytes())
+            self.assertNotIn(b"window.watchGraph", (target / "index.html").read_bytes())
             self.assertEqual(set(doctor.FILES), set(bundle.SITE_INSPECTOR))
             files = {p.name for p in (target / "BraveSource").iterdir()}
             self.assertEqual(files, set(bundle.SITE_INSPECTOR))

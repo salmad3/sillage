@@ -161,13 +161,26 @@ SILLAGE_APP=release/Sillage.app SILLAGE_POPULATED_HISTORY=1 \
   ClosingTests.test_minimized_recording_stays_current_without_menu_bar_rates -v
 ```
 
-For a 30-minute run, add `SILLAGE_STRESS_SECONDS=1800` to the Mac command. The driver accepts 300 to 1,800 seconds and defaults to 300. Only the disposable test app includes the observer.
+For a 30-minute run, add `SILLAGE_STRESS_SECONDS=1800` to the Mac command. The driver accepts 300 to 1,800 seconds and defaults to 300.
 
 The jobs also replay alert investigations with scripted model replies and require no Ollama installation.
 
 Other Windows checks cover live IPv4 and IPv6 [TCP path counters](../tests/test_windows_collector.py), [UDP transfers](../tests/test_windows_udp.py), [closed connections](../tests/test_windows_closed_live.py), [history](../tests/test_windows_history.py), the dashboard, native messaging and both extensions. The [browser test](../qa/windows.cjs) runs Chrome for Testing in disposable profiles against a [local HTTP/3 server](../qa/h3/Program.cs). The server checks that the two responses share a connection. An independent browser observer checks the encoded lengths. The test verifies loopback exclusion first, then maps the fixture peer to a public address in the test worker and, for the standard extension, the test sampler. All transfers stay on loopback. The workflow uploads the Zeek runtime, the universal Mac ZIP and both Windows workbench ZIPs. It excludes captures, analyzer logs and browser profiles.
 
 `make test-native` and `make test-precision` require a separate Apple silicon build of Chrome for Testing at `~/Library/Caches/ms-playwright/chromium-1243/chrome-mac-arm64/Google Chrome for Testing.app`. Both tests ignore `MACSCOPE_CHROMIUM`. The Playwright version in the lockfile installs a different build.
+
+### Checking the installed Mac graph
+
+To measure the graph against your own history, quit Sillage and launch it once with the [WebKit probe](../scope/GraphProbe.swift). The command below creates a private report in your temporary folder. Sillage continues recording under your existing settings. The probe generates no test traffic or disk load.
+
+```sh
+report=$(mktemp -t sillage-graph) &&
+  open --stdout "$report" "$HOME/Applications/Sillage.app" --args --graph-probe=1840
+```
+
+On Monitor, leave the five-minute graph live with both rate tracks visible and menu bar rates off. Wait for the first reading, then minimize within two minutes. The next background refresh starts the timer. Restoring the window, closing it, pausing or enabling menu bar rates cancels the check. The option accepts 10 to 2,100 seconds. A normal launch leaves the observer unloaded.
+
+Read `"$report"` locally. The first JSON line confirms the start. A completed run adds a second line with each update’s wall time, sample second, download and upload in bytes per second, plus elapsed times for native refreshes and graph changes. A missing report or a cancellation leaves the check unverified. The timestamps and rates can reveal activity patterns. Remove the file after comparing the frames with [saved rates](../qa/closing/sampling.py).
 
 ## Screenshots
 

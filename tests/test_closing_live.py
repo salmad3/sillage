@@ -79,6 +79,27 @@ class ClosingTests(unittest.TestCase):
     def test_hidden_graph_advances_without_menu_bar_rates(self):
         self.run_plan("background", "hidden graph reading 2 without menu bar rates")
 
+    def test_installed_probe_runs_once_with_numeric_output_only(self):
+        output = self.run_plan("--graph-probe=12", "probe stopped")
+        reports = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+        started, report = reports
+        self.assertEqual(started, {"state": "started", "seconds": 12})
+        self.assertEqual(set(report), {"frames", "timing"})
+        timing = report["timing"]
+        self.assertEqual(set(timing), {"updates", "refreshes", "duration"})
+        self.assertGreaterEqual(timing["duration"], 12)
+        self.assertTrue(timing["refreshes"])
+        self.assertEqual(len(timing["updates"]), len(report["frames"]))
+        self.assertGreaterEqual(len(report["frames"]), 2)
+        for frame in report["frames"]:
+            self.assertEqual(len(frame), 4)
+            self.assertTrue(all(v is None or isinstance(v, (float, int)) for v in frame))
+
+    def test_restoring_cancels_the_probe_without_exporting_samples(self):
+        output = self.run_plan("--graph-probe=30", "probe stopped")
+        reports = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+        self.assertEqual(reports, [{"state": "started", "seconds": 30}, {"state": "cancelled"}])
+
     def test_minimized_recording_stays_current_without_menu_bar_rates(self):
         output = self.run_plan("minimized", "resume starts a new activity")
         marks = {name: float(value) for name, value in

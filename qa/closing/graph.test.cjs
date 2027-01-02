@@ -6,13 +6,13 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const probe = fs.readFileSync(__dirname + '/graph.js', 'utf8');
 
-function watch(windowsHost = false) {
+function watch(windowsHost = false, tracks = ['down', 'up']) {
   let changed, clock = 0, tail = [], label = '96', values = [];
-  const S = { live: true, menuBar: false, sample: { ts: 96 } };
+  const S = { live: true, menuBar: false, sample: { ts: 96 }, span: 300, epoch: 1 };
   const refresh = () => 'sent';
   const window = { __backgroundRefresh: refresh };
   vm.runInNewContext(probe, {
-    window, S, windowsHost,
+    window, S, windowsHost, layout: { tracks }, solo: '',
     Date: { now: () => 97000 + clock }, performance: { now: () => clock },
     document: {
       hidden: !windowsHost,
@@ -27,7 +27,9 @@ function watch(windowsHost = false) {
     sourceAvailable: () => true, graphTail: () => tail,
   });
   assert.equal(window.watchGraph(), true);
+  assert.equal(window.watchGraph(), false);
   return {
+    reset() { S.epoch++; },
     tick(ms) {
       clock = ms;
       assert.equal(window.__backgroundRefresh(), 'sent');
@@ -35,7 +37,7 @@ function watch(windowsHost = false) {
     draw(ms, t, saved = false, up = 2) {
       clock = ms;
       label = String(Math.floor(t / 3) * 3);
-      values = [{ innerHTML: '1' }, { innerHTML: String(up) }];
+      values = tracks.map(k => ({ innerHTML: k === 'down' ? '1' : String(up) }));
       tail = saved ? [] : [{ t, down: 1, up: 2 }];
       if (saved) S.sample = { ts: t, down: 1, up: 2 };
       changed();
@@ -43,6 +45,7 @@ function watch(windowsHost = false) {
     end(ms) {
       clock = ms;
       const result = window.endGraphCheck();
+      assert.equal(window.endGraphCheck, undefined);
       assert.equal(changed, null);
       assert.equal(window.__backgroundRefresh, refresh);
       return JSON.parse(JSON.stringify(result));
@@ -71,3 +74,9 @@ assert.equal(windows.end(14000).gap, 11.5);
 const mismatch = watch();
 mismatch.draw(2500, 99, true, 3);
 assert.equal(mismatch.end(3000), null);
+const custom = watch(false, ['up', 'cpu', 'down']);
+custom.draw(2500, 99);
+assert.deepEqual(custom.end(3000).frames, [[99.5, 99, 1, 2]]);
+const reset = watch();
+reset.reset();
+assert.equal(reset.end(3000), null);

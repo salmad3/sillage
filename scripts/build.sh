@@ -69,7 +69,7 @@ compile_desktop() {
       -module-name Sillage -file-prefix-map "$work"=. \
       -module-cache-path "$CLANG_MODULE_CACHE_PATH" \
       -framework AppKit -framework WebKit -framework UniformTypeIdentifiers \
-      "$source_dir"/{main,Sillage,MenuBar,Preferences}.swift -o "$2"
+      "$source_dir"/{main,Sillage,MenuBar,Preferences,GraphProbe}.swift -o "$2"
 }
 # A separate process, so a change in the private framework cannot stop the app.
 compile_events() {

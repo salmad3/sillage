@@ -162,7 +162,7 @@ def verify_history(db, start, end, sender_port, port, physical):
 
 
 def install_probe(scope):
-    # Only the disposable copy gets the fixture and graph observer.
+    # Only the disposable copy gets the fixture and inline observer.
     probes = Path(__file__).resolve().parent
     engine = scope / "engine.py"
     engine.rename(scope / "workbench.py")

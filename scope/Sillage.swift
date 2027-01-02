@@ -98,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var showsRates = UserDefaults.standard.bool(forKey: AppDelegate.ratesPreference)
     private var onClose = OnClose(rawValue: UserDefaults.standard.string(forKey: OnClose.preference) ?? "")
     private var windowClosed = false
+    private let graphProbe = GraphProbe(arguments: Array(CommandLine.arguments.dropFirst()))
     private(set) var recordingActivity: NSObjectProtocol?
     private(set) var refreshTimer: Timer?
     private var trafficTimer: Timer?
@@ -268,6 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             recordingActivity = ProcessInfo.processInfo.beginActivity(
                 options: .userInitiatedAllowingIdleSystemSleep, reason: "Recording network activity")
         } else if let activity = recordingActivity {
+            graphProbe?.cancel()
             ProcessInfo.processInfo.endActivity(activity)
             recordingActivity = nil
         }
@@ -309,6 +311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         // A slow snapshot can finish just before this tick. The dashboard
         // coalesces overlapping reads and can still advance the live graph.
         if NSApp.isHidden || window.isMiniaturized || !window.occlusionState.contains(.visible) {
+            if window.isMiniaturized && !windowClosed && !showsRates { graphProbe?.start(in: web) }
             invoke("refresh")
         }
     }
@@ -343,6 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     func windowDidDeminiaturize(_ notification: Notification) {
+        graphProbe?.cancel()
         deliverTrafficTick()
     }
 
@@ -511,6 +515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 }
                 UserDefaults.standard.set(flag.boolValue, forKey: Self.ratesPreference)
                 showsRates = flag.boolValue
+                if showsRates { graphProbe?.cancel() }
                 updateMenuBar()
             }
             sendToPage(["id": id, "ok": true, "data": showsRates])
@@ -763,6 +768,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
     func windowWillClose(_ notification: Notification) {
         guard !closing, (notification.object as? NSWindow) === window else { return }
+        graphProbe?.cancel()
         if onClose == .keep, !failed, !loadingLocalPage {
             sendToEngine(["action": "windowClosed"])
             windowClosed = true
