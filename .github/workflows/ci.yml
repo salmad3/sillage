@@ -35,6 +35,8 @@ jobs:
         include:
           - runner: macos-26
             python: /usr/bin/python3
+          - runner: macos-15-intel
+            python: /usr/bin/python3
           - runner: windows-2025
             python: python
           - runner: windows-11-arm

@@ -159,10 +159,12 @@ def _copy(job, path, before):
         _unchanged(before, opened, opening=True)
         if sys.platform == "darwin":
             import ctypes as c
-            # Darwin struct statfs, 64-bit file IDs. Require MNT_LOCAL.
+            # Darwin sys/mount.h puts MNT_LOCAL in f_flags at offset 64
+            # for 64-bit inodes. Intel's unversioned symbol uses the old layout.
             fs = c.create_string_buffer(4096)
             libc = c.CDLL("/usr/lib/libSystem.B.dylib")
-            if libc.fstatfs(fd, fs) or not c.c_uint32.from_buffer(fs, 64).value & 0x1000:
+            fstatfs = getattr(libc, "fstatfs$INODE64", libc.fstatfs)
+            if fstatfs(fd, fs) or not c.c_uint32.from_buffer(fs, 64).value & 0x1000:
                 raise Incomplete("invalid_file")
         remaining = before.st_size
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)

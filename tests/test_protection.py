@@ -194,6 +194,26 @@ class FileChecks(unittest.TestCase):
             self.assertEqual(self.check(str(path))["reason"], "invalid_file")
         self.assertEqual(self.calls, [])
 
+    @unittest.skipUnless(sys.platform == "darwin", "Darwin volume flags")
+    def test_mac_requires_a_local_volume_using_the_64_bit_inode_layout(self):
+        import ctypes
+
+        cases = ((0, 0x1000, "no_match"), (0, 0, "invalid_file"), (-1, 0x1000, "invalid_file"))
+        for intel in (True, False):
+            for code, flags, expected in cases:
+                def statfs(fd, buffer):
+                    ctypes.c_uint32.from_buffer(buffer, 64).value = flags
+                    return code
+
+                libc = SimpleNamespace(fstatfs=statfs)
+                if intel:
+                    setattr(libc, "fstatfs$INODE64", statfs)
+                    libc.fstatfs = Mock(side_effect=AssertionError("Legacy Intel layout"))
+                with self.subTest(intel=intel, code=code, flags=flags):
+                    with patch.object(ctypes, "CDLL", return_value=libc):
+                        result = self.check()
+                    self.assertEqual(result.get("reason", result["state"]), expected)
+
     def test_changed_target_or_io_failure_cannot_reassure(self):
         def change(job, args):
             answer = self.run_tool(job, args)
