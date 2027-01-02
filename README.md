@@ -189,6 +189,10 @@ sillage run -- npm install
 
 Run the same command again to compare it with earlier runs. In this example, an install script started `curl` and reached a network that the last three installs never contacted. [Runs](docs/guide.md#record-a-command) shows when each connection happened, which program made it and how much it moved. A script can stop on a new destination with `--fail-on-new`, and an agent can [read the records itself](docs/guide.md#let-an-agent-read-runs).
 
+## File check
+
+If a download gives you pause, keep it closed. In a build from source, **[File check](docs/guide.md#check-a-file)** can ask a separately installed ClamAV engine for a second opinion on one local file. Sillage leaves the original alone. This experimental feature runs only when you choose a file. Keep your usual antivirus enabled.
+
 ## Monorepo
 
 The [engine](scope/engine.py) records samples and reconstructs transfers for the [dashboard](web/). [Platform adapters](scope/platforms/) read connection data from the operating system. [Site Inspector](scope/BraveSource/) and [Precision](scope/Precision/) share a popup and request filters. Precision adds per-tab measurements with a separate permission.

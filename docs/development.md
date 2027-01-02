@@ -336,6 +336,23 @@ The receiver records detected loss in `tab_request_gaps` at most once per comple
 
 The [HTTP/2 test](../qa/precision.cjs) runs Chrome for Testing in disposable profiles. The sandbox permits only the local test server and Unix sockets. The test first verifies that the unmodified extension excludes loopback. It then maps the fixture’s loopback address to a synthetic public peer in the disposable worker. Two different streams must overlap on one server session. An independent protocol observer checks each completion against the saved tab count. The test also checks profile separation and detachment after the receiver disappears.
 
+## File check
+
+The desktop picker hands one path directly to the [engine](../scope/engine.py). The page can start a picker, ask for status or cancel. It cannot supply a path or scanner options. A separate queue keeps those controls responsive during history writes. The [worker](../scope/protection.py) checks the file identity before and after copying it, runs one local job and checks the original again before returning a verdict.
+
+| Platform | Engine | Definitions |
+| --- | --- | --- |
+| macOS | Cisco’s signed `/usr/local/clamav/bin/clamscan` | `/usr/local/clamav/share/clamav` |
+| Windows x64 and ARM64 | Official ZIP under `C:\Program Files\ClamAV` | `C:\Program Files\ClamAV\database` |
+
+Use a [supported, patched ClamAV release](https://docs.clamav.net/faq/faq-eol.html). The Mac worker accepts 1.4 from 1.4.7 and 1.5 from 1.5.5. Windows checks the [runtime inventory](../scope/platforms/windows/clamav.py) from the official 1.4.7 and 1.5.5 ZIPs. Review each new ZIP and refresh the inventory before enabling it. ClamAV and its databases stay outside the Sillage packages.
+
+The worker requires both the main and daily databases. It rejects changes during a check, contradictory output and empty signature sets. [ClamAV can skip oversized files](https://docs.clamav.net/manual/Usage/Scanning.html#clamscan), so the worker checks size before scanning. Reported encryption and limit warnings produce an incomplete result. A no-match result describes only what ClamAV reported.
+
+On macOS the worker runs the scanner in a restricted process. Windows uses an AppContainer with no network capabilities. Scratch files live under `Sillage-FileCheck` in the Darwin user cache or `%LOCALAPPDATA%\Temp` on Windows. The worker removes its workspace when the job ends. After an interruption, Sillage checks a private marker on launch and before the next job to recover the unfinished workspace. A cleanup warning means a copy may still exist.
+
+To verify a configured machine, set `SILLAGE_FILE_CHECK_LIVE=1` and run `python -X utf8 -IB tests/test_protection_live.py -v` with the platform’s Python. The [test](../tests/test_protection_live.py) creates its own text document and checks the original, the result and cleanup. In GitHub Actions, run **Sillage** with **File check** enabled to exercise [pinned packages](../qa/clamav.py) on disposable runners. A failed signature download leaves that platform unverified. The test measures integration only. A comparative detection claim requires an independent test design, including false positives, under a published [testing protocol](https://www.amtso.org/standards/).
+
 ## Packet Lab
 
 Both desktops use the [same commands and summary code](../scope/capture_summary.py). Wireshark reads the file statistics and, for PCAPNG, extracts process records before conversion to PCAP. A process match needs one unambiguous pair of endpoints and a transport. Zeek reassembles streams and identifies services. The workbench reads selected fields from `conn.log`, `dns.log`, `ssl.log` and `http.log`. The projection accepts up to 1,000 connections and 250 events from each other log. A service can appear under Connections without a separate protocol table.

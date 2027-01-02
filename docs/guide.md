@@ -324,6 +324,22 @@ UDP rows describe active peers. An idle interval can separate two bursts into di
 
 Select **Processes** or a running socket. Expand the inspector to follow parents and children. **Check signature** inspects the file on disk. Windows checks the embedded Authenticode signature using cached trust information. A file signed through a catalog can lack an embedded signature. The macOS inspection worker runs with network access disabled. It can show the path, bundle, signing identity, architecture and a SHA-256 digest for executables up to 32 MiB. The signature result checks executable integrity. It does not verify the entire bundle, notarization, current revocation status or safety. An ad hoc signature can be valid. Sillage runs the check on demand and leaves the results out of the activity database.
 
+## Check a file
+
+**File check** is experimental and available in builds from source. Use it before opening a download or attachment. It checks one local file up to 64 MiB. It cannot tell whether a program has already run or whether a past connection was harmful.
+
+1. Install the [official ClamAV package](https://docs.clamav.net/manual/Installing.html) separately. On Mac, use the macOS installer. On Windows, extract the matching x64 or ARM64 ZIP so that `clamscan.exe` sits directly in `C:\Program Files\ClamAV`. See the [supported builds and signature locations](development.md#file-check).
+2. Configure [FreshClam](https://docs.clamav.net/manual/Usage/SignatureManagement.html) and keep it running on a regular schedule. It downloads the signature databases from ClamAV. Sillage requires daily signatures published within the last three days. It never starts the updater.
+3. Open **File check** from the toolbar or command search. Choose a fully downloaded file. Folders, links, network shares and cloud placeholders are outside the check. Leave the page open until you see the result.
+
+| Result | Next step |
+| --- | --- |
+| ClamAV found a match | Keep the file closed. Check the signature name with your security team or antivirus provider. A match can be a false alarm. |
+| ClamAV reported no match | Verify the source before opening the file. New threats and content the scanner could not interpret can go undetected. |
+| File check incomplete | Follow the reason shown. Update stale signatures, wait for a file to finish saving or ask your security team to inspect content the scanner could not read. |
+
+Sillage checks a private temporary copy. It never opens the file as a program, uploads it, deletes the original or moves it to quarantine. Leaving the page clears the result and requests cancellation. File check keeps the selected path and verdict out of traffic history, exports, the local AI investigator and MCP. An interrupted check can leave a temporary copy until the next launch or check. See [cleanup and verification](development.md#file-check).
+
 ## Set up Site Inspector
 
 Sillage can measure a browser’s connections on its own. To see which sites initiated requests, load Site Inspector in **Chrome, Brave, Edge, Chromium or Vivaldi**. The extension can only report requests made after setup. Sillage never reads browser history.
