@@ -345,7 +345,7 @@ The desktop picker hands one path directly to the [engine](../scope/engine.py). 
 | macOS | Cisco’s signed `/usr/local/clamav/bin/clamscan` | `/usr/local/clamav/share/clamav` |
 | Windows x64 and ARM64 | Official ZIP under `C:\Program Files\ClamAV` | `C:\Program Files\ClamAV\database` |
 
-Use a [supported, patched ClamAV release](https://docs.clamav.net/faq/faq-eol.html). The Mac worker accepts 1.4 from 1.4.7 and 1.5 from 1.5.5. Windows checks the [runtime inventory](../scope/platforms/windows/clamav.py) from the official 1.4.7 and 1.5.5 ZIPs. Review each new ZIP and refresh the inventory before enabling it. ClamAV and its databases stay outside the Sillage packages.
+Use a [supported, patched ClamAV release](https://docs.clamav.net/faq/faq-eol.html). The Mac worker accepts 1.4 from 1.4.7 and 1.5 from 1.5.5. Windows checks the [runtime inventory](../scope/platforms/windows/clamav.py) from the official 1.4.7 x64 and 1.5.5 ARM64 ZIPs. Review each new ZIP and refresh the inventory before enabling it. ClamAV and its databases stay outside the Sillage packages.
 
 The worker requires both the main and daily databases. On Windows, the isolated job also needs temporary space for the engine and a read-only copy of the definitions. Staging stops if the definitions exceed 512 MiB. The worker rejects changes during a check, contradictory output and empty signature sets. [ClamAV can skip oversized files](https://docs.clamav.net/manual/Usage/Scanning.html#clamscan), so the worker checks size before scanning. Reported encryption and limit warnings produce an incomplete result. A no-match result describes only what ClamAV reported.
 

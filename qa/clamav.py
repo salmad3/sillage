@@ -15,23 +15,22 @@ from zipfile import ZipFile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from windows import download
 
-RELEASE = "clamav-1.5.5"
 PACKAGES = {
-    "darwin": ("macos.universal.pkg", "b69eecbfc4eba394d7ee44b07abe9d0215801c14819465876b6e5c739205fb51"),
-    "win-amd64": ("win.x64.zip", "90169f5e551010bfbd0208b50d9b2fa8988ef396cccbd46b0cc8cae03e22a4a4"),
-    "win-arm64": ("win.arm64.zip", "e930d55a682128f44d0330b847503323c2174bebee1a18caf394a163d86c9003"),
+    "darwin": ("1.5.5", "macos.universal.pkg", "b69eecbfc4eba394d7ee44b07abe9d0215801c14819465876b6e5c739205fb51"),
+    "win-amd64": ("1.4.7", "win.x64.zip", "f2c027084974674dbd8db5ae57fa3f14bde0a54450cafa10b7cc05ad20131ecf"),
+    "win-arm64": ("1.5.5", "win.arm64.zip", "e930d55a682128f44d0330b847503323c2174bebee1a18caf394a163d86c9003"),
 }
 
 
 def provision(root):
     mac = sys.platform == "darwin"
     platform = "darwin" if mac else sysconfig.get_platform()
-    suffix, digest = PACKAGES[platform]
+    version, suffix, digest = PACKAGES[platform]
     directory = Path("/usr/local/clamav" if mac else r"C:\Program Files\ClamAV")
     if directory.exists() or directory.is_symlink():
         raise FileExistsError("Expected a fresh runner without ClamAV")
-    package = root / f"{RELEASE}.{suffix}"
-    url = f"https://github.com/Cisco-Talos/clamav/releases/download/{RELEASE}/{package.name}"
+    package = root / f"clamav-{version}.{suffix}"
+    url = f"https://github.com/Cisco-Talos/clamav/releases/download/clamav-{version}/{package.name}"
     download(package, url, digest)
     print(f"Verified {package.name}", flush=True)
     if mac:
@@ -56,11 +55,13 @@ def provision(root):
     config.write_text("DatabaseMirror database.clamav.net\nMaxAttempts 1\n", encoding="ascii")
     signatures = root / "signatures"
     signatures.mkdir()
-    # Use only the official updater. Its database test also needs the path
-    # of the certificate directory in the child process.
-    subprocess.run([updater, "--stdout", f"--config-file={config}", f"--datadir={signatures}",
-                    f"--cvdcertsdir={certificates}"], timeout=360, check=True,
-                   env={**os.environ, "CVD_CERTS_DIR": str(certificates)})
+    command = [updater, "--stdout", f"--config-file={config}", f"--datadir={signatures}"]
+    environment = os.environ.copy()
+    # FreshClam 1.5 also needs the cert directory in its database test child.
+    if version.startswith("1.5."):
+        command.append(f"--cvdcertsdir={certificates}")
+        environment["CVD_CERTS_DIR"] = str(certificates)
+    subprocess.run(command, timeout=360, check=True, env=environment)
     if destination.exists():
         raise FileExistsError("Expected an empty signature location")
     if mac:

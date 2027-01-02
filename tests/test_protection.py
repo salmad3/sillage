@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import sysconfig
 import tempfile
 import threading
 import time
@@ -411,7 +412,10 @@ class IsolationTests(unittest.TestCase):
                                 + b"clamscan.exe\0" + hashlib.sha256(b"sample").digest()).hexdigest()
         with self.assertRaises(OSError):
             clamav.stage(source, self.root / "unverified", lambda: None)
-        with patch.object(clamav, "INVENTORIES", {digest}):
+        with patch.object(clamav, "INVENTORIES", {"different-cpu": digest}):
+            with self.assertRaises(OSError):
+                clamav.stage(source, self.root / "wrong-platform", lambda: None)
+        with patch.object(clamav, "INVENTORIES", {sysconfig.get_platform(): digest}):
             clamav.stage(source, self.root / "approved", lambda: None)
             self.assertEqual((self.root / "approved" / "clam.dll").read_bytes(), b"library")
             (source / "clam.dll").write_bytes(b"changed")

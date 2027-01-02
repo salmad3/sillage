@@ -91,6 +91,7 @@ async function exercise(browser, snapshot, { width, height, colorScheme, windows
   assert.equal(await button('File check').getAttribute('aria-current'), 'page');
   assert.match(await body.innerText(), /FreshClam/);
   assert.match(await body.innerText(), windows ? /Windows ZIP/ : /macOS installer/);
+  if (windows) assert.match(await body.innerText(), /1\.4\.7 for x64 or 1\.5\.5 for ARM64/);
   assert.deepEqual(await calls(), ['scanStatus']);
   await check('setup');
   await page.evaluate(() => (qaScan.status = { state: 'idle' }));

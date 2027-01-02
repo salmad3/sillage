@@ -4,6 +4,7 @@ import hashlib
 import os
 import re
 import stat
+import sysconfig
 
 from . import storage
 
@@ -12,11 +13,11 @@ from . import storage
 # Derived from the official Cisco-Talos/clamav release ZIPs after checking
 # their published SHA-256. Each inventory covers clamscan.exe, all adjacent
 # DLLs and all files in certs/. Never copy executable code after verification.
+# 1.5.5 cannot resolve the signature path inside a Server 2025 x64
+# AppContainer. Keep the supported LTS engine on x64 and retain isolation.
 INVENTORIES = {
-    "73180f88051eb84d2970f6bd1816de0a62118e651f9edc187f6f50117ac6f799",  # 1.4.7 ARM64
-    "2b6b749fc1bda427f343955b12c378256e97b930321500af7bb1c07e75e468d3",  # 1.4.7 x64
-    "bf30621a38d1785b13545efe868c5a37eff0a8c94e1e954237c7499eaede6d1c",  # 1.5.5 ARM64
-    "14aa0124eab65767a8c11339c040b12fca597a9d7d705064e819cb348a948a57",  # 1.5.5 x64
+    "win-amd64": "2b6b749fc1bda427f343955b12c378256e97b930321500af7bb1c07e75e468d3",  # 1.4.7
+    "win-arm64": "bf30621a38d1785b13545efe868c5a37eff0a8c94e1e954237c7499eaede6d1c",  # 1.5.5
 }
 
 
@@ -90,5 +91,5 @@ def stage(source, target, check):
                 digest.update(chunk)
                 size -= len(chunk)
         inventory.update(name.encode("ascii") + b"\0" + digest.digest())
-    if inventory.hexdigest() not in INVENTORIES:
+    if inventory.hexdigest() != INVENTORIES.get(sysconfig.get_platform()):
         raise OSError()

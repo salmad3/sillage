@@ -126,7 +126,7 @@ function scanVerdict({ state, reason }) {
     case 'loading': return ['Looking for ClamAV…', ''];
     case 'unavailable': {
       const setup = windowsHost
-        ? 'Extract a supported Windows ZIP from clamav.net into C:\\Program Files\\ClamAV.'
+        ? 'Extract the Windows ZIP from clamav.net into C:\\Program Files\\ClamAV. Use 1.4.7 for x64 or 1.5.5 for ARM64.'
         : 'Use the official macOS installer from clamav.net.';
       return [reason === 'unsupported' ? 'ClamAV couldn’t be verified' : 'Set up ClamAV',
         setup + ' Run FreshClam to download the signatures, then check again.'];
