@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import stat
 
 from . import storage
@@ -25,6 +26,32 @@ def _plain(path, kind):
             or not path.name.isascii() or ":" in path.name):
         raise OSError()
     return info
+
+
+def stage_databases(source, target, check):
+    """Give the isolated process a bounded, read-only view of the official databases."""
+    _plain(source, stat.S_ISDIR)
+    target.mkdir()
+    remaining = 512 * 1024**2
+    for index, path in enumerate(source.iterdir()):
+        check()
+        if index >= 256:
+            raise OSError()
+        if not re.fullmatch(r"(main|daily|bytecode)(?:\.c[vl]d|-\d{1,12}\.c[vl]d\.sign)", path.name):
+            continue
+        size = _plain(path, stat.S_ISREG).st_size
+        remaining -= size
+        if not size or remaining < 0:
+            raise OSError()
+        reader = storage.open_reader(path) if os.name == "nt" else path.open("rb")
+        with reader, (target / path.name).open("xb") as output:
+            while size:
+                check()
+                chunk = reader.read(min(size, 1024**2))
+                if not chunk:
+                    raise OSError()
+                output.write(chunk)
+                size -= len(chunk)
 
 
 def stage(source, target, check):

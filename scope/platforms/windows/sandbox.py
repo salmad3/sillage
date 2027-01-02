@@ -145,15 +145,18 @@ def workspace(sid, parent=None):
                 time.sleep(0.05)
 
 
-def output_directory(folder, sid):
+def output_directory(folder, sid, *, scratch=False):
     """Only this empty directory accepts logs from a low-integrity process."""
     user = storage.user_sid()
     reader = storage._sid(sid)
-    acl = (f"O:{user}D:P(A;OICI;FA;;;{user})(A;OICI;GRGWGX;;;{reader})"
+    # A scanner also removes files it extracts. Grant FILE_DELETE_CHILD
+    # only inside its empty scratch directory, never on the input or engine.
+    mask = 0x1201BF | (0x40 if scratch else 0)
+    acl = (f"O:{user}D:P(A;OICI;FA;;;{user})(A;OICI;0x{mask:x};;;{reader})"
            "S:(ML;OICI;NW;;;LW)")
     with storage.attributes(acl) as attrs:
         _check(storage._api()[0].CreateDirectoryW(str(folder), c.byref(attrs)))
-    storage._verify(folder, user, grants={reader: 0x1201BF})  # read, write and execute
+    storage._verify(folder, user, grants={reader: mask})
 
 
 @contextmanager

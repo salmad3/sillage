@@ -65,10 +65,19 @@ def _verify_program(program):
 def _prepare(job):
     if os.name == "nt":
         from platforms.windows import clamav
-        job.database = job.program.parent / "database"
         installed = job.program.parent
         job.program = job.folder / "engine" / "clamscan.exe"
         clamav.stage(installed, job.program.parent, job.check)
+        job.certs = job.program.parent / "certs"
+        job.source_database = installed / "database"
+        job.database = job.folder / "database"
+        # Reading the daily header alone does not establish that ClamAV
+        # can resolve and authenticate every database in Program Files.
+        job.source_stamps = _databases(job.source_database)
+        try:
+            clamav.stage_databases(job.source_database, job.database, job.check)
+        except OSError:
+            raise Incomplete("stale") from None
     else:
         _verify_program(job.program)
 
@@ -227,7 +236,7 @@ def _private_folder(job, parent):
     if os.name == "nt":
         from platforms.windows import sandbox
         with sandbox._identity() as job.sid, sandbox.workspace(job.sid, parent) as job.folder:
-            sandbox.output_directory(job.folder / "tmp", job.sid)
+            sandbox.output_directory(job.folder / "tmp", job.sid, scratch=True)
             yield
     else:
         job.folder = parent / ("sillage-lab-" + secrets.token_hex(16))
@@ -314,6 +323,7 @@ def _run(job, arguments):
     env = dict(TZ="UTC0", LANG="C", LC_ALL="C", TMPDIR=scratch, TEMP=scratch, TMP=scratch)
     if os.name == "nt":
         from platforms.windows import sandbox
+        env["CVD_CERTS_DIR"] = str(job.certs)
         return sandbox.execute(job.folder, job.sid, argv, env, job.cancelled, job.deadline,
                                memory=3072, limit=MAX_OUTPUT, diagnostics=True, cpu=TIMEOUT,
                                monitor=lambda: _scratch(scratch))
@@ -394,6 +404,7 @@ class _Job:
     def __init__(self, program):
         self.program = program
         self.database = Path("/usr/local/clamav/share/clamav")
+        self.source_stamps = None
         self.library = Path("/usr/local/clamav/lib")
         self.certs = Path("/usr/local/clamav/etc/certs")
         self.cancelled = threading.Event()
@@ -427,7 +438,8 @@ class _Job:
                     raise Incomplete("unreadable") from None
                 code, raw = _run(self, OPTIONS)
                 self.check()
-                if _databases(self.database) != databases:
+                if (_databases(self.database) != databases
+                        or self.source_stamps is not None and _databases(self.source_database) != self.source_stamps):
                     raise Incomplete("stale")
                 try:
                     _unchanged(before, path.lstat())

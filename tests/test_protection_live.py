@@ -32,7 +32,9 @@ def diagnostic_stage(function, stages):
             code, report = result
             labels = ("certificate", "database", "permission", "access denied", "path", "directory",
                       "temporary", "not found", "not open", "unsupported", "warning", "error", "invalid",
-                      "signature", "input: ok", "memory", "option", "scan summary", "scanned files: 1")
+                      "signature", "input: ok", "memory", "option", "scan summary", "scanned files: 1",
+                      "unlink", "remove", "chmod", "cvd", "certs", "verify", "bytecode", "freshclam",
+                      "tempdir", "open", "stat", "write", "create", "main.cvd", "daily.cvd")
             matches = [s for s in labels if s.encode() in report.lower()]
             stages.append(("cli", code, len(report), len(report.splitlines()), matches))
         else:

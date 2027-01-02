@@ -371,6 +371,21 @@ class IsolationTests(unittest.TestCase):
         with self.assertRaisesRegex(protection.Incomplete, "limit"):
             protection._scratch(self.root)
 
+    def test_windows_stages_only_official_database_names_and_their_signatures(self):
+        source = self.root / "installed"
+        source.mkdir()
+        names = {"daily.cvd", "main.cld", "daily-28228.cvd.sign", "bytecode.cvd", "main-63.cvd.sign"}
+        for name in names | {"freshclam.dat", "test.ndb", "other.cvd", "unexpected.dll", "notes.txt"}:
+            (source / name).write_bytes(b"sample")
+        target = self.root / "private"
+        clamav.stage_databases(source, target, lambda: None)
+        self.assertEqual({p.name for p in target.iterdir()}, names)
+        self.assertEqual((target / "daily.cvd").read_bytes(), b"sample")
+        with (source / "main.cld").open("wb") as stream:
+            stream.truncate(513 * 1024**2)
+        with self.assertRaises(OSError):
+            clamav.stage_databases(source, self.root / "huge", lambda: None)
+
     def test_windows_engine_requires_a_verified_inventory(self):
         import hashlib
         source = self.root / "install"
