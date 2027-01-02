@@ -109,9 +109,12 @@ def verify_graph(expected, frames, start, end):
 
 def verify_history(db, start, end, sender_port, port, physical):
     """Check every interval, including the two crossing the load boundaries."""
+    # Look up just this poll's deltas before resolving their owners. Starting
+    # at the remote address can pin a read lock across a week of loopback rows
+    # for every tick, blocking the very commits the observer is measuring.
     rows = db.execute("""
         SELECT r.t, r.elapsed, i.t IS NOT NULL, d.t IS NOT NULL,
-               EXISTS (SELECT 1 FROM socket_delta s JOIN connections c ON c.id=s.session
+               EXISTS (SELECT 1 FROM socket_delta s CROSS JOIN connections c ON c.id=s.session
                        WHERE s.t=r.t AND c.pid=? AND c.proto='TCP'
                          AND c.local='127.0.0.1' AND c.lport=?
                          AND c.remote='127.0.0.1' AND c.rport=? AND s.tx>0)

@@ -38,6 +38,27 @@ class SamplingTests(unittest.TestCase):
     def verify(self, physical=True):
         return verify_history(self.db, 100.25, 400.25, 4321, 1234, physical)
 
+    def test_verification_cost_is_bounded_by_the_sample_not_all_loopbacks(self):
+        # Reproduce the production indexes and put the active connection last.
+        # Counting VM steps avoids a timing dependency on the runner's disk.
+        self.db.executescript("""
+            ALTER TABLE connections ADD COLUMN last INTEGER DEFAULT 405;
+            CREATE INDEX cremote ON connections(remote,last);
+            CREATE UNIQUE INDEX delta ON socket_delta(t,session);
+            WITH RECURSIVE older(n) AS (
+                VALUES(1) UNION ALL SELECT n+1 FROM older WHERE n<5000
+            ) INSERT INTO connections
+              SELECT 'old'||n,-1,'TCP','127.0.0.1',4321,'127.0.0.1',1234,1 FROM older;
+        """)
+        self.db.set_progress_handler(lambda: 1, 100000)
+        try:
+            self.verify()
+            self.db.execute("DELETE FROM socket_delta WHERE t=225")
+            with self.assertRaisesRegex(AssertionError, "Missing loopback bytes"):
+                self.verify()
+        finally:
+            self.db.set_progress_handler(None, 0)
+
     def test_rounding_can_alternate_two_and_four_second_ticks(self):
         self.db.execute("UPDATE readings SET t=148,elapsed=3.1 WHERE t=147")
         self.db.execute("UPDATE readings SET elapsed=2.9 WHERE t=150")
