@@ -52,6 +52,9 @@ class InstalledScanner(unittest.TestCase):
             profile = directory / "profile"
             profile.mkdir(mode=0o700)
             document = directory / "test document.txt"
+            # Make creation and last modification distinct even on a fast disk.
+            document.touch()
+            time.sleep(.1)
             document.write_bytes(content)
             stages = []
             with patch.multiple(protection, **{name: diagnostic_stage(getattr(protection, name), stages)

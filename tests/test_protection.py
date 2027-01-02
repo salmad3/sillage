@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -204,6 +205,20 @@ class FileChecks(unittest.TestCase):
         with patch.object(protection, "_run", side_effect=OSError(str(self.file))):
             self.assertEqual(self.check()["state"], "incomplete")
         self.assertFalse(self.output.exists())
+
+    def test_windows_compares_the_same_timestamp_across_path_and_handle(self):
+        fields = dict(st_dev=2, st_ino=9, st_size=12, st_mode=0o100600, st_birthtime_ns=7, st_mtime_ns=18)
+        path = SimpleNamespace(**fields, st_ctime_ns=7)
+        handle = SimpleNamespace(**fields, st_ctime_ns=21)
+        with patch.object(protection.os, "name", "nt"):
+            protection._unchanged(path, handle, opening=True)
+            # On the same handle a change in ctime is still meaningful.
+            with self.assertRaisesRegex(protection.Incomplete, "changed"):
+                protection._unchanged(path, handle)
+            for key in fields.keys() - {"st_mode"}:
+                other = SimpleNamespace(**{**vars(handle), key: 900})
+                with self.subTest(key=key), self.assertRaisesRegex(protection.Incomplete, "changed"):
+                    protection._unchanged(path, other, opening=True)
 
     def test_timeout_discards_even_a_late_success(self):
         with patch.object(protection, "TIMEOUT", 0):

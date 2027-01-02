@@ -129,10 +129,14 @@ def _selected(value):
     return path, before
 
 
-def _unchanged(before, after):
+def _unchanged(before, after, *, opening=False):
+    # Windows path stat can report creation in ctime while fstat reports
+    # the last metadata change. Compare birth times across those APIs and
+    # retain the change-time check between two reads of the same handle.
+    stamp = "st_birthtime_ns" if opening and os.name == "nt" else "st_ctime_ns"
     if (not os.path.samestat(before, after) or not _plain(after)
-            or (before.st_size, before.st_mtime_ns, before.st_ctime_ns)
-            != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
+            or (before.st_size, before.st_mtime_ns, getattr(before, stamp, before.st_ctime_ns))
+            != (after.st_size, after.st_mtime_ns, getattr(after, stamp, after.st_ctime_ns))):
         raise Incomplete("changed")
 
 
@@ -151,7 +155,8 @@ def _copy(job, path, before):
     # other processes, and clamscan itself writes a copy even for stdin.
     with _open(path) as stream:
         fd = stream.fileno()
-        _unchanged(before, os.fstat(fd))
+        opened = os.fstat(fd)
+        _unchanged(before, opened, opening=True)
         if sys.platform == "darwin":
             import ctypes as c
             # Darwin struct statfs, 64-bit file IDs. Require MNT_LOCAL.
@@ -170,7 +175,7 @@ def _copy(job, path, before):
                     raise Incomplete("changed")
                 copy.write(chunk)
                 remaining -= len(chunk)
-        _unchanged(before, os.fstat(fd))
+        _unchanged(opened, os.fstat(fd))
 
 
 def _cache(profile):
