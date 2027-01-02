@@ -10,10 +10,35 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+import traceback
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scope"))
 import protection
+
+
+def diagnostic_stage(function, stages):
+    """Record the stage and bounded categories, never paths or raw tool output."""
+    def run(*args, **kwargs):
+        try:
+            result = function(*args, **kwargs)
+        except Exception as exc:
+            location = traceback.extract_tb(exc.__traceback__)[-1]
+            stages.append((function.__name__, type(exc).__name__, location.name, location.lineno,
+                           getattr(exc, "winerror", None)))
+            raise
+        if function.__name__ == "_run":
+            code, report = result
+            labels = ("certificate", "database", "permission", "access denied", "path", "directory",
+                      "temporary", "not found", "not open", "unsupported", "warning", "error", "invalid",
+                      "signature", "input: ok", "memory", "option", "scan summary", "scanned files: 1")
+            matches = [s for s in labels if s.encode() in report.lower()]
+            stages.append(("cli", code, len(report), len(report.splitlines()), matches))
+        else:
+            stages.append(function.__name__)
+        return result
+    return run
 
 
 @unittest.skipUnless(os.environ.get("SILLAGE_FILE_CHECK_LIVE") == "1", "Opt in with SILLAGE_FILE_CHECK_LIVE=1")
@@ -26,7 +51,10 @@ class InstalledScanner(unittest.TestCase):
             profile.mkdir(mode=0o700)
             document = directory / "test document.txt"
             document.write_bytes(content)
-            with closing(protection.Scanner(profile)) as scanner:
+            stages = []
+            with patch.multiple(protection, **{name: diagnostic_stage(getattr(protection, name), stages)
+                                               for name in ("_prepare", "_run", "_copy", "_verdict")}), \
+                    closing(protection.Scanner(profile)) as scanner:
                 self.assertEqual(scanner.status(), {"state": "idle"}, "Install the supported ClamAV package first")
                 self.assertEqual(scanner.start(str(document))["state"], "running")
                 deadline = time.monotonic() + protection.TIMEOUT + 5
@@ -36,7 +64,7 @@ class InstalledScanner(unittest.TestCase):
                         break
                     self.assertLess(time.monotonic(), deadline, "File check did not finish")
                     time.sleep(.1)
-                self.assertEqual(result["state"], "no_match", result)
+                self.assertEqual(result["state"], "no_match", (result, stages))
                 self.assertEqual(set(result), {"state", "engine", "bytes", "definitions", "elapsed"})
                 self.assertEqual(result["bytes"], len(content))
                 self.assertLessEqual(time.time() - result["definitions"], 3 * 86400 + protection.TIMEOUT)
