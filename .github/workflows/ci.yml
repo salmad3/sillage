@@ -5,6 +5,11 @@ on:
     branches: [main, 'release/**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      file_check:
+        description: Verify File check with the official ClamAV engine and fresh signatures
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       fresh_zeek:
@@ -19,6 +24,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  file-check:
+    if: github.event_name == 'workflow_dispatch' && inputs.file_check
+    name: File check · ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            python: /usr/bin/python3
+          - runner: windows-2025
+            python: python
+          - runner: windows-11-arm
+            python: python
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Stage the pinned package and current signatures on a disposable runner
+        run: ${{ matrix.python }} -IB qa/clamav.py
+      - name: Verify a benign document through the native scanner
+        env:
+          SILLAGE_FILE_CHECK_LIVE: '1'
+        run: ${{ matrix.python }} -X utf8 -IB tests/test_protection_live.py -v
+
   macos:
     name: Build and test on macOS
     # Keep AppKit tests on 15 for Intel hosts (actions/runner-images#14773).
@@ -197,6 +228,7 @@ jobs:
           node qa/map.cjs
           node qa/check.cjs
           node qa/provider.cjs
+          node qa/protection.cjs
           node qa/advisor.cjs
           node qa/agent.cjs
           node qa/companion-view.cjs
