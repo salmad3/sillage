@@ -52,6 +52,7 @@ test: check-assets
 	"$(NODE)" qa/brave.cjs
 	"$(NODE)" qa/meter.cjs
 	"$(NODE)" qa/measurement-link.cjs
+	"$(NODE)" qa/closing/graph.test.cjs
 
 test-portable:
 	"$(PYTHON)" -X utf8 -IB scripts/qa.py portable

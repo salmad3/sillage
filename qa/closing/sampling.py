@@ -16,7 +16,15 @@ import tempfile
 import threading
 import time
 
-DURATION = 300
+
+def stress_seconds(value):
+    seconds = 300 if value is None else int(value)
+    if not 300 <= seconds <= 1800:
+        raise ValueError("Expected 300 to 1800 seconds of disk load")
+    return seconds
+
+
+DURATION = stress_seconds(os.environ.get("SILLAGE_STRESS_SECONDS") if sys.platform == "darwin" else None)
 MIB = 1024 * 1024
 POPULATED = os.environ.get("SILLAGE_POPULATED_HISTORY") == "1"
 if POPULATED:
@@ -74,8 +82,8 @@ def graph_rates(db, start, end):
     return rates
 
 
-def verify_graph_timing(ages, gap):
-    if len(ages) < DURATION // 4 or not all(math.isfinite(age) and age >= 0 for age in ages):
+def verify_graph_timing(ages, gap, *, duration=DURATION):
+    if len(ages) < max(300, duration) // 4 or not all(math.isfinite(age) and age >= 0 for age in ages):
         raise AssertionError("Incomplete or invalid graph observations")
     median = statistics.median(ages)
     p95 = statistics.quantiles(ages, n=20, method="inclusive")[-1]
@@ -104,7 +112,7 @@ def verify_graph(expected, frames, start, end):
     numeric = sum(down is not None and up is not None for _, down, up in expected)
     result = (f"Matched both rates on {numeric} of {len(drawn)} graph samples" if numeric
               else f"Verified {len(drawn)} missing-rate markers only (no physical counters)")
-    return verify_graph_timing(ages, gap) + "\n" + result
+    return verify_graph_timing(ages, gap, duration=end - start) + "\n" + result
 
 
 def verify_history(db, start, end, sender_port, port, physical):

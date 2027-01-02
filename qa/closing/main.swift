@@ -38,6 +38,11 @@ app.delegate = host
     let populated = ProcessInfo.processInfo.environment["SILLAGE_POPULATED_HISTORY"] == "1"
     await until("dashboard ready", populated ? 90 : 30) { await page("return !!S?.sample") as? Bool == true }
     if plan == "minimized" {
+        let seconds = ProcessInfo.processInfo.environment["SILLAGE_STRESS_SECONDS"] ?? "300"
+        guard let duration = Int(seconds), (300...1800).contains(duration) else {
+            print("failed invalid stress duration")
+            exit(1)
+        }
         await until("recording past the initial baseline") {
             await page("return S.live && S.sample?.elapsed > 0") as? Bool == true
         }
@@ -62,7 +67,7 @@ app.delegate = host
             print("failed to signal minimized window")
             exit(1)
         }
-        let deadline = ProcessInfo.processInfo.systemUptime + 390
+        let deadline = ProcessInfo.processInfo.systemUptime + Double(duration) + 90
         while !FileManager.default.fileExists(atPath: folder + "finished") {
             guard host.window.isMiniaturized, host.menuBar == nil, host.recordingActivity === activity,
                   ProcessInfo.processInfo.systemUptime < deadline else {
@@ -80,11 +85,11 @@ app.delegate = host
         }
         print("graphGap", gap)
         for age in ages { print("graphAge", age) }
-        if populated {
-            guard let frames = report["frames"] as? [[Any]],
-                  let data = try? JSONSerialization.data(withJSONObject: frames),
-                  FileManager.default.createFile(atPath: home + "/graph.json", contents: data) else {
-                print("failed to save graph readings")
+        for (key, name) in [("frames", "graph.json"), ("timing", "graph-timing.json")] {
+            guard let series = report[key],
+                  let data = try? JSONSerialization.data(withJSONObject: series),
+                  FileManager.default.createFile(atPath: home + "/" + name, contents: data) else {
+                print("failed to save graph", key)
                 exit(1)
             }
         }

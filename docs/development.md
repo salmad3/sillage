@@ -151,7 +151,7 @@ A read-only connection checks for new timestamps twice a second. Each reading mu
 
 Once the writer catches up, the test checks every interval from the last reading before the load through the first one after it. The target is three seconds. A single interval over 4.5 seconds, average drift above 5%, a reset or missing coverage fails the job. Each interval must include bytes sent by the test process over the same loopback connection. The test matches both addresses and ports, checks elapsed time against the clock at every reading and reports gaps in socket coverage separately from missing transfers. The test checks physical counters where the runner exposes a hardware adapter.
 
-During the [populated history test](compatibility.md#populated-history-test), a [dashboard observer](../qa/closing/graph.js) records graph updates without refreshing the page. The test compares each pair of rates in order with the rates calculated from the saved counters. On a Windows runner with only virtual adapters, it checks missing values and timing. The [Mac window test](../tests/test_closing_live.py) also checks that recording stops on pause and resumes with a new activity.
+During the [populated history test](compatibility.md#populated-history-test), a [dashboard observer](../qa/closing/graph.js) records each new sample, even when two share a time label. The test compares both rates in order with the saved counters. On a Windows runner with only virtual adapters, it checks missing values and timing. The [Mac window test](../tests/test_closing_live.py) times native refresh callbacks arriving in WebKit and changes to the graph in the page. These measurements show when the page updated. They cannot establish when the display drew the pixels.
 
 To repeat the lock test, use the Mac closing test above. On Windows, set `SILLAGE_DESKTOP` to the extracted workbench directory and run `python -X utf8 -uIB qa/closing/sampling.py`. To test populated history on Windows, set `SILLAGE_POPULATED_HISTORY=1` for that command. On macOS, run the minimized test alone after `make build`. Both platforms use disposable copies and keep the temporary histories out of build artifacts.
 
@@ -160,6 +160,8 @@ SILLAGE_APP=release/Sillage.app SILLAGE_POPULATED_HISTORY=1 \
   /usr/bin/python3 -uIB tests/test_closing_live.py \
   ClosingTests.test_minimized_recording_stays_current_without_menu_bar_rates -v
 ```
+
+For a 30-minute run, add `SILLAGE_STRESS_SECONDS=1800` to the Mac command. The driver accepts 300 to 1,800 seconds and defaults to 300. Only the disposable test app includes the observer.
 
 The jobs also replay alert investigations with scripted model replies and require no Ollama installation.
 

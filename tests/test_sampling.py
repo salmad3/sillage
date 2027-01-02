@@ -59,6 +59,13 @@ class SamplingTests(unittest.TestCase):
         finally:
             self.db.set_progress_handler(None, 0)
 
+    def test_mac_stress_duration_is_bounded_and_defaults_to_five_minutes(self):
+        self.assertEqual(sampling.stress_seconds(None), 300)
+        self.assertEqual(sampling.stress_seconds("1800"), 1800)
+        for invalid in ("0", "299", "1801", "5.5", ""):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                sampling.stress_seconds(invalid)
+
     def test_rounding_can_alternate_two_and_four_second_ticks(self):
         self.db.execute("UPDATE readings SET t=148,elapsed=3.1 WHERE t=147")
         self.db.execute("UPDATE readings SET elapsed=2.9 WHERE t=150")
@@ -153,6 +160,12 @@ class SamplingTests(unittest.TestCase):
             frames = [[t + age, t, 40, 10] for (t, _, _), age in zip(rows, delays)]
             with self.assertRaises(AssertionError):
                 verify_graph(rows, frames, 100.25, 400.25)
+
+    def test_short_fixture_and_long_run_each_require_their_own_coverage(self):
+        sampling.verify_graph_timing([.5] * 100, 3, duration=300)
+        with self.assertRaisesRegex(AssertionError, "Incomplete"):
+            sampling.verify_graph_timing([.5] * 100, 3, duration=1800)
+        sampling.verify_graph_timing([.5] * 599, 3.1, duration=1800)
 
     def test_virtual_only_graph_does_not_claim_numeric_coverage(self):
         self.db.execute("INSERT INTO interface_gaps SELECT t FROM readings")

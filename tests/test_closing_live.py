@@ -3,6 +3,7 @@
 The test runs a copy with its own bundle identifier and home folder, so the
 history and preferences of an installed Sillage are never opened."""
 
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -87,6 +88,13 @@ class ClosingTests(unittest.TestCase):
         self.assertGreaterEqual(end - start, sampling.DURATION)
         ages = [float(line.split()[1]) for line in output.splitlines() if line.startswith("graphAge ")]
         print(sampling.verify_graph_timing(ages, marks["graphGap"]))
+        timing = json.loads((self.home / "graph-timing.json").read_bytes())
+        self.assertTrue(timing["refreshes"], "No native refresh reached the minimized page")
+        self.assertEqual(len(timing["updates"]), len(ages))
+        times = [0, *timing["updates"], timing["duration"]]
+        self.assertAlmostEqual(max(b - a for a, b in zip(times, times[1:])), marks["graphGap"])
+        frames = json.loads((self.home / "graph.json").read_bytes())
+        self.assertEqual(len(frames), len(ages))
 
     def test_recording_continues_while_the_window_is_closed(self):
         output = self.run_plan("keep", "reopens again")
