@@ -7,6 +7,7 @@ entry point. It does not install software or update signatures.
 from contextlib import closing
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import time
@@ -34,9 +35,12 @@ def diagnostic_stage(function, stages):
                       "temporary", "not found", "not open", "unsupported", "warning", "error", "invalid",
                       "signature", "input: ok", "memory", "option", "scan summary", "scanned files: 1",
                       "unlink", "remove", "chmod", "cvd", "certs", "verify", "bytecode", "freshclam",
-                      "tempdir", "open", "stat", "write", "create", "main.cvd", "daily.cvd")
+                      "tempdir", "open", "stat", "write", "create", "main.cvd", "daily.cvd",
+                      "invalid cvd file path", "access is denied", "file in use", "sharing violation",
+                      "another process", "cvdgetfileage", "not find", "not have access", "not supported")
             matches = [s for s in labels if s.encode() in report.lower()]
-            stages.append(("cli", code, len(report), len(report.splitlines()), matches))
+            system_errors = re.findall(rb"\(os error (\d{1,6})\)", report.lower())
+            stages.append(("cli", code, len(report), len(report.splitlines()), matches, system_errors))
         else:
             stages.append(function.__name__)
         return result
@@ -61,21 +65,26 @@ class InstalledScanner(unittest.TestCase):
                                                for name in ("_prepare", "_run", "_copy", "_verdict")}), \
                     closing(protection.Scanner(profile)) as scanner:
                 self.assertEqual(scanner.status(), {"state": "idle"}, "Install the supported ClamAV package first")
-                self.assertEqual(scanner.start(str(document))["state"], "running")
-                deadline = time.monotonic() + protection.TIMEOUT + 5
-                while True:
-                    result = scanner.status()
-                    if result["state"] != "running":
-                        break
-                    self.assertLess(time.monotonic(), deadline, "File check did not finish")
-                    time.sleep(.1)
-                self.assertEqual(result["state"], "no_match", (result, stages))
-                self.assertEqual(set(result), {"state", "engine", "bytes", "definitions", "elapsed"})
-                self.assertEqual(result["bytes"], len(content))
-                self.assertLessEqual(time.time() - result["definitions"], 3 * 86400 + protection.TIMEOUT)
-                self.assertEqual(document.read_bytes(), content)
-                scanner.cancel()
-                self.assertEqual(scanner.status(), {"state": "idle"})
+                # Reopen with a fresh sandbox. A success must not mask a
+                # failed attempt or leave a prior workspace in use.
+                for attempt in range(2):
+                    with self.subTest(attempt=attempt):
+                        stages.clear()
+                        self.assertEqual(scanner.start(str(document))["state"], "running")
+                        deadline = time.monotonic() + protection.TIMEOUT + 5
+                        while True:
+                            result = scanner.status()
+                            if result["state"] != "running":
+                                break
+                            self.assertLess(time.monotonic(), deadline, "File check did not finish")
+                            time.sleep(.1)
+                        self.assertEqual(result["state"], "no_match", (result, stages))
+                        self.assertEqual(set(result), {"state", "engine", "bytes", "definitions", "elapsed"})
+                        self.assertEqual(result["bytes"], len(content))
+                        self.assertLessEqual(time.time() - result["definitions"], 3 * 86400 + protection.TIMEOUT)
+                        self.assertEqual(document.read_bytes(), content)
+                        scanner.cancel()
+                        self.assertEqual(scanner.status(), {"state": "idle"})
             self.assertFalse(any(f.is_file() for f in profile.rglob("*")), "Scanner left files in its profile")
 
 
