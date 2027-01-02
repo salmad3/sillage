@@ -66,11 +66,11 @@ def _prepare(job):
     if os.name == "nt":
         from platforms.windows import clamav
         installed = job.program.parent
-        job.program = job.folder / "engine" / "clamscan.exe"
+        job.program = job.runtime / "engine" / "clamscan.exe"
         clamav.stage(installed, job.program.parent, job.check)
         job.certs = job.program.parent / "certs"
         job.source_database = installed / "database"
-        job.database = job.folder / "database"
+        job.database = job.runtime / "database"
         # Reading the daily header alone does not establish that ClamAV
         # can resolve and authenticate every database in Program Files.
         job.source_stamps = _databases(job.source_database)
@@ -240,7 +240,12 @@ def _recover(parent):
 def _private_folder(job, parent):
     if os.name == "nt":
         from platforms.windows import sandbox
-        with sandbox._identity() as job.sid, sandbox.workspace(job.sid, parent) as job.folder:
+        # Resolve the verified runtime and public definitions inside the
+        # disposable AppContainer profile. Only the selected document needs
+        # the independent recovery marker outside that profile.
+        with sandbox._identity() as job.sid, \
+                sandbox.workspace(job.sid, sandbox.profile_root(job.sid)) as job.runtime, \
+                sandbox.workspace(job.sid, parent) as job.folder:
             sandbox.output_directory(job.folder / "tmp", job.sid, scratch=True)
             yield
     else:

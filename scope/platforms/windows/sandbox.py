@@ -114,6 +114,22 @@ def _identity():
             time.sleep(0.05)
 
 
+def profile_root(sid):
+    """Return the new AppContainer's local data folder, never the user's profile."""
+    env = c.WinDLL("userenv.dll", use_last_error=True, winmode=0x800)
+    env.GetAppContainerFolderPath.argtypes = [_W, c.POINTER(_W)]
+    free = c.WinDLL("ole32.dll", winmode=0x800).CoTaskMemFree
+    free.argtypes = [_P]
+    free.restype = None
+    address = _W()
+    if env.GetAppContainerFolderPath(storage._sid(sid), c.byref(address)) or not address.value:
+        raise OSError("Cannot locate the scanner profile.")
+    try:
+        return Path(address.value)
+    finally:
+        free(address)
+
+
 @contextmanager
 def workspace(sid, parent=None):
     # Installations often live in a private directory inaccessible to an
