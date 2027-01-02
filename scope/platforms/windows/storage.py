@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import ctypes as c
 from functools import lru_cache
+import os
 import stat
 
 _DWORD = c.c_uint32
@@ -53,6 +54,26 @@ def _api():
     security.GetSecurityDescriptorControl.argtypes = [_PTR, c.POINTER(c.c_uint16), c.POINTER(_DWORD)]
     security.GetAce.argtypes = [c.POINTER(_ACL), _DWORD, c.POINTER(c.POINTER(_Allow))]
     return kernel, security
+
+
+def open_reader(path):
+    """Open the picked file without following a reparse point. Share reads only."""
+    import msvcrt
+
+    kernel, _ = _api()
+    kernel.CreateFileW.argtypes = [c.c_wchar_p, c.c_uint32, c.c_uint32, c.c_void_p,
+                                   c.c_uint32, c.c_uint32, c.c_void_p]
+    kernel.CreateFileW.restype = c.c_void_p
+    kernel.CloseHandle.argtypes = [c.c_void_p]
+    handle = kernel.CreateFileW(str(path), 0x80000000, 1, None, 3, 0x00200000, None)
+    if handle == c.c_void_p(-1).value:
+        raise OSError("Close other writers and select a readable file.")
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except OSError:
+        kernel.CloseHandle(handle)
+        raise
+    return os.fdopen(fd, "rb")
 
 
 def _sid(pointer):

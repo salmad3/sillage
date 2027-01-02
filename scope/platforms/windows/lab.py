@@ -1,6 +1,5 @@
 """Read one native picker selection and send a bounded copy to the packet worker."""
 
-import ctypes as c
 import json
 import os
 from pathlib import Path
@@ -18,8 +17,6 @@ _INVALID = "Could not analyze this capture in isolation. Try a shorter, uncompre
 
 
 def _read(path):
-    import msvcrt
-
     kernel, _ = storage._api()
     if (not path.is_absolute() or len(path.drive) != 2 or ".." in path.parts
             or ":" in str(path)[2:] or os.path.isreserved(path)
@@ -35,20 +32,12 @@ def _read(path):
 
     # Open the final component without following a reparse point. Share
     # reads only and check the file identity again on the open descriptor.
-    kernel.CreateFileW.argtypes = [c.c_wchar_p, c.c_uint32, c.c_uint32, c.c_void_p,
-                                   c.c_uint32, c.c_uint32, c.c_void_p]
-    kernel.CreateFileW.restype = c.c_void_p
-    kernel.CloseHandle.argtypes = [c.c_void_p]
-    handle = kernel.CreateFileW(str(path), 0x80000000, 1, None, 3, 0x00200000, None)
-    if handle == c.c_void_p(-1).value:
-        raise ValueError("Close other writers and select a readable capture.")
     try:
-        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+        stream = storage.open_reader(path)
     except OSError:
-        kernel.CloseHandle(handle)
-        raise
-    with os.fdopen(fd, "rb") as stream:
-        info = os.fstat(fd)
+        raise ValueError("Close other writers and select a readable capture.") from None
+    with stream:
+        info = os.fstat(stream.fileno())
         if not os.path.samestat(info, before) or not stat.S_ISREG(info.st_mode):
             raise ValueError(_LOCAL)
         if info.st_size > _MAX_INPUT:

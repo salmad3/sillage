@@ -1561,6 +1561,49 @@ class EngineTest(unittest.TestCase):
 
 
 class EngineProtocolTest(unittest.TestCase):
+    def test_file_check_cancellation_does_not_wait_for_history(self):
+        for action in ("cancelScan", "windowClosed", "clear"):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as folder:
+                blocked, cancelled, release = threading.Event(), threading.Event(), threading.Event()
+                output = io.StringIO()
+                scanner = Mock()
+                scanner.start.return_value = dict(state="running")
+
+                def interrupt(**kwargs):
+                    if scanner.start.called:
+                        cancelled.set()
+                    return dict(state="stopping")
+
+                scanner.cancel.side_effect = interrupt
+
+                def slow_snapshot(*args, **kwargs):
+                    blocked.set()
+                    release.wait(8)
+                    return {}
+
+                def requests():
+                    yield '{"id":1,"action":"snapshot"}'
+                    blocked.wait(5)
+                    yield '{"id":2,"action":"pickScan","path":"synthetic"}'
+                    yield json.dumps(dict(action=action, id=3))
+                    release.wait(8)
+
+                with patch.object(engine.protection, "Scanner", return_value=scanner), \
+                        patch.object(replay, "collector", lambda: Mock(sample=lambda: sample(CLOCK)), create=True), \
+                        patch.object(replay, "tools", slow_snapshot):
+                    worker = threading.Thread(target=engine.main, args=(replay, Path(folder)),
+                                              kwargs=dict(reader=requests(), writer=output), daemon=True)
+                    worker.start()
+                    try:
+                        self.assertTrue(blocked.wait(5))
+                        self.assertTrue(cancelled.wait(2), "File check blocked behind snapshot")
+                        scanner.start.assert_called_once_with("synthetic")
+                        self.assertNotIn("synthetic", output.getvalue())
+                    finally:
+                        release.set()
+                        worker.join(10)
+                    self.assertFalse(worker.is_alive())
+
     def test_graph_reads_bypass_pending_snapshot_and_stop_at_pause(self):
         writing, release = threading.Event(), threading.Event()
         ready, stopped = threading.Event(), threading.Event()

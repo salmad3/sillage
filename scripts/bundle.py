@@ -16,7 +16,7 @@ from components import SITE_INSPECTOR, desktop_title, numeric_version
 # history, test output or an optional extension with broader permissions.
 SHARED = (
     "engine.py", "pending.py", "poll_codec.py", "browserlink.py", "casefile.py", "addresses.py", "closures.py", "evidence.py", "insights.py",
-    "investigations.py", "alert_findings.py", "spike.py",
+    "investigations.py", "alert_findings.py", "spike.py", "protection.py",
     "alert_minute.py", "alert_snapshots.py", "snapshot_evidence.py", "alert_tools.py", "investigator.py", "local_model.py",
     "transfer_baseline.py", "transfer_owner.py", "transfer_service.py",
     "agent_access.py", "agent_views.py", "agent_tools.py", "agent_ipc.py",

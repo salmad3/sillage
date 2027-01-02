@@ -31,7 +31,7 @@ RUNTIMES = {
     "win-arm64": ("arm64", "e3468b4af2bec7dd6390a271f347213b1a18658b0bf33a9d2b73554a2fba536e"),
 }
 MODULES = (
-    "analyzers", "browser", "browsers", "collector", "host", "identity", "lab", "native", "packet",
+    "analyzers", "browser", "browsers", "clamav", "collector", "host", "identity", "lab", "native", "packet",
     "protocols", "sandbox", "storage", "system",
     "closed", "route", "runs", "tcp_etw", "tcp_events", "udp", "udp_etw", "worker",
 )

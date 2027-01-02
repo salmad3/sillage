@@ -115,10 +115,12 @@ def _identity():
 
 
 @contextmanager
-def workspace(sid):
+def workspace(sid, parent=None):
     # Installations often live in a private directory inaccessible to an
     # AppContainer. Never loosen that ACL or share the rest of the workbench.
-    folder = Path(tempfile.gettempdir()).resolve() / ("sillage-lab-" + secrets.token_hex(16))
+    if parent is None:
+        parent = Path(tempfile.gettempdir()).resolve()
+    folder = parent / ("sillage-lab-" + secrets.token_hex(16))
     kernel, _ = storage._api()
     if len(folder.drive) != 2 or kernel.GetDriveTypeW(folder.anchor) != 3:
         raise OSError("Packet Lab requires local temporary storage.")
@@ -164,14 +166,14 @@ def _stage(sid):
         yield folder
 
 
-def _job(kernel, stack, memory):
+def _job(kernel, stack, memory, cpu):
     job = _check(kernel.CreateJobObjectW(None, None))
     stack.callback(kernel.CloseHandle, job)
     limits = _Limits()
-    # Kill on close, one process, bounded private commit and 25 CPU seconds.
+    # Kill on close, one process, bounded private commit and CPU time.
     limits.basic.flags = 0x2000 | 0x0008 | 0x0100 | 0x0002
     limits.basic.active = 1
-    limits.basic.cpu = 25 * 10_000_000
+    limits.basic.cpu = cpu * 10_000_000
     limits.memory = memory * 1024**2
     _check(kernel.SetInformationJobObject(job, 9, c.byref(limits), c.sizeof(limits)))
     return job
@@ -186,12 +188,12 @@ def _stop(kernel, job, process):
             raise OSError("The packet reader did not exit.")
 
 
-def _spawn(kernel, stack, folder, sid, job, reader, writer, argv, environment):
+def _spawn(kernel, stack, folder, sid, job, reader, writer, argv, environment, diagnostics):
     import msvcrt
 
-    # Runtime diagnostics can include local paths. Keep them off both
-    # the reply pipe and the workbench console.
-    errors = stack.enter_context(open(os.devnull, "wb"))
+    # Never send diagnostics to the workbench. A scanner needs a merged
+    # stream to reject warnings before projecting a bounded verdict.
+    errors = stack.enter_context(os.fdopen(os.dup(writer), "wb") if diagnostics else open(os.devnull, "wb"))
     handles = (_P * 3)(msvcrt.get_osfhandle(reader), msvcrt.get_osfhandle(writer),
                        msvcrt.get_osfhandle(errors.fileno()))
     attrs = ((_HANDLE_LIST, handles), (_SECURITY_CAPABILITIES, _Capabilities(sid)),
@@ -271,18 +273,18 @@ def _wait(kernel, process, closing, deadline, monitor):
 
 
 def execute(folder, sid, argv, environment, closing, deadline, *, data=b"", limit=0,
-            memory=768, monitor=None):
+            memory=768, monitor=None, diagnostics=False, cpu=25):
     """Run a fixed local command with bounded pipes. Keep stderr private."""
     kernel = _kernel()
     reply = bytearray()
     with ExitStack() as pipes:
         with ExitStack() as stack:
-            job = _job(kernel, stack, memory)
+            job = _job(kernel, stack, memory, cpu)
             with ExitStack() as child:
                 reader, send = _pipe(child, pipes)
                 receive, writer = _pipe(pipes, child)
                 process = _spawn(kernel, stack, folder, sid, job, reader.fileno(), writer.fileno(),
-                                 argv, environment)
+                                 argv, environment, diagnostics)
 
             def exchange():
                 try:
@@ -300,7 +302,13 @@ def execute(folder, sid, argv, environment, closing, deadline, *, data=b"", limi
             code = _D()
             _check(kernel.GetExitCodeProcess(process, c.byref(code)))
     # The job stops before the exchange thread is joined, even on failure.
-    if status != 0 or code.value != 0 or len(reply) > limit:
+    if status != 0 or len(reply) > limit:
+        raise OSError("Packet reader failed or exceeded its limits.")
+    if diagnostics:
+        # An antivirus detection has a distinct nonzero status. Its caller
+        # also needs stderr to distinguish warnings from a complete scan.
+        return code.value, bytes(reply)
+    if code.value != 0:
         raise OSError("Packet reader failed or exceeded its limits.")
     return reply
 

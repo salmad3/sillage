@@ -32,6 +32,7 @@ import pathmap
 import platforms
 import pending
 import poll_codec
+import protection
 import provider
 import run_compare
 import runs
@@ -403,6 +404,7 @@ class Engine:
         self.runs = runs.Store(self.base)
         self.survey = pathmap.Survey(self.host.routes)
         self.check = check.Check(self.host.routes, self.survey, lambda: self.current)
+        self.scanner = protection.Scanner(self.base)
         self.live = True
         self._polls = threading.Condition()
         self._pending = PollQueue()
@@ -1595,7 +1597,7 @@ class Engine:
             if close:
                 close()
 
-    def handle(self, q):
+    def handle(self, q, *, scan_controls_queued=False):
         action = q["action"]
         if action == "liveGraph":
             with self._polls:
@@ -1616,6 +1618,14 @@ class Engine:
                 return dict(epoch=self.epoch, points=[p for p in self._graph if t - self.retention <= p["t"] <= t])
         if action == "identity":
             return self.inspect(q)
+        if action == "pickScan":
+            return self.scanner.start(q.get("path"))
+        if action == "scanStatus":
+            return self.scanner.status()
+        if action == "cancelScan":
+            return self.scanner.cancel()
+        if not scan_controls_queued and action in ("clear", "windowClosed"):
+            self.scanner.cancel(clear=True)
         if action in ("pickTrace", "demoTrace"):
             return self.host.analyze(
                 q["path"]
@@ -1846,6 +1856,7 @@ class Engine:
 
     def stop(self):
         self._stop_sampling()
+        self.scanner.close()
         if self._stager is not None:
             self._stager.join()
         with self.lock:
@@ -1868,12 +1879,14 @@ def main(host, folder, *, reader=None, writer=None):
 
     def respond(q):
         try:
-            resp = dict(id=q["id"], ok=True, data=engine.handle(q))
+            resp = dict(id=q["id"], ok=True, data=engine.handle(q, scan_controls_queued=True))
             raw = json.dumps(
                 resp, allow_nan=False, ensure_ascii=True, separators=(",", ":")
             )
         except Exception as e:
-            failure = dict(id=q.get("id"), ok=False, error=str(e)[:350])
+            error = ("File check unavailable." if q.get("action") in ("pickScan", "scanStatus", "cancelScan")
+                     else str(e)[:350])
+            failure = dict(id=q.get("id"), ok=False, error=error)
             # Recording may have changed before building the snapshot failed.
             if q.get("action") in ("pause", "resume", "clear"):
                 failure["live"] = engine.live
@@ -1895,7 +1908,26 @@ def main(host, folder, *, reader=None, writer=None):
 
     threading.Thread(target=serve_graph, daemon=True).start()
 
+    # File checks have no history dependency. Preserve order between picks,
+    # status and cancellation even while a snapshot holds the database lock.
+    # Closing a window must cancel the old selection exactly once, before
+    # a reopened window can submit another one.
+    scans = queue.Queue(maxsize=4)
+    forget = object()
+
+    def serve_scans():
+        while True:
+            request = scans.get()
+            if request is None:
+                engine.scanner.cancel(clear=True)
+                return
+            if request is forget:
+                engine.scanner.cancel(clear=True)
+            else:
+                respond(request)
+
     def read_commands():
+        scan_thread = None
         try:
             for line in (sys.stdin if reader is None else reader):
                 try:
@@ -1906,11 +1938,18 @@ def main(host, folder, *, reader=None, writer=None):
                     continue
                 if q.get("action") == "quit":
                     break
-                # Only the aggregate graph can overtake a pending snapshot.
                 # Keep pipe writes off both the collector and the input thread.
                 if q.get("action") == "liveGraph":
                     graphs.put(q)
                     continue
+                if q.get("action") in ("pickScan", "scanStatus", "cancelScan"):
+                    if scan_thread is None:
+                        scan_thread = threading.Thread(target=serve_scans, daemon=True)
+                        scan_thread.start()
+                    scans.put(q)
+                    continue
+                if scan_thread and q.get("action") in ("clear", "windowClosed"):
+                    scans.put(forget)
                 hold = q.get("action") in ("pause", "clear") and "id" in q
                 if hold:
                     engine._hold_polls()
@@ -1918,6 +1957,9 @@ def main(host, folder, *, reader=None, writer=None):
         finally:
             engine._stop_sampling()
             graphs.put(None)
+            if scan_thread:
+                scans.put(None)
+                scan_thread.join()
             commands.put(None)
 
     threading.Thread(target=read_commands, daemon=True).start()
@@ -1930,7 +1972,7 @@ def main(host, folder, *, reader=None, writer=None):
             if q.get("action") == "windowClosed":
                 # The host can keep collecting with no visible dashboard.
                 # End all external access before processing another request.
-                engine.handle(q)
+                engine.handle(q, scan_controls_queued=True)
                 continue
             if q.get("action") in ("pickTrace", "demoTrace", "identity"):
                 threading.Thread(target=respond, args=(q,), daemon=True).start()
