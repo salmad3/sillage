@@ -66,6 +66,26 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(offered, cases)
         self.assertEqual(offered, modes)
 
+    def test_protection_requests_use_the_native_picker_on_both_desktops(self):
+        swift = (bundle.ROOT / "scope/Sillage.swift").read_text(encoding="utf-8")
+        windows = (bundle.ROOT / "packages/windows/Workbench.cs").read_text(encoding="utf-8")
+        allowed = swift.split("let allowed = [", 1)[1].split("]", 1)[0]
+        actions = windows.split("Actions = new HashSet<string> {", 1)[1].split("}", 1)[0]
+        for name in ("scanStatus", "cancelScan"):
+            for table in (allowed, actions):
+                self.assertIn(f'"{name}"', table)
+        # A file path can only come from the native dialog. The page cannot
+        # submit a request directly to the engine, even in a packaged build.
+        self.assertNotIn('"pickScan"', allowed)
+        self.assertNotIn('"pickScan"', actions)
+        # View menu tags are indices into the page list.
+        menu = swift.split("let pages = [", 1)[1].split("]", 1)[0]
+        page = (bundle.ROOT / "web/main.js").read_text(encoding="utf-8")
+        pages = page.split("const pages = {", 1)[1].split("}", 1)[0]
+        labels = re.findall(r"\w+: \['([^']+)'", pages)
+        self.assertIn("File check", labels)
+        self.assertEqual(re.findall(r'"([^"]+)"', menu), labels)
+
     def test_live_package_runs_without_the_workbench_or_private_history(self):
         with tempfile.TemporaryDirectory() as root:
             first = bundle.windows(Path(root) / "one")

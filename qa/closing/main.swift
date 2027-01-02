@@ -30,6 +30,34 @@ app.delegate = host
     host.window.endSheet(host.window.attachedSheet!, returnCode: response)
 }
 
+@MainActor private func checkPicker() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("brief.txt")
+    let link = folder.appendingPathComponent("link")
+    let alias = folder.appendingPathComponent("alias")
+    let fifo = folder.appendingPathComponent("fifo")
+    try Data([1]).write(to: file)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+    try URL.writeBookmarkData(file.bookmarkData(options: .suitableForBookmarkFile), to: alias)
+    guard mkfifo(fifo.path, 0o600) == 0, isScanFile(file),
+          ![folder, link, alias, fifo, URL(string: "https://example.invalid/")!].contains(where: isScanFile),
+          await page("""
+            for (const action of ['pickScan', 'scanStatus', 'cancelScan']) {
+              for (const data of [{path:'blocked'}, {options:{target:'blocked'}}]) {
+                if (await request(action, data).then(() => true, () => false)) return false;
+              }
+            }
+            if (await request('pickScan') !== null) return false;
+            const state = (await request('scanStatus')).state;
+            return ['idle','unavailable'].includes(state) && !!(await request('cancelScan')).state;
+            """) as? Bool == true, host.window.attachedSheet == nil else {
+        print("failed native scan picker restrictions")
+        exit(1)
+    }
+}
+
 @MainActor private func check(_ plan: String) async {
     // The main queue can drain before applicationDidFinishLaunching.
     await until("native window ready") { host.window != nil && host.web != nil }
@@ -135,6 +163,8 @@ app.delegate = host
     if plan == "background" {
         // Hide the open workbench without closing it to the menu bar.
         host.window.orderOut(nil)
+        do { try await checkPicker() }
+        catch { print("failed to prepare scan picker fixtures"); exit(1) }
         // A slow reply can land just before the next native tick. Deliver
         // that tick immediately, without relying on a particular disk speed.
         await until("hidden with a fresh reply") {
@@ -185,13 +215,23 @@ app.delegate = host
         app.terminate(nil)
         await until("quits", 10) { false }
     }
+    await until("file check opens") {
+        await page("""
+            if (view !== 'protection') go('protection');
+            return !!el('scanControls')?.firstElementChild;
+            """) as? Bool == true
+    }
     host.window.performClose(nil)
     await choose(.alertThirdButtonReturn)
     await until("cancel leaves the window open") { host.window.isVisible && host.window.attachedSheet == nil }
+    await until("cancel leaves file check open") { await page("return view === 'protection'") as? Bool == true }
     host.window.performClose(nil)
     await choose(.alertFirstButtonReturn)
     await until("closes to the menu bar") { !host.window.isVisible && host.menuBar != nil }
     await until("page knows it is hidden") { await page("return document.hidden") as? Bool == true }
+    await until("closing clears file check") {
+        await page("return view === 'overview' && !el('scanControls')") as? Bool == true
+    }
     await until("page knows the choice") {
         await page("return (await request('snapshot')).onClose") as? String == "keep"
     }

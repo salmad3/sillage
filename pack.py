@@ -12,11 +12,12 @@ SCRIPTS = (
     "power", "timeline", "paths", "investigate", "instrument", "studio", "bench",
     "tracks", "columns", "triage", "workspace", "cases", "transport", "traffic", "sitegraph", "tabs", "measured",
     "investigations", "transfer", "advisor", "agent", "runs", "changes", "pathlines", "pathmap", "check", "provider",
+    "protection",
 )
 STYLES = (
     "main", "power", "studio", "columns", "bench", "workspace", "triage",
     "cases", "transport", "traffic", "sitegraph", "tabs", "measured", "primitives", "system", "investigations", "advisor", "agent", "runs",
-    "changes", "pathmap", "check", "provider",
+    "changes", "pathmap", "check", "provider", "protection",
 )
 
 

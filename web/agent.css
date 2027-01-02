@@ -221,13 +221,13 @@
   gap: 12px;
   border-bottom: 1px solid var(--line);
 }
-/* Leave room for both the access badge and the longest monitor status. */
+/* Leave room for File check, the access badge and the longest monitor status. */
 @media (max-width: 1360px) {
   .topnav:has(#agentStatus:not([hidden])) .command kbd {
     display: none;
   }
 }
-@media (max-width: 1330px) {
+@media (max-width: 1500px) {
   .topnav {
     gap: 12px;
   }
@@ -254,7 +254,7 @@
     display: none;
   }
 }
-@media (max-width: 950px) {
+@media (max-width: 1070px) {
   .topnav {
     gap: 6px;
   }
@@ -266,6 +266,13 @@
   }
   .topnav .utilities #status {
     margin-right: 6px;
+  }
+}
+@media (max-width: 910px) {
+  .topnav .utilities #status {
+    margin: 0;
+    padding-left: 0;
+    border: none;
   }
 }
 @media (max-width: 879px) {
@@ -297,13 +304,20 @@
     font-size: clamp(12px, 3.34vw, 13.5px);
   }
 }
-@media (max-width: 360px) {
+@media (max-width: 455px) {
   .topnav .brand {
     display: none;
   }
   .topnav .utilities {
     width: 100%;
     justify-content: space-between;
+  }
+  .topnav .utilities #status {
+    order: 1;
+  }
+  .topnav .utilities #siteTraffic {
+    min-width: 31px;
+    padding-inline: 0;
   }
 }
 @media (max-width: 480px) {

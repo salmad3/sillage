@@ -1,0 +1,107 @@
+.topnav .utilities #protection {
+  padding-inline: 9px;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 535;
+}
+.topnav .utilities #protection.sel {
+  background: var(--tint);
+}
+@media (max-width: 1279px) {
+  .topnav .utilities #protection {
+    justify-content: center;
+    padding-inline: 0;
+    gap: 0;
+    font-size: 0;
+  }
+}
+
+.fileCheck {
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  padding-block: clamp(24px, 7vh, 86px) 24px;
+  text-wrap: pretty;
+}
+.scanLabel {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--dim);
+  font-weight: 535;
+}
+#scanAnswer h1 {
+  margin: 16px 0 10px;
+  font-size: clamp(28px, 2.6vw, 38px);
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+}
+#scanAnswer [data-state='match'] {
+  color: var(--accent);
+}
+#scanAnswer p {
+  max-width: 60ch;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink2);
+}
+.fileCheck dl,
+.fileCheck dd {
+  margin: 0;
+}
+.fileCheck dt {
+  font-weight: 535;
+}
+#scanAnswer dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 36px;
+  margin-top: 22px;
+}
+#scanAnswer dt {
+  font-size: 13px;
+  color: var(--dim);
+}
+#scanAnswer dd {
+  margin-top: 4px;
+  font: 13.5px/1.45 var(--mono);
+  overflow-wrap: anywhere;
+}
+#scanControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+#scanControls button {
+  min-height: 36px;
+  font-size: 14px;
+}
+.fileCheck .scanNotes {
+  margin-top: clamp(32px, 6vh, 66px);
+}
+.scanNotes > div {
+  display: grid;
+  grid-template-columns: 20% 1fr;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  line-height: 1.5;
+  font-size: 14.5px;
+}
+.scanNotes dd {
+  color: var(--ink2);
+}
+@media (max-width: 600px) {
+  .fileCheck {
+    padding-block: 16px;
+  }
+  .scanNotes > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    padding: 12px 0;
+  }
+  #scanControls button {
+    min-height: 44px;
+  }
+}

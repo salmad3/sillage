@@ -10,6 +10,18 @@ typealias Packet = [String: Any]
 
 private enum ReportError: Error { case invalidDestination, writeFailed }
 
+// Check the picker selection without downloading a placeholder or following
+// an alias. The worker checks the file again when it opens it for scanning.
+func isScanFile(_ url: URL) -> Bool {
+    var info = stat()
+    guard url.isFileURL, (url.host ?? "").isEmpty, url.path.hasPrefix("/"),
+          lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+          info.st_flags & UInt32(SF_DATALESS) == 0,
+          let file = try? url.resourceValues(forKeys: [.volumeIsLocalKey, .isAliasFileKey, .isUbiquitousItemKey]),
+          file.volumeIsLocal == true, file.isAliasFile == false, file.isUbiquitousItem != true else { return false }
+    return true
+}
+
 // Stage the bytes privately on the destination volume. If writing fails, a
 // pre-existing report stays intact. Never open a symlink for writing.
 private func savePrivateReport(_ data: Data, to url: URL, format: String) throws {
@@ -90,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var closing = false
     private var failed = false
     private var selectingFile = false
+    private var scanPanel: NSOpenPanel?
     private var loadingLocalPage = true
     private var theme = Theme(rawValue: UserDefaults.standard.string(forKey: Theme.preference) ?? "") ?? .system
     private var layout = DashboardLayout.load()
@@ -200,7 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         view.addItem(withTitle: "Command Palette…", action: #selector(commands(_:)), keyEquivalent: "k").target = self
         view.addItem(.separator())
         let pages = ["Monitor", "Applications", "Connections", "Interfaces", "Investigate",
-                     "History", "Review", "Packet Lab", "Settings", "Runs", "Changes", "Map"]
+                     "History", "Review", "Packet Lab", "Settings", "Runs", "Changes", "Map", "File check"]
         for (index, label) in pages.enumerated() {
             let item = view.addItem(withTitle: label, action: #selector(go(_:)), keyEquivalent: index < 10 ? String((index + 1) % 10) : "")
             item.tag = index + 1
@@ -228,12 +241,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     // Only local menu actions are forwarded. The JS function names are static,
     // with command arguments passed as values instead of executable source.
     private func invoke(_ command: String, page: Int = 0) {
-        guard !closing, !failed, !loadingLocalPage, !selectingFile else { return }
+        guard !closing, !failed, !loadingLocalPage, !selectingFile || command == "closed" else { return }
         web.callAsyncJavaScript("""
             if (command === 'palette') window.__command?.();
             if (command === 'go') window.__go?.(page);
             if (command === 'pause') window.__pause?.();
             if (command === 'freeze') window.__freeze?.();
+            if (command === 'closed') window.__protectionClosed?.();
             if (command === 'refresh' && document.hidden) window.__backgroundRefresh?.();
             return true;
             """, arguments: ["command": command, "page": page], in: nil, in: .page,
@@ -557,6 +571,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             }
             return
         }
+        if action == "pickScan" || action == "scanStatus" || action == "cancelScan" {
+            guard packet.count == 2, CFGetTypeID(id) != CFBooleanGetTypeID(), id.int32Value > 0,
+                  Double(id.int32Value) == id.doubleValue else {
+                sendToPage(["id": id, "ok": false, "error": "Invalid file check request."])
+                return
+            }
+            if action == "pickScan" { selectScanFile(id); return }
+            if action == "cancelScan" { cancelScanPanel() }
+        }
         if action == "pickTrace" { selectTrace(id); return }
         if action == "icons" {
             let values = (packet["pids"] as? [Any] ?? []).prefix(40)
@@ -622,7 +645,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
         let allowed = ["demoTrace", "snapshot", "liveGraph", "history", "clear", "retention", "alertSnapshots", "pause", "resume", "review",
                        "investigate", "rules", "preferences", "identity", "triage", "ackGroup", "eventDetail", "investigator", "agentAccess",
-                       "transportReport", "transportOptions", "siteTraffic", "spikeDetail", "tabTraffic", "runs", "run", "removeRun", "changes", "map", "check", "provider"]
+                       "transportReport", "transportOptions", "siteTraffic", "spikeDetail", "tabTraffic", "runs", "run", "removeRun", "changes", "map", "check", "provider",
+                       "scanStatus", "cancelScan"]
         guard allowed.contains(action) else {
             sendToPage(["id": id, "ok": false, "error": "Unsupported dashboard request."])
             return
@@ -660,6 +684,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             } catch {
                 self.sendToPage(["id": id, "ok": false, "error": "The report could not be saved. Choose a writable local folder and try again."])
             }
+        }
+    }
+
+    private func cancelScanPanel() {
+        let panel = scanPanel
+        scanPanel = nil
+        panel?.cancel(nil)
+    }
+
+    private func selectScanFile(_ id: NSNumber) {
+        let cancelled: Packet = ["id": id, "ok": true, "data": NSNull()]
+        guard !selectingFile, !windowClosed, !loadingLocalPage, window.isKeyWindow,
+              window.isVisible, !window.isMiniaturized, window.attachedSheet == nil else {
+            sendToPage(cancelled)
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.title = "Check a file with ClamAV"
+        panel.prompt = "Check file"
+        panel.message = "Choose one local file. Sillage will check it on this Mac and leave the original in place."
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.resolvesAliases = false
+        panel.canDownloadUbiquitousContents = false
+        panel.canResolveUbiquitousConflicts = false
+        selectingFile = true
+        scanPanel = panel
+        panel.beginSheetModal(for: window) { [weak self, weak panel] choice in
+            guard let self = self else { return }
+            self.selectingFile = false
+            defer { self.scanPanel = nil }
+            guard choice == .OK, let panel = panel, self.scanPanel === panel,
+                  !self.windowClosed, let url = panel.url else {
+                self.sendToPage(cancelled)
+                return
+            }
+            guard isScanFile(url) else {
+                self.sendToPage(["id": id, "ok": true, "data": ["state": "incomplete", "reason": "invalid_file"]])
+                return
+            }
+            self.sendToEngine(["id": id, "action": "pickScan", "path": url.path])
         }
     }
 
@@ -749,6 +815,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
         closing = true
+        cancelScanPanel()
         appearanceObservation = nil
         trafficTimer?.invalidate()
         refreshTimer?.invalidate()
@@ -769,8 +836,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     func windowWillClose(_ notification: Notification) {
         guard !closing, (notification.object as? NSWindow) === window else { return }
         graphProbe?.cancel()
+        cancelScanPanel()
         if onClose == .keep, !failed, !loadingLocalPage {
             sendToEngine(["action": "windowClosed"])
+            invoke("closed")
             windowClosed = true
             updateMenuBar()
             return

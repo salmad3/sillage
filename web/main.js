@@ -102,6 +102,7 @@ const pages = {
   runs: ['Runs', 'square-terminal'],
   changes: ['Changes', 'calendar-days'],
   map: ['Map', 'route'],
+  protection: ['File check', 'file-search'],
 };
 // Ten pages have a number key. Later ones open from the menu or the search.
 const pageKey = (key) => {
@@ -180,7 +181,7 @@ function request(action, params = {}) {
         if (transition) lateTransition = { id, action };
         reject(Object.assign(Error('Local engine took too long to respond.'), { timeout: true }));
       },
-      ['saveReport', 'pickTrace', 'braveLink'].includes(action) ? 900000 : action === 'demoTrace' ? 60000 : 18000,
+      ['saveReport', 'pickTrace', 'pickScan', 'braveLink'].includes(action) ? 900000 : action === 'demoTrace' ? 60000 : 18000,
     );
     pending.set(id, { resolve, reject, timeout });
     postNative({ id, action, ...params });
@@ -263,6 +264,9 @@ function mountNavigation() {
     const title = `title="${esc(label)}${shortcut && ` (${shortcut})`}"`;
     if (key === 'settings') {
       el('preferences').innerHTML = btn('nav', '', symbol, '', key, title + ' aria-label="Settings"');
+    } else if (key === 'protection') {
+      el('siteTraffic').insertAdjacentHTML('afterend', btn('nav', label, symbol, '', key,
+        'id="protection" aria-label="File check" title="Check a file for malware"'));
     } else {
       el('pages').insertAdjacentHTML('beforeend', btn('nav', label, '', '', key, title));
     }
@@ -275,7 +279,7 @@ function mountNavigation() {
 function sidebar() {
   // Keep the buttons mounted so a new sample or a badge change leaves focus in place.
   const current = inDesk() ? 'overview' : view;
-  for (const button of document.querySelectorAll('#pages button, #preferences button')) {
+  for (const button of document.querySelectorAll('#pages button, #preferences button, #protection')) {
     const key = button.dataset.val;
     button.classList.toggle('sel', key === current);
     if (key === current) button.setAttribute('aria-current', 'page');
@@ -1072,6 +1076,7 @@ function render() {
     runs: runsPage,
     changes: dailyChanges,
     map: () => (mapHtml = pathMap()),
+    protection: protectionPage,
   };
   if (!S.sample && ['overview', 'apps', 'flows', 'links'].includes(view)) {
     content.innerHTML = panel(
@@ -1137,6 +1142,7 @@ function go(next, sub = 'all', app = '', query = '') {
   const former = view;
   if (former === 'runs' && next !== 'runs') dropRunData();
   if (former === 'map' || next === 'map') resetMap();
+  if (former === 'protection' && next !== former) closeProtection();
   clearTimeout(histTimer);
   view = next;
   resetReview(sub);
@@ -1173,6 +1179,7 @@ function go(next, sub = 'all', app = '', query = '') {
     fetchChanges(true);
   }
   if (view === 'map') fetchMap(true);
+  if (view === 'protection' && next !== former) fileAction('scanStatus');
 }
 // A transition can take effect before the engine fails to read history.
 function recordingState(action, live, error) {
@@ -1338,6 +1345,7 @@ async function dispatch(b) {
   if (S && mapActions.has(a)) return mapAction(a, v);
   if (S && checkActions.has(a)) return checkAction(a, v);
   if (S && pvActions.has(a)) return pvAction(a, v);
+  if (S && scanActions.has(a)) return fileAction(a);
   if (S && reviewActions.has(a)) return reviewAction(a, v, b);
   if (S && studioAction(a, v, b)) return;
   if (S && (await extraAction(a, v, b))) return;
