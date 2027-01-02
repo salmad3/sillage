@@ -330,7 +330,7 @@ Select **Processes** or a running socket. Expand the inspector to follow parents
 
 1. Install the [official ClamAV package](https://docs.clamav.net/manual/Installing.html) separately. On Mac, use the macOS installer. On Windows, extract the matching x64 or ARM64 ZIP so that `clamscan.exe` sits directly in `C:\Program Files\ClamAV`. See the [supported builds and signature locations](development.md#file-check).
 2. Configure [FreshClam](https://docs.clamav.net/manual/Usage/SignatureManagement.html) and keep it running on a regular schedule. It downloads the signature databases from ClamAV. Sillage requires daily signatures published within the last three days. It never starts the updater.
-3. Open **File check** from the toolbar or command search. Choose a fully downloaded file. Folders, links, network shares and cloud placeholders are outside the check. Leave the page open until you see the result.
+3. Open **File check** from the toolbar or command search. Select a local file. On Mac, choose a file outside iCloud Drive. Folders, links, network shares and cloud placeholders are outside the check. Leave the page open until you see the result.
 
 | Result | Next step |
 | --- | --- |
