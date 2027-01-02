@@ -72,7 +72,12 @@ def windows_dev(directory):
         "README.md": ROOT / "packages/windows/development.md",
         "tests/test_windows_tcp.py": ROOT / "tests/test_windows_tcp.py",
     }
-    for name in SHARED + ("platforms/replay.py", "platforms/windows/__init__.py", "platforms/windows/tcp.py"):
+    # The shared engine checks for an interrupted scan at startup, even
+    # when replaying an empty history without a native dashboard.
+    for name in SHARED + (
+        "platforms/replay.py", "platforms/windows/__init__.py", "platforms/windows/tcp.py",
+        "platforms/windows/storage.py", "platforms/windows/sandbox.py", "platforms/windows/clamav.py",
+    ):
         files["scope/" + name] = SCOPE / name
     return _archive(directory, "sillage-windows-dev.zip", files)
 

@@ -109,6 +109,9 @@ class BundleTests(unittest.TestCase):
                 names = archive.namelist()
                 self.assertEqual(names, sorted(set(names)))
                 self.assertIn("scope/platforms/windows/tcp.py", names)
+                for module in ("storage", "sandbox", "clamav"):
+                    path = f"platforms/windows/{module}.py"
+                    self.assertEqual(archive.read("scope/" + path), (bundle.SCOPE / path).read_bytes())
                 self.assertIn("scope/platforms/replay.py", names)
                 for name in ("alert_snapshots.py", "alert_minute.py", "snapshot_evidence.py", "transfer_owner.py", "transfer_service.py", "transfer_baseline.py"):
                     self.assertIn("scope/" + name, names)
